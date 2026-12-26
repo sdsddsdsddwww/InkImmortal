@@ -190,7 +190,7 @@ func _clear_drafts(max_wait: float = 6.0) -> int:
 
 
 ## 出鞘后按左键推进剑连招，直到连招计数到达 target_idx（中途被顿悟面板/灵韵拾取打断则自动处理并重按）
-func _sword_attack_to(target_idx: int, tries: int = 5) -> bool:
+func _sword_attack_to(target_idx: int, tries: int = 5, shot: String = "") -> bool:
 	var tapped := false
 	for i in tries:
 		await _clear_drafts(0.3)
@@ -208,9 +208,20 @@ func _sword_attack_to(target_idx: int, tries: int = 5) -> bool:
 		main.hero.action_lock = 0.0
 		main.hero.atk_chain_t = maxf(main.hero.atk_chain_t, 1.0)
 		await process_frame
-		await _tap_action("attack", 2)
-		await _wait(0.1)
+		if shot != "":
+			# 需要抓刀光时：按下即抓帧（此时刀光卡生命期才刚开始）
+			_set_action("attack", true)
+			await process_frame
+			await process_frame
+			_set_action("attack", false)
+			await _wait(0.06)
+		else:
+			await _tap_action("attack", 2)
+			await _wait(0.1)
 		tapped = true
+		if shot != "":
+			await _shot(shot)
+			shot = ""
 		if main.hero.atk_idx == target_idx:
 			return true
 	return false
@@ -473,17 +484,20 @@ func _run() -> void:
 	main.hero.atk_t = 0.0
 	main.hero.action_lock = 0.0
 	await process_frame
-	await _tap_action("attack", 2)
-	await _wait(0.08)
-	_check(main.hero.cur_anim == "Attack1" or main.hero.atk_idx == 1, "出鞘后: 左键第一段为剑招 Attack1（斜劈）", main.hero.cur_anim)
+	await process_frame
+	# 斜劈：按下 2 帧就立刻抓帧，保证墨金刀光还在（0.30s 生命）再等一拍看剑气
+	_set_action("attack", true)
+	await process_frame
+	await process_frame
+	_set_action("attack", false)
 	await _shot("18c_sword_slash")
+	_check(main.hero.cur_anim == "Attack1" or main.hero.atk_idx == 1, "出鞘后: 左键第一段为剑招 Attack1（斜劈）", "anim=%s idx=%d" % [main.hero.cur_anim, main.hero.atk_idx])
 	await _wait(0.3)
 	_check(main.shots.size() > 0, "出鞘后: 挥剑激荡剑气（远程剑罡）", str(main.shots.size()))
 	# 第二段 · 反撩（若拾取灵韵触发顿悟面板则自动选牌后重按）
 	_check(await _sword_attack_to(2), "出鞘后: 左键第二段为剑招 Attack2（反撩）", "atk_idx=%d anim=%s" % [main.hero.atk_idx, main.hero.cur_anim])
-	# 第三段 · 突刺，打完连招归零
-	var kicked_ok: bool = await _sword_attack_to(0)
-	await _shot("18d_sword_combo")
+	# 第三段 · 突刺，打完连招归零（抓帧在按下的同一拍）
+	var kicked_ok: bool = await _sword_attack_to(0, 5, "18d_sword_combo")
 	_check(kicked_ok, "出鞘后: 剑三连（斜劈→反撩→突刺）打完归零", "atk_idx=%d anim=%s" % [main.hero.atk_idx, main.hero.cur_anim])
 
 	# ---- 天雷诀 ----

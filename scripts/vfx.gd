@@ -285,6 +285,73 @@ func thrust_streak(pos: Vector3, dir: Vector3, length: float = 4.4, color: Color
 	spark(pos + Vector3(0.0, 1.0, 0.0) + d * 1.2, Color(color.r, color.g, color.b, 0.95), 8, 8.0, 0.28, 0.22, spr("sparkle"), true, -1.0, 30.0, d)
 
 
+## ---------------------------------------------------------------------------
+## 墨金·书法斩：相机朝向的刀光贴图卡（原创程序贴图 tools/gen_slash_vfx.py，Ink & Gold / Calligraphy 气质）
+## ---------------------------------------------------------------------------
+const SLASH_DIR := "res://assets/vfx/slash/"
+
+## 相机朝向刀光卡：贴图始终正对镜头（哈迪斯式 2D 刀光感），弧顶沿 `dir` 在屏幕上的投影方向展开。
+## kind: slash_gold / slash_cyan / slash_heavy / slash_ring / slash_thrust / ink_burst
+func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, flip_x: bool = false, dur: float = 0.26, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.55) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var d := Vector3(dir.x, 0.0, dir.z)
+	if d.length() < 0.001:
+		d = Vector3.FORWARD
+	d = d.normalized()
+	var cam_b := cam.global_transform.basis
+	var right := cam_b.x
+	var cam_up := cam_b.y
+	var back := cam_b.z.normalized()
+	var sx := d.dot(right)
+	var sy := d.dot(cam_up)
+	if kind == "ink_burst" or kind == "slash_ring":
+		sx = 0.0
+		sy = 1.0
+	var up_local := right * sx + cam_up * sy
+	if up_local.length() < 0.001:
+		up_local = cam_up
+	up_local = up_local.normalized()
+	var x_axis := up_local.cross(back).normalized()
+	var root := Node3D.new()
+	add_child(root)
+	root.global_transform = Transform3D(Basis(x_axis, up_local, back), pos + Vector3(0.0, lift, 0.0) + d * fwd)
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	mi.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = FxUtil.tex(SLASH_DIR + kind + ".png")
+	m.albedo_color = Color(tint.r, tint.g, tint.b, 1.0)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.disable_receive_shadows = true
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3(-size if flip_x else size, size, 1.0)
+	root.add_child(mi)
+	root.scale = Vector3.ONE * 0.62
+	if absf(spin_deg) > 0.01:
+		root.rotation.z += deg_to_rad(spin_deg)
+	var tw := root.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(root, "scale", Vector3.ONE * 1.12, dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	if absf(spin_deg) > 0.01:
+		tw.tween_property(root, "rotation:z", root.rotation.z + deg_to_rad(spin_deg), dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(m, "albedo_color:a", 0.0, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(root.queue_free)
+
+
+## 命中墨爆（拳脚落点）：墨色放射芒 + 金环 + 金屑，贴在妖物身上朝镜头炸开
+func hit_burst(pos: Vector3, big: bool = false, tint: Color = Color(1.0, 0.96, 0.86)) -> void:
+	slash_card("ink_burst", pos, Vector3.ZERO, 2.5 if big else 1.5, false, 0.2, tint, 0.0, 0.9, 0.0)
+
+
 ## 重击落点冲击：白色闪核 + 地面环 + 放射火花 + 余烬
 func impact(pos: Vector3, dir: Vector3 = Vector3.ZERO, color: Color = Color(1.0, 0.9, 0.72), big: bool = false) -> void:
 	var s: float = 1.55 if big else 1.05
@@ -311,6 +378,8 @@ func heavy_whirl(pos: Vector3, radius: float = 3.4, color: Color = Color(0.74, 0
 	var d := Vector3(0.0, 0.0, 1.0)
 	slash_arc(pos, d, radius, 320.0, color, 0.0, 0.34)
 	slash_arc(pos, d, radius * 0.72, 300.0, Color(1.0, 0.98, 0.94), 0.0, 0.30)
+	# 墨金书法斩 · 回旋环弧（墨体金边，带飞白）
+	slash_card("slash_ring", pos, Vector3.ZERO, radius * 2.35, false, 0.36, Color(1.0, 0.95, 0.86), 110.0, 1.05, 0.0)
 	ring_pulse(pos, radius * 1.02, Color(color.r, color.g, color.b, 0.9), 0.42)
 	ring_pulse(pos, radius * 0.62, Color(1.0, 0.95, 0.9, 0.7), 0.3)
 	ember_burst(pos + Vector3(0.0, 0.4, 0.0), color, 16, 6.0)

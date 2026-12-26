@@ -531,6 +531,9 @@ func _on_sword_drawn() -> void:
 	main.sfx("sfx_sword_ring", 0.85, 1.05)
 	main.vfx.flip(14, position + Vector3(0.0, 1.0, 0.0), 2.4, true, Color(0.78, 0.96, 1.0, 0.95), 44.0)
 	main.vfx.ring_pulse(position, 2.6, Color(0.62, 0.92, 1.0, 0.95), 0.36)
+	# 出鞘气浪：青霜回旋环弧（墨金书法斩贴图）
+	main.vfx.slash_card("slash_ring", position, Vector3.ZERO, 3.2, false, 0.36, Color(0.86, 0.97, 1.0), 95.0, 1.0, 0.0)
+	main.vfx.slash_card("slash_cyan", position, face_dir, 3.4, false, 0.30, Color(0.92, 0.98, 1.0), 0.0, 1.05, 0.3)
 	main.vfx.spark(position + Vector3(0.0, 1.0, 0.0), Color(0.82, 0.97, 1.0, 0.95), 14, 8.0, 0.34, 0.22, main.vfx.spr("sparkle"), true, -1.5)
 	main.vfx.float_text(position + Vector3(0.0, 2.0, 0.0), "剑出鞘！", Color("a8e8ff"), 1.0, true)
 	main.punch(0.18)
@@ -586,6 +589,8 @@ func _cast_fist_combo() -> void:
 		lunge_speed = 9.5
 		main.sfx("sfx_slash", 0.34, 1.5)
 		main.vfx.slash_arc(position, face_dir, 2.55, 116.0, Color(1.0, 0.84, 0.56), 0.0, 0.2, 14.0)
+		# 墨金书法斩 · 鞭腿重弧
+		main.vfx.slash_card("slash_heavy", position, face_dir, 3.5, false, 0.28, Color(1.0, 0.96, 0.88), 14.0)
 		n = main.melee_arc(position + face_dir * 1.0, face_dir, 2.6, 60.0, base_dmg * 1.95, {
 			"kind": "fist", "hit_vfx": "fist", "knock": 8.6, "big": true, "fist": true,
 		})
@@ -625,12 +630,16 @@ func _cast_sword_combo() -> void:
 			"kind": "slash", "hit_vfx": "slash", "knock": 7.0, "big": true, "tilt": 0.0, "arc_span": 150.0,
 		})
 		main.vfx.thrust_streak(position, face_dir, 5.2, Color(0.80, 0.97, 1.0, 1.0), 0.22)
+		# 墨金书法斩 · 突刺枪芒
+		main.vfx.slash_card("slash_thrust", position, face_dir, 5.0, false, 0.24, Color(1.0, 0.97, 0.88), 0.0, 1.0, 0.9)
 		main.sfx("sfx_slash", 0.62, 0.86)
 		main.punch(0.20)
 	else:
 		atk_t = atk_cd
 		play_action("Attack1" if step == 0 else "Attack2", 0.24, float(ACTION_SPEED["Attack1"]))
 		var tilt: float = -20.0 if step == 0 else 16.0
+		# 墨金书法斩 · 斜劈（正手金弧）/ 反撩（反手镜像金弧）
+		main.vfx.slash_card("slash_gold", position, face_dir, 3.8, step == 1, 0.30, Color(1.0, 0.97, 0.9), 16.0 if step == 0 else -16.0)
 		main.melee_arc(position + face_dir * 0.35, face_dir, 2.95, 72.0, base_dmg * 1.15, {
 			"kind": "slash", "hit_vfx": "slash", "knock": 4.2, "big": false, "tilt": tilt, "arc_span": 132.0,
 			"yaw_extra": -18.0 if step == 0 else 18.0,

@@ -1500,8 +1500,9 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 	var dirv: Vector3 = opts.get("dir", Vector3.ZERO)
 	match hv:
 		"fist":
-			# 拳脚命中：暖金冲击核 + 震荡环 + 放射火星 + 余烬 + 沿出拳方向的迸射火花
+			# 拳脚命中：暖金冲击核 + 震荡环 + 放射火星 + 余烬 + 沿出拳方向的迸射火花 + 墨金墨爆
 			vfx.impact(pos, dirv, Color(1.0, 0.84, 0.55), big)
+			vfx.hit_burst(pos, big)
 			vfx.spark(pos + Vector3(0.0, 0.95, 0.0), Color(1.0, 0.94, 0.8, 0.95), 8 if big else 5, 8.5, 0.24, 0.2, vfx.spr("sparkle"), true, -2.0)
 			vfx.ink_drops(pos + Vector3(0.0, 0.75, 0.0), 5 if big else 3, 0.24, 4.2)
 			num_col = Color("fff0d2")
