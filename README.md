@@ -129,7 +129,13 @@
    - `magic_*`（19 张）：bagua_gold / bagua_cyan / bagua_crimson / hexagram / talisman_thunder / talisman_fire / ice_lotus / flame_swirl / poison_cloud / ghost_flame / star_rain / ink_swirl / sword_array / spirit_orb / moon_halo / smoke_curtain / petal_storm / thunder_storm / taiji_ink；
    - `melee_*`（11 张）：punch_burst / punch_ring / palm_qi / ground_crack / dust_dash / shockwave / fist_impact / kick_arc / guard_spark / parry_flash / ink_splat；
    - 总览拼图 `_pack_sheet.png`。`vfx.gd` 的 `pack_card(kind, pos, dir, size, dur, tint, spin, lift, fwd)` 直接贴卡（`magic_*` 自动正对镜头竖直陈列，其余沿出手方向展开）；已接入：拔剑出鞘（`magic_bagua_gold`）、鞭腿（`melee_kick_arc`）、万剑归宗（`magic_sword_array`）、天雷诀（`magic_thunder_storm` + `magic_talisman_thunder`）、妖将砸地（`magic_bagua_crimson` + `melee_shockwave`）、Boss 伏诛（`magic_hexagram` + `melee_guard_spark`）、小妖溃散（`melee_ink_splat`）、御风步（`slash_wind`）、升级（`magic_spirit_orb` + `magic_bagua_gold`）。其余贴图已入库，可随时在 `hero.gd` / `vfx.gd` 里用 `pack_card("名字", ...)` 调用。
-6. **程序化贴图与音效**：`tools/gen_textures.py`、`tools/gen_audio.py`（Pillow + Python 合成 18 个音效）。
+6. **Hovl 风格 · 写实加色特效（26 张 1024×1024）**：`tools/gen_real_vfx.py` 输出到 `assets/vfx/real/`，`vfx.gd` 的 `add_card(kind, pos, dir, size, dur, tint, spin, lift, fwd)` 以 **ADD 加色混合** 贴卡（纯光色 + 白热核心 + 柔光晕，无黑体）：
+   - 柔光 `real_glow_{white,gold,cyan,violet}`；星芒 `real_star_flare` / `real_star_flare_cyan`；冲击环 `real_shock_ring` / `real_shock_ring_thick`；刀光拖尾 `real_slash_trail` / `real_slash_trail_cyan`；
+   - 火花 `real_spark_burst` / `real_spark_burst_cyan` / `real_spark_dots`；能量球 `real_energy_orb` / `real_energy_orb_fire`；雷电 `real_lightning_bolt` / `real_lightning_arc`；火焰 `real_fire_burst`；烟团 `real_smoke_puff`；
+   - 光柱 `real_light_pillar`；符文环 `real_rune_ring`；冰系 `real_ice_shards` / `real_ice_lotus`；紫涡 `real_plasma_swirl`；命中星爆 `real_impact_burst`；余烬地裂 `real_ember_cracks`。
+   - 已接入：拳脚/重击命中（`real_impact_burst` + 大命中 `real_spark_burst`）、鞭腿（`real_slash_trail`）、拔剑出鞘（`real_star_flare_cyan` + `real_shock_ring`）、万剑归宗（`real_rune_ring`）、天雷诀（`real_lightning_bolt` + `real_shock_ring`）、妖将砸地（`real_fire_burst` + `real_shock_ring_thick` + `real_smoke_puff`）、Boss 伏诛（`real_spark_burst` + `real_star_flare`）、小妖溃散（`real_smoke_puff` + `real_spark_dots`）、御风步（`real_smoke_puff`）、升级（`real_light_pillar` + `real_star_flare`）、剑气（`real_slash_trail_cyan`）、回血（`real_glow_cyan`）。
+   - 关于 **RPG VFX Bundle**：这是 Unity Asset Store 上 **Hovl Studio** 的付费资源（$48，Unity 预制体/粒子/着色器，URP/HDRP），无免费/开源版；本机 E 盘与用户目录均未搜到已购的 `.unitypackage`，也未使用任何来源不明的搬运资源。因此按其「写实 ARPG 加色粒子」观感，用 Pillow 自研了上述 26 张加色贴图替代；若日后拿到正版包（贴图/序列帧），放入 `assets/vfx/real/` 后同样可用 `add_card()` 直接调用。
+7. **程序化贴图与音效**：`tools/gen_textures.py`、`tools/gen_audio.py`（Pillow + Python 合成 18 个音效）。
 
 ## 工程结构
 
@@ -142,7 +148,7 @@ E:\GODOT\InkImmortal
 │   ├─ hero.gd                       Hero：加减速移动、屏幕相对输入、拳脚三连→剑意→拔剑→剑三连、天雷/剑阵/御风步、护盾/荆棘、持久成长、动画速率匹配
 │   ├─ enemy.gd                      Enemy：墨妖狼 / 纸傀儡 / 鬼火 / 墨甲妖将 AI
 │   ├─ arena.gd                      场景：山门 / 八卦玄台 / 血月竹林 / 妖将殿（围墙、壁柱垛口、角楼徽记、火焰、前景框景柱、远山云海月亮、暗色环境光 MOODS）
-│   ├─ vfx.gd                        特效：CC0 flipbook、粒子爆散、法阵/预警、闪电带、刀光丝带、墨金书法斩刀光卡 slash_card / hit_burst、VFX 大包 pack_card、拳脚冲击
+│   ├─ vfx.gd                        特效：CC0 flipbook、粒子爆散、法阵/预警、闪电带、刀光丝带、墨金书法斩 slash_card / hit_burst、VFX 大包 pack_card、写实加色 add_card、拳脚冲击
 │   ├─ fx_util.gd                    贴图/材质缓存、billboard/贴地 quad
 │   ├─ ui.gd                         菜单、序章、山门 HUD、面板、战斗 HUD（技能槽徽标）、顿悟、暂歇、结算、暗黑后处理
 │   └─ star_row.gd                   星级控件
@@ -152,8 +158,8 @@ E:\GODOT\InkImmortal
 │   ├─ compose_hero25d_sheets.py     动作预览拼图
 │   ├─ hero2d_build.py / hero_glb_export.py / hero_build.py   上一代主角脚本（备份）
 │   ├─ world_build.py                妖物与场景 GLB
-│   ├─ gen_textures.py / gen_audio.py / gen_slash_vfx.py（墨金书法斩 6 张）/ gen_vfx_pack.py（VFX 大包 50 张 1024×1024）
-├─ assets/  models/*.glb · vfx/flip/* · vfx/sprites/* · vfx/slash/*（墨金刀光卡 6 张） · vfx/pack/*（VFX 大包 50 张 + _pack_sheet.png） · textures/* · audio/*.wav · fonts/*
+│   ├─ gen_textures.py / gen_audio.py / gen_slash_vfx.py（墨金书法斩 6 张）/ gen_vfx_pack.py（VFX 大包 50 张 1024×1024）/ gen_real_vfx.py（Hovl 风格写实加色特效 26 张）
+├─ assets/  models/*.glb · vfx/flip/* · vfx/sprites/* · vfx/slash/*（墨金刀光卡 6 张） · vfx/pack/*（VFX 大包 50 张 + _pack_sheet.png） · vfx/real/*（写实加色 26 张 + _real_sheet.png） · textures/* · audio/*.wav · fonts/*
 ├─ docs/design/concept/*.png         设定图（7 张）
 ├─ docs/design/actions/*.png         主角 18 动作多角度拼图（front/side/q45 + 8 向转面）
 ├─ docs/shots/*.png                  实机回归截图（38 张）
@@ -173,7 +179,7 @@ E:\GODOT\InkImmortal
 - 粒子序列帧：OpenGameArt **“Animated particle effects #1” by para**（CC0 1.0）。
 - 光晕贴图：OpenGameArt **“Lens-Flares and Particles” by hackcraft.de**（CC0 1.0）。
 - 字体（SIL OFL 1.1）：Ma Shan Zheng、ZCOOL XiaoWei、ZCOOL KuaiLe、Lilita One。
-- 墨金·书法斩刀光卡（`assets/vfx/slash/`，6 张）与 VFX 大包（`assets/vfx/pack/`，50 张）：`tools/gen_slash_vfx.py` / `tools/gen_vfx_pack.py` 原创程序化绘制（未使用 Mythic Slash VFX 等任何付费素材）。
+- 墨金·书法斩刀光卡（`assets/vfx/slash/`，6 张）、VFX 大包（`assets/vfx/pack/`，50 张）、写实加色特效（`assets/vfx/real/`，26 张）：`tools/gen_slash_vfx.py` / `tools/gen_vfx_pack.py` / `tools/gen_real_vfx.py` 原创程序化绘制（未使用 Mythic Slash VFX、RPG VFX Bundle 等任何付费素材）。
 - 模型、绑定动画、程序化贴图、音效：本项目脚本原创生成；设定图由图像生成模型按本项目设定绘制。
 
 ## 重新生成资源
@@ -182,7 +188,7 @@ E:\GODOT\InkImmortal
 $env:APPDATA='E:\GODOT\appdata'; $env:LOCALAPPDATA='E:\GODOT\cache'
 $env:TMP='E:\GODOT\temp'; $env:TEMP='E:\GODOT\temp'; $env:PYTHONPATH='E:\GODOT\pylibs'
 
-python 'E:\GODOT\InkImmortal\tools\gen_textures.py'; python 'E:\GODOT\InkImmortal\tools\gen_audio.py'; python 'E:\GODOT\InkImmortal\tools\gen_slash_vfx.py'; python 'E:\GODOT\InkImmortal\tools\gen_vfx_pack.py'
+python 'E:\GODOT\InkImmortal\tools\gen_textures.py'; python 'E:\GODOT\InkImmortal\tools\gen_audio.py'; python 'E:\GODOT\InkImmortal\tools\gen_slash_vfx.py'; python 'E:\GODOT\InkImmortal\tools\gen_vfx_pack.py'; python 'E:\GODOT\InkImmortal\tools\gen_real_vfx.py'
 
 $blender = 'E:\GODOT\tools\blender\blender-4.5.2-windows-x64\blender.exe'
 & $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\hero25d_build.py'      # 当前主角 hero.glb（18 动作）

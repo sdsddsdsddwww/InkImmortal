@@ -290,10 +290,11 @@ func thrust_streak(pos: Vector3, dir: Vector3, length: float = 4.4, color: Color
 ## ---------------------------------------------------------------------------
 const SLASH_DIR := "res://assets/vfx/slash/"
 const PACK_DIR := "res://assets/vfx/pack/"
+const REAL_DIR := "res://assets/vfx/real/"
 
 ## 相机朝向刀光卡：贴图始终正对镜头（哈迪斯式 2D 刀光感），弧顶沿 `dir` 在屏幕上的投影方向展开。
 ## kind: slash_gold / slash_cyan / slash_heavy / slash_ring / slash_thrust / ink_burst
-func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, flip_x: bool = false, dur: float = 0.26, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.55, dir_path: String = SLASH_DIR) -> void:
+func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, flip_x: bool = false, dur: float = 0.26, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.55, dir_path: String = SLASH_DIR, additive: bool = false) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -327,7 +328,7 @@ func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, fli
 	m.albedo_color = Color(tint.r, tint.g, tint.b, 1.0)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if additive else BaseMaterial3D.BLEND_MODE_MIX
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	m.disable_receive_shadows = true
@@ -351,11 +352,25 @@ func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, fli
 ## 命中墨爆（拳脚落点）：墨色放射芒 + 金环 + 金屑，贴在妖物身上朝镜头炸开
 func hit_burst(pos: Vector3, big: bool = false, tint: Color = Color(1.0, 0.96, 0.86)) -> void:
 	slash_card("ink_burst", pos, Vector3.ZERO, 2.5 if big else 1.5, false, 0.2, tint, 0.0, 0.9, 0.0)
+	# 写实加色层：白热星爆 + 金火花
+	add_card("real_impact_burst", pos, Vector3.ZERO, 2.7 if big else 1.6, 0.16, tint, 25.0 if big else 0.0, 1.0, 0.0)
+	if big:
+		add_card("real_spark_burst", pos, Vector3.ZERO, 4.2, 0.26, Color(1.0, 0.92, 0.78), 18.0, 1.05, 0.0)
 
 
 ## 50 张 1024×1024 VFX 大包卡（assets/vfx/pack/）：magic_* 自动正对镜头竖直陈列，其余沿 dir 展开
 func pack_card(kind: String, pos: Vector3, dir: Vector3 = Vector3.ZERO, size: float = 4.0, dur: float = 0.32, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.0) -> void:
 	slash_card(kind, pos, dir, size, false, dur, tint, spin_deg, lift, fwd, PACK_DIR)
+
+
+## Hovl 风格写实加色粒子卡（assets/vfx/real/，26 张 1024×1024，ADD 混合：白热核心 + 柔光晕 + 火花/烟团）
+## kind 例：real_glow_gold / real_star_flare / real_star_flare_cyan / real_shock_ring / real_shock_ring_thick /
+##         real_slash_trail / real_slash_trail_cyan / real_spark_burst / real_spark_burst_cyan / real_spark_dots /
+##         real_energy_orb / real_energy_orb_fire / real_lightning_bolt / real_lightning_arc / real_fire_burst /
+##         real_smoke_puff / real_light_pillar / real_rune_ring / real_ice_shards / real_ice_lotus /
+##         real_plasma_swirl / real_impact_burst / real_ember_cracks / real_glow_white / real_glow_cyan / real_glow_violet
+func add_card(kind: String, pos: Vector3, dir: Vector3 = Vector3.ZERO, size: float = 4.0, dur: float = 0.3, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.0, flip_x: bool = false) -> void:
+	slash_card(kind, pos, dir, size, flip_x, dur, tint, spin_deg, lift, fwd, REAL_DIR, true)
 
 
 ## 重击落点冲击：白色闪核 + 地面环 + 放射火花 + 余烬
@@ -467,6 +482,7 @@ func lightning(pos: Vector3, gold: Color = Color(1.0, 0.86, 0.45), height: float
 # Composite effects
 # ---------------------------------------------------------------------------
 func sword_qi_cast(pos: Vector3, dir: Vector3, big: bool = false) -> void:
+	add_card("real_slash_trail_cyan", pos, dir, 3.8 if big else 3.2, 0.22, Color(0.86, 0.96, 1.0), 0.0, 1.05, 0.55)
 	slash_arc(pos, dir, 2.9 if big else 2.4, 128.0 if big else 112.0, Color(0.70, 0.94, 1.0), -16.0, 0.22)
 	flip(14, pos + Vector3(0, 1.0, 0) + dir * 0.8, 1.9, true, Color(0.82, 0.98, 1.0, 0.95))
 	spark(pos + Vector3(0, 1.0, 0) + dir * 1.0, Color(0.66, 0.96, 1.0, 0.95), 7, 6.0, 0.3, 0.22, spr("sparkle"), true, -3.0, 50.0, dir)
@@ -478,6 +494,7 @@ func hit_spark(pos: Vector3, tint: Color = Color(0.75, 0.97, 1.0), size: float =
 
 
 func dash_trail(pos: Vector3, tint: Color = Color(0.55, 0.9, 0.98)) -> void:
+	add_card("real_smoke_puff", pos, Vector3.ZERO, 2.2, 0.42, Color(0.55, 0.72, 0.82, 0.75), 25.0, 0.55, 0.0)
 	pack_card("slash_wind", pos, Vector3.ZERO, 3.2, 0.26, Color(0.88, 0.98, 0.98), 30.0, 1.0, 0.0)
 	flip(3, pos + Vector3(0, 0.9, 0), 2.5, false, Color(0.20, 0.45, 0.60, 0.6), 46.0, 0.75)
 	flip(14, pos + Vector3(0, 0.9, 0), 1.8, true, Color(tint.r, tint.g, tint.b, 0.75), 48.0, 0.6)
@@ -486,12 +503,15 @@ func dash_trail(pos: Vector3, tint: Color = Color(0.55, 0.9, 0.98)) -> void:
 
 
 func heal_burst(pos: Vector3) -> void:
+	add_card("real_glow_cyan", pos, Vector3.ZERO, 2.6, 0.4, Color(0.7, 1.0, 0.86), 30.0, 1.0, 0.0)
 	flip(7, pos + Vector3(0, 1.0, 0), 2.2, true, Color(0.6, 1.0, 0.78, 0.95))
 	spark(pos + Vector3(0, 0.8, 0), Color(0.55, 1.0, 0.72, 0.95), 12, 4.0, 0.7, 0.26, spr("sparkle"), true, 3.0)
 	ring_pulse(pos, 1.6, Color(0.5, 0.95, 0.7, 0.85), 0.5)
 
 
 func level_up(pos: Vector3) -> void:
+	add_card("real_light_pillar", pos, Vector3.ZERO, 4.6, 0.85, Color(1.0, 0.9, 0.68), 0.0, 0.2, 0.0)
+	add_card("real_star_flare", pos, Vector3.ZERO, 4.4, 0.55, Color(1.0, 0.92, 0.72), 40.0, 1.7, 0.0)
 	pack_card("magic_spirit_orb", pos, Vector3.ZERO, 5.0, 0.6, Color(1.0, 0.96, 0.86), 40.0, 1.35, 0.0)
 	pack_card("magic_bagua_gold", pos, Vector3.ZERO, 4.6, 0.7, Color(1.0, 0.92, 0.72), 70.0, 0.28, 0.0)
 	flip(13, pos + Vector3(0, 0.5, 0), 5.4, true, Color(1.0, 0.92, 0.7, 0.95), 30.0)
@@ -504,6 +524,8 @@ func level_up(pos: Vector3) -> void:
 
 ## 天雷诀 strike: lightning bolt + flipbook shockwave + sparks + ground glow.
 func thunder_strike(pos: Vector3, radius: float, gold: Color = Color(1.0, 0.85, 0.45)) -> void:
+	add_card("real_lightning_bolt", pos, Vector3.ZERO, radius * 4.2, 0.24, Color(0.82, 0.9, 1.0), 0.0, -1.6, 0.0)
+	add_card("real_shock_ring", pos, Vector3.ZERO, radius * 3.4, 0.34, Color(0.8, 0.92, 1.0), 0.0, 0.35, 0.0)
 	pack_card("magic_thunder_storm", pos, Vector3.ZERO, radius * 2.5, 0.44, Color(0.9, 0.95, 1.0), 0.0, 2.2, 0.0)
 	pack_card("magic_talisman_thunder", pos, Vector3.ZERO, radius * 1.5, 0.55, Color(1.0, 1.0, 1.0), 0.0, 2.8, 0.0)
 	lightning(pos, gold)
@@ -518,6 +540,9 @@ func thunder_strike(pos: Vector3, radius: float, gold: Color = Color(1.0, 0.85, 
 
 
 func boss_slam(pos: Vector3, radius: float) -> void:
+	add_card("real_fire_burst", pos, Vector3.ZERO, radius * 2.2, 0.4, Color(1.0, 0.94, 0.86), 0.0, 1.2, 0.0)
+	add_card("real_shock_ring_thick", pos, Vector3.ZERO, radius * 3.6, 0.44, Color(1.0, 0.82, 0.6), 0.0, 0.3, 0.0)
+	add_card("real_smoke_puff", pos, Vector3.ZERO, radius * 1.9, 0.8, Color(0.5, 0.42, 0.42, 0.8), 60.0, 0.9, 0.0)
 	pack_card("magic_bagua_crimson", pos, Vector3.ZERO, radius * 2.6, 0.6, Color(1.0, 0.9, 0.86), 40.0, 0.3, 0.0)
 	pack_card("melee_shockwave", pos, Vector3.ZERO, radius * 3.1, 0.5, Color(1.0, 0.82, 0.62), 0.0, 0.55, 0.0)
 	flip(9, pos + Vector3(0, 0.4, 0), radius * 2.5, true, Color(1.0, 0.8, 0.66, 0.95), 34.0)
@@ -537,6 +562,8 @@ func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
 		ink_drops(pos + Vector3(0, 1.0, 0), 4, 0.22, 3.5, Color(0.2, 0.36, 0.45, 0.85))
 		return
 	if is_boss:
+		add_card("real_spark_burst", pos, Vector3.ZERO, 7.0, 0.55, Color(1.0, 0.9, 0.72), 30.0, 1.4, 0.0)
+		add_card("real_star_flare", pos, Vector3.ZERO, 7.6, 0.7, Color(1.0, 0.92, 0.75), 60.0, 1.8, 0.0)
 		pack_card("magic_hexagram", pos, Vector3.ZERO, 7.4, 0.75, Color(1.0, 0.92, 0.78), 50.0, 1.6, 0.0)
 		pack_card("melee_guard_spark", pos, Vector3.ZERO, 6.0, 0.45, Color(1.0, 0.9, 0.72), 0.0, 1.2, 0.0)
 		flip(9, pos + Vector3(0, 0.6, 0), 6.2, true, Color(1.0, 0.86, 0.7, 0.95), 30.0)
@@ -550,6 +577,8 @@ func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
 		ember_burst(pos + Vector3(0, 1.0, 0), Color(1.0, 0.6, 0.3), 36, 8.0)
 		return
 	# ink beasts dissolve into a splash of ink + coloured flecks
+	add_card("real_smoke_puff", pos, Vector3.ZERO, 2.6, 0.55, Color(0.6, 0.58, 0.66, 0.8), 30.0, 0.9, 0.0)
+	add_card("real_spark_dots", pos, Vector3.ZERO, 3.0, 0.45, Color(1.0, 0.92, 0.78), 0.0, 1.1, 0.0)
 	pack_card("melee_ink_splat", pos, Vector3.ZERO, 2.9, 0.3, Color(1.0, 0.96, 0.9), 0.0, 0.9, 0.0)
 	var fleck := Color(0.95, 0.45, 0.35, 0.9) if kind == "wolf" else Color(0.95, 0.82, 0.5, 0.9)
 	flip(2, pos + Vector3(0, 0.8, 0), 2.7, false, Color(0.20, 0.17, 0.24, 0.9), 36.0)
