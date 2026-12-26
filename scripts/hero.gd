@@ -92,7 +92,7 @@ var cur_anim := ""
 func setup(m: Node) -> void:
 	main = m
 	model = HERO_SCENE.instantiate()
-	model.scale = Vector3.ONE * 1.1
+	model.scale = Vector3.ONE * 1.0
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false)
 	if anim != null:

@@ -1,8 +1,10 @@
 # 墨仙途 Ink Immortal
 
-手绘水墨风 3D 修仙肉鸽（Roguelike）游戏：Godot 4.8 制作，剑修「云逸」独守山门八卦台，迎战五重妖潮与墨甲妖将；拾取灵韵提升境界，每次突破三选一领悟神通（18 种 · 四档品阶），以剑气、天雷诀、万剑归宗、御风步斩妖渡劫，按战果结算 1–3 颗星并记入山门志。
+手绘水墨风 **2.5D**（《哈迪斯》式）修仙肉鸽（Roguelike）游戏：Godot 4.8 制作，剑修「云逸」独守山门八卦台，迎战五重妖潮与墨甲妖将；拾取灵韵提升境界，每次突破三选一领悟神通（18 种 · 四档品阶），以剑气、天雷诀、万剑归宗、御风步斩妖渡劫，按战果结算 1–3 颗星并记入山门志。
 
-> 全流程使用 **概念图设计 → Blender 建模/绑定/多角度帧图 → 网络 CC0 特效资源库 → Godot 实机 → 实机回归 → GitHub 版本管理** 的管线，全部产物位于 `E:\GODOT\InkImmortal`（运行期临时与用户目录均重定向到 E 盘，不占用 C 盘）。
+> **关于「2.5D」**：《哈迪斯》（Hades）并非纯 2D，也不是自由视角 3D——它是「手绘 2D 设定图 → 3D 建模 + 手绘贴图 + 黑色描边 → 实时 3D 渲染 + 固定斜俯视镜头」的 2.5D。本作按同一路线实现：正常比例（7.5 头身、1.80 m）的 3D 立体角色与 3D 场景，固定约 52° 俯角斜俯视镜头跟随主角，所有模型套手绘墨线描边壳，菜单/立绘使用手绘水墨设定图。
+
+> 全流程使用 **手绘设定图设计 → Blender 建模/绑定/烘焙动作 → 网络 CC0 特效资源库 → Godot 实机 → 实机回归 → GitHub 版本管理** 的管线，全部产物位于 `E:\GODOT\InkImmortal`（运行期临时与用户目录均重定向到 E 盘，不占用 C 盘）。此前一轮「纯 2D 俯视精灵版」完整保留在分支 `2d-topdown` 作备份。
 
 ## 直接运行
 
@@ -14,8 +16,8 @@
 
 | 工具 | 在本项目中的实际用途 | 产物 |
 | --- | --- | --- |
-| 概念设计（图像生成） | 先出设计图定风格：主角四视图、山门场景、妖物设定、技能特效板 | `docs/design/concept/*.png`（4 张） |
-| Blender 4.5.2 | 按概念图程序化建模；角色 19 骨骼刚性蒙皮 + 7 段动作；8 方向转面与动作序列帧渲染；描边外壳材质 | `tools/ink_lib.py`、`tools/hero_build.py`、`tools/world_build.py`、`tools/preview_render.py`；`assets/models/*.glb`（14 个） |
+| 概念设计（图像生成） | 先出设计图定风格：主角四视图、山门场景、妖物设定、技能特效板；2.5D 改造轮补出「正常比例」主角三视图、俯视八卦台、妖物设定 v2，并直接用作游戏内菜单背景/主角图/妖物图 | `docs/design/concept/*.png`（7 张：v1 四图 + `*_v2` 三图） |
+| Blender 4.5.2 | 按设定图程序化建模；**正常比例主角** `hero2d_build.py`（1.80 m / 7.5 头身 / 19 骨骼 / 7 段手作关键姿态动作）建模 + 逐帧烘焙姿态，`hero_glb_export.py` 把烘焙姿态写成 GLB 动画轨道（Idle 49f / Run 17f / Attack 12f / Cast 22f / Dash 10f / Hit 8f / Death 24f）；`hero_build.py` 为 v1 Q 版主角（保留备份）；`world_build.py` 建 4 妖物 + 9 场景道具；全模型套 Solidify 翻法线墨线描边壳 | `tools/ink_lib.py`、`tools/hero2d_build.py`、`tools/hero_glb_export.py`、`tools/hero_build.py`、`tools/world_build.py`、`tools/preview_render.py`；`assets/models/*.glb`（14 个） |
 | 网络资源库（OpenGameArt CC0） | 技能特效：14 套 8×8 flipbook 粒子序列（金环、墨爆、墨烟、青环、紫环、金焰环…）与 16 张光晕/星芒贴图 | `assets/vfx/flip/particlefx_01..14.png`、`assets/vfx/sprites/*_a.png` |
 | Godot 4.8（GL Compatibility） | 全部玩法、状态机、AI、弹道/定时结算、HUD/顿悟/暂歇/结算 UI、水墨后处理着色器、存档、Windows 导出 | `scripts/*.gd`、`scenes/main.tscn`、`build/InkImmortal.exe` |
 | 实机回归 | 带渲染驱动真实主场景：模拟键鼠、走完 菜单→战斗→顿悟→四技能→暂停→五波→Boss→胜利→重开→失败→回菜单 全流程 | `tests/smoke_runner.gd`、`docs/shots/*.png`（17 张） |
@@ -93,14 +95,14 @@
 ## 美术与特效管线
 
 1. **先设计图**：`docs/design/concept/hero_turnaround.png`（云逸剑修四视图：斗笠红飘带、白袍墨纹、青玉腰带、背后长剑、红葫芦）、`arena_scene.png`（山巅八卦台、山门牌坊、竹林红枫、石灯香炉、云海远山）、`enemies_sheet.png`（墨妖狼 / 鬼火 / 纸傀儡 / 墨甲妖将）、`vfx_sheet.png`（青白剑气 / 金色天雷 / 飞剑剑阵 / 御风残影）。
-2. **Blender 建模**（`tools/ink_lib.py` 共享调色板与图元；`tools/hero_build.py`、`tools/world_build.py`）：
-   - 角色 `hero.glb`：19 根骨骼、单网格分段刚性蒙皮，7 段动作 `Idle(48f loop)` / `Run(16f loop)` / `Attack(12f)` / `Cast(22f)` / `Dash(10f)` / `Hit(8f)` / `Death(24f)`；所有部件套 `M_InkOutline` 描边材质（Solidify 反转法线外壳，`use_backface_culling`）。
+   - **2.5D 改造轮的「正常比例」设定图**：`hero_turnaround_v2.png`（7.5 头身、1.80 m 的云逸三视图，直接用作游戏菜单主角图与 `assets/textures/hero_sheet.jpg`）、`arena_topdown_v2.png`（斜俯视八卦台，用作 `assets/textures/menu_bg.jpg`）、`enemies_sheet_v2.png`（墨妖狼/鬼火/纸傀儡/墨甲妖将，用作 `assets/textures/enemies_sheet.jpg`）。
+2. **Blender 建模**（`tools/ink_lib.py` 共享调色板与图元；`tools/hero2d_build.py`、`tools/hero_glb_export.py`、`tools/hero_build.py`、`tools/world_build.py`）：
+   - **当前角色 `hero.glb`（正常比例，2.5D 版）**：由 `tools/hero2d_build.py` 的 `build_hero()` 按 v2 设定图建模——身高 1.80 m、7.5 头身、19 根骨骼（含马尾摆骨）、单网格分段刚性蒙皮 + `M_InkOutline` 描边壳；`tools/hero_glb_export.py` 逐帧烘焙手作关键姿态，写成 GLB 动画：`Idle(49f loop)` / `Run(17f loop)` / `Attack(12f)` / `Cast(22f)` / `Dash(10f)` / `Hit(8f)` / `Death(24f)`。3D 模型实时转向任意方向（不再受 8 固定朝向帧限制）。
+   - **v1 Q 版主角备份**：`tools/hero_build.py`（大头 Q 版，同 19 骨骼 7 动作），已不再作为游戏角色使用。
    - 妖物：`wolf.glb`（朱砂符纹红眼墨狼）、`wisp.glb`（青焰鬼火）、`puppet.glb`（黄纸符人持毛笔长枪）、`boss.glb`（重甲墨甲妖将 + 偃月巨笔 + 披风 + 双角）。
    - 场景：`gate_paifang.glb`（飞檐牌坊 + 匾额 + 对联 + 红灯笼）、`bamboo.glb`、`maple.glb`、`pine.glb`、`stone_lantern.glb`、`censer.glb`（青铜香炉插香）、`rock.glb`、`cloud.glb`、`sword.glb`（飞剑）。
    - `tools/preview_render.py` 在 Blender 内并排渲染全部 GLB 做建模验收。
-3. **多角度帧图**：`hero_build.py` 以 8 个水平方向分别渲染 Idle / Run / Attack / Cast 四段动作的转面帧，再以 35° 视角渲染 64 张动作序列帧并拼合为：
-   - `docs/design/frames/hero_turnaround_8dir.png`（8 方向 × 4 动作转面网格）
-   - `docs/design/frames/hero_action_strips.png`（Run / Attack / Cast / 混合 动作序列）
+3. **多角度帧图（v1 备份）**：`hero_build.py` 曾以 8 个水平方向渲染 Idle / Run / Attack / Cast 转面帧与 64 张 35° 序列帧，拼合为 `docs/design/frames/hero_turnaround_8dir.png`、`hero_action_strips.png`；2D 精灵版的 8 方向×7 动作帧图在分支 `2d-topdown`（`docs/design/frames/hero2d_*.png`）。2.5D 主线由 3D 骨骼动画实时渲染，无需预烘焙帧图。
 4. **网络资源库特效**：从 OpenGameArt 下载 CC0 素材并整理进工程（zip 原件在 `assets/vfx/raw/`，已排除导出与 Git）：
    - `particlefx_01..14.png`：8×8 帧、每帧 128px 的 64 帧 flipbook（01 金环、02 墨爆、03 墨烟、04 灰烟、05 灰爆、06 金焰环、07 冰青环、08 紫环、09 蓝环、10 橙环、11 橙烟爆、12 橙爆、13 青蓝爆发、14 青蓝环），在 `scripts/vfx.gd` 中由 `flip(idx, …)` 逐帧播放。
    - `sprites/*_a.png`：由灰度光斑转为白色 RGBA 的光晕/星芒/波纹贴图（aura、corona、divine、extendring、iris、nova、pearl、pearlring、pollen、ring、sparkle、star、starring、sun、tunel、wave），用于剑气光晕、鬼火、拾取物、粒子爆散。
@@ -124,7 +126,9 @@ E:\GODOT\InkImmortal
 │   └─ star_row.gd                   StarRow 控件：手绘五角星行（星级逐颗点亮）
 ├─ tools/
 │   ├─ ink_lib.py                    共享 Blender 建模/材质/描边/导出库
-│   ├─ hero_build.py                 角色建模 + 骨骼 + 7 段动作 + 8 方向转面/动作帧渲染
+│   ├─ hero2d_build.py               正常比例主角建模（1.80 m/19 骨骼/7 段关键姿态/描边）——当前主线角色来源
+│   ├─ hero_glb_export.py            把 hero2d_build 的烘焙姿态写成 hero.glb 的 7 条动画轨道
+│   ├─ hero_build.py                 v1 Q 版角色建模 + 8 方向转面/动作帧渲染（保留备份）
 │   ├─ world_build.py                妖物与场景 13 个 GLB
 │   ├─ preview_render.py             GLB 并排验收渲染
 │   ├─ gen_textures.py               程序化贴图 + 缩略图
@@ -138,7 +142,7 @@ E:\GODOT\InkImmortal
 │   ├─ audio/*.wav                   合成音效
 │   └─ fonts/                        Ma Shan Zheng / ZCOOL XiaoWei / ZCOOL KuaiLe / Lilita One（均 OFL）
 ├─ docs/
-│   ├─ design/concept/*.png          4 张概念设计图（2688×1536）
+│   ├─ design/concept/*.png          7 张概念设计图（v1 四图 + 正常比例 v2 三图）
 │   ├─ design/frames/*.png           多角度转面图与动作序列帧拼图
 │   └─ shots/*.png                   实机回归截图（17 张）
 └─ tests/smoke_runner.gd             实机冒烟回归（79 项断言 + 17 张截图）
@@ -171,7 +175,8 @@ python 'E:\GODOT\InkImmortal\tools\gen_textures.py'
 python 'E:\GODOT\InkImmortal\tools\gen_audio.py'
 
 $blender = 'E:\GODOT\tools\blender\blender-4.5.2-windows-x64\blender.exe'
-& $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\hero_build.py'
+& $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\hero_glb_export.py'   # 当前主线主角 hero.glb（正常比例 + 7 动作）
+& $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\hero_build.py'          # v1 Q 版主角（备份，会覆盖 hero.glb，慎用）
 & $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\world_build.py'
 & $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\preview_render.py'
 
@@ -187,7 +192,7 @@ $env:APPDATA='E:\GODOT\appdata'; $env:LOCALAPPDATA='E:\GODOT\cache'; $env:TMP='E
 
 - 运行前自动清理 `user://save.cfg`，保证存档断言确定；实机渲染窗口 1280×720，截图写入 `docs/shots/`。
 - 断言覆盖：菜单与山门场景构建、角色 7 段动作导入与循环设置、18 神通 / 4 品阶 / 5 波次表合法性、点击开始、第一重刷新墨妖狼、左键剑气（弹道生成/击杀/连斩）、WASD 移动与灵韵吸附、突破顿悟弹窗与键盘 `2` 选牌 + 属性变化、天雷诀冷却/定时结算/命中伤害、万剑归宗召剑与环带伤害、御风步位移与无敌帧、金钟罩护盾吸收→破盾扣血、Esc 暂停/世界冻结/恢复、自动清完四重并遭遇 Boss、Boss 血量/阶段文字/HUD、67% 与 34% 阈值召唤与狂怒、Boss 击杀进入结算、三星「天仙」/新纪录/山门志星级逐颗点亮、存档文件落盘、重开归零、阵亡→身陨道消→`runs` 累计且历史最佳保留、返回山门并显示最佳境界。
-- 最近结果：**79 PASS / 0 FAIL**（连续两次重跑一致），导出 EXE 以 `--quit-after 300` 启动零报错，并用 Movie Maker 抓帧确认菜单渲染正常。
+- 最近结果（2.5D 版，正常比例主角 + 近距斜俯视镜头）：**79 PASS / 0 FAIL**（连续 3 次重跑一致），17 张实机截图已更新。
 
 ## 导出 Windows 版
 
@@ -198,9 +203,18 @@ $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cac
 
 导出预设排除 `tests/*, tools/*, docs/*, build/*, assets/vfx/raw/*`，资源包内嵌单文件；构建约 135 MB。
 
+## 2.5D（《哈迪斯》式）镜头与取景
+
+- 相机 `fov 38`，固定俯角 52.3°，正北朝上；偏移 `cam_focus + (0, 11.0, 8.5)`，注视 `cam_focus + (0, 0.6, 0)`，平滑跟随主角（`main.gd::_update_camera`），主角约占画面 1/5 高，看得清白色道袍、背后长剑与七段动作。
+- Boss 在场时镜头焦点向墨甲妖将偏移（偏移量 = 距离限幅 3.4 m × 0.45），保证主角与 Boss 同框。
+- 妖物与主角尺寸关系重调：主角 1.80 m（1.0 倍），墨妖狼 `base_scale` 1.24 → 1.1，避免普通小怪高过主角。
+- 地面石材压暗到 `Color(0.44, 0.45, 0.48)`，提高白袍主角在浅色八卦阵盘上的可读性。
+- 屏幕空间 UI 全部沿用原水墨卷轴体系（HUD 稳定落角、Boss 战才展开血条、底部四技能槽、宣纸颗粒 + 暗角 + 低血危境后处理）。
+
 ## 设计取舍与已知说明
 
-- 角色为单网格刚性蒙皮（每个部件一个顶点组）而非平滑权重，动作为手工关键姿态插值 + 程序化摆动（斗笠飘带、披风、裙摆、步态）；在水墨手绘低多边形风格下轮廓清晰，也便于用 Blender 脚本稳定重建与批量渲染多角度帧。
+- **为什么选 2.5D 而不是纯 2D 精灵**：《哈迪斯》是 3D 模型实时渲染 + 固定斜俯视镜头 + 手绘描边，而不是 2D 序列帧。本作 3D 角色可实时转向任意方向、可套用任意方向打光与镜头震动；此前一轮「纯 2D 俯视精灵版」保留在分支 `2d-topdown`（含 8 方向 7 动作渲染脚本与 2D 版 Godot 工程），需要时可整体回退。
+- 角色为单网格刚性蒙皮（每个部件一个顶点组）而非平滑权重，动作为手工关键姿态插值 + 程序化摆动（斗笠飘带、披风、裙摆、步态）；在水墨手绘低多边形风格下轮廓清晰，也便于用 Blender 脚本稳定重建与批量烘焙动画。
 - 灵韵星珠在 7.5 m 内自动吸附，超出距离的会留在原地，需要御风走位靠近拾取——这是刻意的风险/收益选择。
 - 顿悟期间、暂歇与结算时世界完全冻结（所有实体由 `main.gd` 手动 `tick(dt)` 驱动），不会出现后台掉血或冷却偷偷流逝。
 - 菜单背景使用概念图做缓慢推拉；3D 山门场景在进入游戏后呈现。GamRef 远程 MCP 需完成 OAuth 授权后，可在 WorkBuddy 中继续调 `get_pattern_summary` / `get_screen_spec` 做第二轮 UI 像素级对齐。

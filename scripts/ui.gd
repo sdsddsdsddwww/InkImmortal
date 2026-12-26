@@ -292,7 +292,7 @@ func _build_menu() -> void:
 	seal_col.add_child(_seal("问\n道", FxUtil.COL_VERMILION, 38))
 	seal_col.add_child(_seal("肉\n鸽", FxUtil.COL_INK, 28))
 
-	var sub := _lbl("手绘水墨 · 三维修仙肉鸽 · 一剑破万法", 26, FxUtil.COL_VERMILION, FONT_BRUSH)
+	var sub := _lbl("手绘水墨 · 2.5D 斜俯视修仙肉鸽 · 一剑破万法", 26, FxUtil.COL_VERMILION, FONT_BRUSH)
 	v.add_child(sub)
 	var div := ColorRect.new()
 	div.color = Color(FxUtil.COL_INK.r, FxUtil.COL_INK.g, FxUtil.COL_INK.b, 0.72)
@@ -352,7 +352,7 @@ func _build_menu() -> void:
 	tr.custom_minimum_size = Vector2(364, 198)
 	cv.add_child(tr)
 	cv.add_child(_lbl("云逸 · 剑修", 30, FxUtil.COL_INK, FONT_BRUSH))
-	cv.add_child(_lbl("概念转面图 → Blender 建模 · 七段动作", 15, FxUtil.COL_INK_SOFT, FONT_BODY))
+	cv.add_child(_lbl("手绘设定稿 → Blender 立体建模 · 七段骨骼动作", 15, FxUtil.COL_INK_SOFT, FONT_BODY))
 
 	var foot := _lbl("Godot 4.8 · Blender 4.5 · GitHub 版本管理 · 技能特效素材 OpenGameArt CC0 · UI 借鉴 GamRef 成熟模式", 14, Color(FxUtil.COL_INK.r, FxUtil.COL_INK.g, FxUtil.COL_INK.b, 0.8), FONT_BODY)
 	foot.anchor_left = 0.0

@@ -86,7 +86,7 @@ func _build_ground() -> void:
 	fmesh.height = 0.5
 	fmesh.radial_segments = 56
 	floor_mi.mesh = fmesh
-	floor_mi.material_override = _tex_mat(TEX + "stone_floor.png", Color(0.5, 0.505, 0.52), false, false, 3.0)
+	floor_mi.material_override = _tex_mat(TEX + "stone_floor.png", Color(0.44, 0.45, 0.48), false, false, 3.0)
 	floor_mi.position = Vector3(0, -0.27, 0)
 	add_child(floor_mi)
 

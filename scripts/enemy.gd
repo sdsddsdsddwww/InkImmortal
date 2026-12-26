@@ -62,7 +62,7 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 			radius = 0.85
 			dmg = 9.0 + float(wave)
 			xp = 5.0
-			base_scale = 1.24
+			base_scale = 1.1
 		"puppet":
 			hp_max = 72.0 + 16.0 * float(wave - 1)
 			speed = 2.35 + 0.05 * float(wave)

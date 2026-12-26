@@ -1,10 +1,10 @@
-; 墨仙途 Ink Immortal - 3D hand-drawn (ink wash) cultivation roguelike
+; 墨仙途 Ink Immortal - 2.5D (Hades-style) hand-drawn ink-wash cultivation roguelike
 config_version=5
 
 [application]
 
 config/name="墨仙途 Ink Immortal"
-config/description="水墨手绘 3D 修仙肉鸽：剑气、天雷诀、万剑归宗、御风步，斩妖证道。"
+config/description="水墨手绘 2.5D 修仙肉鸽：3D 立体角色 + 固定斜俯视镜头，剑气、天雷诀、万剑归宗、御风步，斩妖证道。"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 boot_splash/show_image=false

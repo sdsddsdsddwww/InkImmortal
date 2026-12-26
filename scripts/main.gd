@@ -388,11 +388,21 @@ func _update_camera(dt: float) -> void:
 		cam.look_at(Vector3(0.0, 2.6, -3.4), Vector3.UP)
 		return
 	var target_focus: Vector3 = hero.position
-	if state == "result":
-		target_focus = hero.position
+	if state != "result":
+		# 2.5D 取景：妖将出场时镜头略向妖将偏移，保证主角与 Boss 同框
+		var boss: Node3D = null
+		for e in enemies:
+			if is_instance_valid(e) and not e.dead and e.is_boss:
+				boss = e
+				break
+		if boss != null:
+			var off: Vector3 = boss.position - hero.position
+			off.y = 0.0
+			target_focus = hero.position + off.limit_length(3.4) * 0.45
 	cam_focus = cam_focus.lerp(target_focus, clampf(1.0 - exp(-5.5 * dt), 0.0, 1.0))
-	cam.position = cam_focus + Vector3(0.0, 14.8, 11.4)
-	cam.look_at(cam_focus + Vector3(0.0, 0.9, 0.0), Vector3.UP)
+	# 2.5D 哈迪斯式固定斜俯视镜头：约 52° 俯角、正北朝上，跟随主角，人物约占画面 1/5 高
+	cam.position = cam_focus + Vector3(0.0, 11.0, 8.5)
+	cam.look_at(cam_focus + Vector3(0.0, 0.6, 0.0), Vector3.UP)
 	if shake_t > 0.0:
 		shake_t -= dt
 		var k: float = clampf(shake_t / 0.32, 0.0, 1.0) * shake_amt
