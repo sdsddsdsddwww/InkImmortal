@@ -532,6 +532,7 @@ func _on_sword_drawn() -> void:
 	main.vfx.flip(14, position + Vector3(0.0, 1.0, 0.0), 2.4, true, Color(0.78, 0.96, 1.0, 0.95), 44.0)
 	main.vfx.ring_pulse(position, 2.6, Color(0.62, 0.92, 1.0, 0.95), 0.36)
 	# 出鞘气浪：青霜回旋环弧（墨金书法斩贴图）
+	main.vfx.pack_card("magic_bagua_gold", position, Vector3.ZERO, 3.8, 0.6, Color(1.0, 0.93, 0.74), 60.0, 0.26, 0.0)
 	main.vfx.slash_card("slash_ring", position, Vector3.ZERO, 3.2, false, 0.36, Color(0.86, 0.97, 1.0), 95.0, 1.0, 0.0)
 	main.vfx.slash_card("slash_cyan", position, face_dir, 3.4, false, 0.30, Color(0.92, 0.98, 1.0), 0.0, 1.05, 0.3)
 	main.vfx.spark(position + Vector3(0.0, 1.0, 0.0), Color(0.82, 0.97, 1.0, 0.95), 14, 8.0, 0.34, 0.22, main.vfx.spr("sparkle"), true, -1.5)
@@ -591,6 +592,7 @@ func _cast_fist_combo() -> void:
 		main.vfx.slash_arc(position, face_dir, 2.55, 116.0, Color(1.0, 0.84, 0.56), 0.0, 0.2, 14.0)
 		# 墨金书法斩 · 鞭腿重弧
 		main.vfx.slash_card("slash_heavy", position, face_dir, 3.5, false, 0.28, Color(1.0, 0.96, 0.88), 14.0)
+		main.vfx.pack_card("melee_kick_arc", position, face_dir, 3.9, 0.26, Color(1.0, 0.95, 0.86), 0.0, 1.05, 0.45)
 		n = main.melee_arc(position + face_dir * 1.0, face_dir, 2.6, 60.0, base_dmg * 1.95, {
 			"kind": "fist", "hit_vfx": "fist", "knock": 8.6, "big": true, "fist": true,
 		})
@@ -700,6 +702,7 @@ func _spawn_swords() -> void:
 	swords_root.add_child(swords_ring)
 	swords_ring.position = Vector3(position.x, 0.09, position.z)
 	swords_ring.scale = Vector3(0.62, 0.62, 0.62)
+	main.vfx.pack_card("magic_sword_array", position, Vector3.ZERO, 5.6, 0.65, Color(1.0, 0.95, 0.82), 28.0, 1.25, 0.0)
 	main.vfx.flip(13, position + Vector3(0, 0.5, 0), 4.4, true, Color(0.75, 0.95, 1.0, 0.9), 32.0)
 	main.vfx.ring_pulse(position, 3.2, Color(0.62, 0.92, 1.0, 0.9), 0.42)
 

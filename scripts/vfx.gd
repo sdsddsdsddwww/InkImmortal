@@ -289,10 +289,11 @@ func thrust_streak(pos: Vector3, dir: Vector3, length: float = 4.4, color: Color
 ## 墨金·书法斩：相机朝向的刀光贴图卡（原创程序贴图 tools/gen_slash_vfx.py，Ink & Gold / Calligraphy 气质）
 ## ---------------------------------------------------------------------------
 const SLASH_DIR := "res://assets/vfx/slash/"
+const PACK_DIR := "res://assets/vfx/pack/"
 
 ## 相机朝向刀光卡：贴图始终正对镜头（哈迪斯式 2D 刀光感），弧顶沿 `dir` 在屏幕上的投影方向展开。
 ## kind: slash_gold / slash_cyan / slash_heavy / slash_ring / slash_thrust / ink_burst
-func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, flip_x: bool = false, dur: float = 0.26, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.55) -> void:
+func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, flip_x: bool = false, dur: float = 0.26, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.55, dir_path: String = SLASH_DIR) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -306,7 +307,7 @@ func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, fli
 	var back := cam_b.z.normalized()
 	var sx := d.dot(right)
 	var sy := d.dot(cam_up)
-	if kind == "ink_burst" or kind == "slash_ring":
+	if kind == "ink_burst" or kind == "slash_ring" or kind.begins_with("magic_"):
 		sx = 0.0
 		sy = 1.0
 	var up_local := right * sx + cam_up * sy
@@ -322,7 +323,7 @@ func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, fli
 	qm.size = Vector2(1.0, 1.0)
 	mi.mesh = qm
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = FxUtil.tex(SLASH_DIR + kind + ".png")
+	m.albedo_texture = FxUtil.tex(dir_path + kind + ".png")
 	m.albedo_color = Color(tint.r, tint.g, tint.b, 1.0)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -350,6 +351,11 @@ func slash_card(kind: String, pos: Vector3, dir: Vector3, size: float = 4.0, fli
 ## 命中墨爆（拳脚落点）：墨色放射芒 + 金环 + 金屑，贴在妖物身上朝镜头炸开
 func hit_burst(pos: Vector3, big: bool = false, tint: Color = Color(1.0, 0.96, 0.86)) -> void:
 	slash_card("ink_burst", pos, Vector3.ZERO, 2.5 if big else 1.5, false, 0.2, tint, 0.0, 0.9, 0.0)
+
+
+## 50 张 1024×1024 VFX 大包卡（assets/vfx/pack/）：magic_* 自动正对镜头竖直陈列，其余沿 dir 展开
+func pack_card(kind: String, pos: Vector3, dir: Vector3 = Vector3.ZERO, size: float = 4.0, dur: float = 0.32, tint: Color = Color(1, 1, 1), spin_deg: float = 0.0, lift: float = 1.05, fwd: float = 0.0) -> void:
+	slash_card(kind, pos, dir, size, false, dur, tint, spin_deg, lift, fwd, PACK_DIR)
 
 
 ## 重击落点冲击：白色闪核 + 地面环 + 放射火花 + 余烬
@@ -472,6 +478,7 @@ func hit_spark(pos: Vector3, tint: Color = Color(0.75, 0.97, 1.0), size: float =
 
 
 func dash_trail(pos: Vector3, tint: Color = Color(0.55, 0.9, 0.98)) -> void:
+	pack_card("slash_wind", pos, Vector3.ZERO, 3.2, 0.26, Color(0.88, 0.98, 0.98), 30.0, 1.0, 0.0)
 	flip(3, pos + Vector3(0, 0.9, 0), 2.5, false, Color(0.20, 0.45, 0.60, 0.6), 46.0, 0.75)
 	flip(14, pos + Vector3(0, 0.9, 0), 1.8, true, Color(tint.r, tint.g, tint.b, 0.75), 48.0, 0.6)
 	spark(pos + Vector3(0, 0.9, 0), Color(tint.r, tint.g, tint.b, 0.9), 5, 2.8, 0.3, 0.22, spr("sparkle"), true, 1.0)
@@ -485,6 +492,8 @@ func heal_burst(pos: Vector3) -> void:
 
 
 func level_up(pos: Vector3) -> void:
+	pack_card("magic_spirit_orb", pos, Vector3.ZERO, 5.0, 0.6, Color(1.0, 0.96, 0.86), 40.0, 1.35, 0.0)
+	pack_card("magic_bagua_gold", pos, Vector3.ZERO, 4.6, 0.7, Color(1.0, 0.92, 0.72), 70.0, 0.28, 0.0)
 	flip(13, pos + Vector3(0, 0.5, 0), 5.4, true, Color(1.0, 0.92, 0.7, 0.95), 30.0)
 	ring_pulse(pos, 3.6, Color(1.0, 0.86, 0.5, 0.95), 0.7)
 	ring_pulse(pos, 2.2, Color(1.0, 0.98, 0.9, 0.9), 0.4)
@@ -495,6 +504,8 @@ func level_up(pos: Vector3) -> void:
 
 ## 天雷诀 strike: lightning bolt + flipbook shockwave + sparks + ground glow.
 func thunder_strike(pos: Vector3, radius: float, gold: Color = Color(1.0, 0.85, 0.45)) -> void:
+	pack_card("magic_thunder_storm", pos, Vector3.ZERO, radius * 2.5, 0.44, Color(0.9, 0.95, 1.0), 0.0, 2.2, 0.0)
+	pack_card("magic_talisman_thunder", pos, Vector3.ZERO, radius * 1.5, 0.55, Color(1.0, 1.0, 1.0), 0.0, 2.8, 0.0)
 	lightning(pos, gold)
 	flip(1, pos + Vector3(0, 0.35, 0), radius * 2.7, true, Color(1.0, 0.9, 0.62, 0.95), 52.0)
 	flip(7, pos + Vector3(0, 0.6, 0), radius * 2.0, true, Color(0.8, 0.96, 1.0, 0.85), 55.0)
@@ -507,6 +518,8 @@ func thunder_strike(pos: Vector3, radius: float, gold: Color = Color(1.0, 0.85, 
 
 
 func boss_slam(pos: Vector3, radius: float) -> void:
+	pack_card("magic_bagua_crimson", pos, Vector3.ZERO, radius * 2.6, 0.6, Color(1.0, 0.9, 0.86), 40.0, 0.3, 0.0)
+	pack_card("melee_shockwave", pos, Vector3.ZERO, radius * 3.1, 0.5, Color(1.0, 0.82, 0.62), 0.0, 0.55, 0.0)
 	flip(9, pos + Vector3(0, 0.4, 0), radius * 2.5, true, Color(1.0, 0.8, 0.66, 0.95), 34.0)
 	flip(10, pos + Vector3(0, 0.7, 0), radius * 2.1, true, Color(1.0, 0.85, 0.7, 0.95), 36.0)
 	flip(2, pos + Vector3(0, 1.1, 0), radius * 2.3, false, Color(0.20, 0.16, 0.22, 0.9), 30.0)
@@ -524,6 +537,8 @@ func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
 		ink_drops(pos + Vector3(0, 1.0, 0), 4, 0.22, 3.5, Color(0.2, 0.36, 0.45, 0.85))
 		return
 	if is_boss:
+		pack_card("magic_hexagram", pos, Vector3.ZERO, 7.4, 0.75, Color(1.0, 0.92, 0.78), 50.0, 1.6, 0.0)
+		pack_card("melee_guard_spark", pos, Vector3.ZERO, 6.0, 0.45, Color(1.0, 0.9, 0.72), 0.0, 1.2, 0.0)
 		flip(9, pos + Vector3(0, 0.6, 0), 6.2, true, Color(1.0, 0.86, 0.7, 0.95), 30.0)
 		flip(10, pos + Vector3(0, 0.9, 0), 5.2, true, Color(1.0, 0.9, 0.8, 0.95), 32.0)
 		flip(2, pos + Vector3(0, 1.5, 0), 6.0, false, Color(0.18, 0.15, 0.22, 0.92), 26.0)
@@ -535,6 +550,7 @@ func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
 		ember_burst(pos + Vector3(0, 1.0, 0), Color(1.0, 0.6, 0.3), 36, 8.0)
 		return
 	# ink beasts dissolve into a splash of ink + coloured flecks
+	pack_card("melee_ink_splat", pos, Vector3.ZERO, 2.9, 0.3, Color(1.0, 0.96, 0.9), 0.0, 0.9, 0.0)
 	var fleck := Color(0.95, 0.45, 0.35, 0.9) if kind == "wolf" else Color(0.95, 0.82, 0.5, 0.9)
 	flip(2, pos + Vector3(0, 0.8, 0), 2.7, false, Color(0.20, 0.17, 0.24, 0.9), 36.0)
 	flip(3, pos + Vector3(0, 0.7, 0), 2.1, false, Color(0.34, 0.30, 0.4, 0.6), 40.0)

@@ -124,7 +124,12 @@
 3. **网络资源库特效**（OpenGameArt CC0，zip 原件在 `assets/vfx/raw/` 不入库）：14 套 8×8 flipbook（`particlefx_01..14.png`）+ 16 张白色 RGBA 光晕/星芒贴图（`sprites/*_a.png`）；`scripts/vfx.gd` 里组合程序化锯齿闪电、剑气、法阵、预警圈、落地冲击、死亡爆散等。
 4. **墨金·书法斩（自研近战刀光卡）**：`tools/gen_slash_vfx.py` 用 Pillow 程序化绘制 6 张 512 贴图输出到 `assets/vfx/slash/`——`slash_gold`（墨金横斩：金边 + 墨体 + 飞白干笔 + 溅墨）、`slash_cyan`（青霜剑弧）、`slash_heavy`（火焰橙宽弧，鞭腿/重击）、`slash_ring`（回旋 310° 环）、`slash_thrust`（竖直枪芒）、`ink_burst`（命中墨爆：墨色放射芒 + 金环 + 金屑）。`vfx.gd` 的 `slash_card()` 以相机朝向的 quad 贴卡（哈迪斯式 2D 刀光感，贴图“上”方向自动对齐出招方向，0.62→1.12 缩放缓动 + alpha 淡出，**MIX alpha 混合**而非加色，避免在暗场景里过曝发白），已接入拳脚第三击（`slash_heavy`）、剑连招斜劈/反撩（`slash_gold`，反手镜像）、突刺（`slash_thrust`）、拔剑出鞘（`slash_ring` + `slash_cyan`）、重击回旋（`slash_ring`）与拳脚命中（`ink_burst`）。
    - 关于 **Mythic Slash VFX（566 Sword Strikes）**：这是 Unity Asset Store 付费资源（$59.99，作者 Livi3d，29 流派含 Ink & Gold / Calligraphy / Spirit / Dragon 等），无免费版/开源版、本机无该包文件，也未使用任何来源不明的搬运资源；因此按其“墨金 · 书法笔触斩”的气质在工程内自研了上述刀光卡替代。若日后购买了该资源包，把其贴图/序列帧放入 `assets/vfx/` 后可复用 `slash_card()` 直接替换贴图路径。
-5. **程序化贴图与音效**：`tools/gen_textures.py`、`tools/gen_audio.py`（Pillow + Python 合成 18 个音效）。
+5. **VFX 大包（50 张 1024×1024）**：`tools/gen_vfx_pack.py`（纯 Pillow，约 47 秒生成）输出到 `assets/vfx/pack/`，是原来的 6 张刀光卡的“加大加大版”素材库：
+   - `slash_*`（20 张）：gold_wide / gold_thin / gold_cross / crimson / blood_moon / violet_bolt / thunder_arc / frost / jade / ember / wind / double_ring / spiral / ink_crescent / feather / dragon_jade / petal / thrust_cyan / thrust_crimson / trident；
+   - `magic_*`（19 张）：bagua_gold / bagua_cyan / bagua_crimson / hexagram / talisman_thunder / talisman_fire / ice_lotus / flame_swirl / poison_cloud / ghost_flame / star_rain / ink_swirl / sword_array / spirit_orb / moon_halo / smoke_curtain / petal_storm / thunder_storm / taiji_ink；
+   - `melee_*`（11 张）：punch_burst / punch_ring / palm_qi / ground_crack / dust_dash / shockwave / fist_impact / kick_arc / guard_spark / parry_flash / ink_splat；
+   - 总览拼图 `_pack_sheet.png`。`vfx.gd` 的 `pack_card(kind, pos, dir, size, dur, tint, spin, lift, fwd)` 直接贴卡（`magic_*` 自动正对镜头竖直陈列，其余沿出手方向展开）；已接入：拔剑出鞘（`magic_bagua_gold`）、鞭腿（`melee_kick_arc`）、万剑归宗（`magic_sword_array`）、天雷诀（`magic_thunder_storm` + `magic_talisman_thunder`）、妖将砸地（`magic_bagua_crimson` + `melee_shockwave`）、Boss 伏诛（`magic_hexagram` + `melee_guard_spark`）、小妖溃散（`melee_ink_splat`）、御风步（`slash_wind`）、升级（`magic_spirit_orb` + `magic_bagua_gold`）。其余贴图已入库，可随时在 `hero.gd` / `vfx.gd` 里用 `pack_card("名字", ...)` 调用。
+6. **程序化贴图与音效**：`tools/gen_textures.py`、`tools/gen_audio.py`（Pillow + Python 合成 18 个音效）。
 
 ## 工程结构
 
@@ -137,7 +142,7 @@ E:\GODOT\InkImmortal
 │   ├─ hero.gd                       Hero：加减速移动、屏幕相对输入、拳脚三连→剑意→拔剑→剑三连、天雷/剑阵/御风步、护盾/荆棘、持久成长、动画速率匹配
 │   ├─ enemy.gd                      Enemy：墨妖狼 / 纸傀儡 / 鬼火 / 墨甲妖将 AI
 │   ├─ arena.gd                      场景：山门 / 八卦玄台 / 血月竹林 / 妖将殿（围墙、壁柱垛口、角楼徽记、火焰、前景框景柱、远山云海月亮、暗色环境光 MOODS）
-│   ├─ vfx.gd                        特效：CC0 flipbook、粒子爆散、法阵/预警、闪电带、刀光丝带、墨金书法斩刀光卡 slash_card / hit_burst、拳脚冲击
+│   ├─ vfx.gd                        特效：CC0 flipbook、粒子爆散、法阵/预警、闪电带、刀光丝带、墨金书法斩刀光卡 slash_card / hit_burst、VFX 大包 pack_card、拳脚冲击
 │   ├─ fx_util.gd                    贴图/材质缓存、billboard/贴地 quad
 │   ├─ ui.gd                         菜单、序章、山门 HUD、面板、战斗 HUD（技能槽徽标）、顿悟、暂歇、结算、暗黑后处理
 │   └─ star_row.gd                   星级控件
@@ -147,8 +152,8 @@ E:\GODOT\InkImmortal
 │   ├─ compose_hero25d_sheets.py     动作预览拼图
 │   ├─ hero2d_build.py / hero_glb_export.py / hero_build.py   上一代主角脚本（备份）
 │   ├─ world_build.py                妖物与场景 GLB
-│   ├─ gen_textures.py / gen_audio.py / gen_slash_vfx.py（墨金书法斩 6 张贴图）
-├─ assets/  models/*.glb · vfx/flip/* · vfx/sprites/* · vfx/slash/*（墨金刀光卡） · textures/* · audio/*.wav · fonts/*
+│   ├─ gen_textures.py / gen_audio.py / gen_slash_vfx.py（墨金书法斩 6 张）/ gen_vfx_pack.py（VFX 大包 50 张 1024×1024）
+├─ assets/  models/*.glb · vfx/flip/* · vfx/sprites/* · vfx/slash/*（墨金刀光卡 6 张） · vfx/pack/*（VFX 大包 50 张 + _pack_sheet.png） · textures/* · audio/*.wav · fonts/*
 ├─ docs/design/concept/*.png         设定图（7 张）
 ├─ docs/design/actions/*.png         主角 18 动作多角度拼图（front/side/q45 + 8 向转面）
 ├─ docs/shots/*.png                  实机回归截图（38 张）
@@ -168,7 +173,7 @@ E:\GODOT\InkImmortal
 - 粒子序列帧：OpenGameArt **“Animated particle effects #1” by para**（CC0 1.0）。
 - 光晕贴图：OpenGameArt **“Lens-Flares and Particles” by hackcraft.de**（CC0 1.0）。
 - 字体（SIL OFL 1.1）：Ma Shan Zheng、ZCOOL XiaoWei、ZCOOL KuaiLe、Lilita One。
-- 墨金·书法斩刀光卡（`assets/vfx/slash/`）：`tools/gen_slash_vfx.py` 原创程序化绘制（未使用 Mythic Slash VFX 等任何付费素材）。
+- 墨金·书法斩刀光卡（`assets/vfx/slash/`，6 张）与 VFX 大包（`assets/vfx/pack/`，50 张）：`tools/gen_slash_vfx.py` / `tools/gen_vfx_pack.py` 原创程序化绘制（未使用 Mythic Slash VFX 等任何付费素材）。
 - 模型、绑定动画、程序化贴图、音效：本项目脚本原创生成；设定图由图像生成模型按本项目设定绘制。
 
 ## 重新生成资源
@@ -177,7 +182,7 @@ E:\GODOT\InkImmortal
 $env:APPDATA='E:\GODOT\appdata'; $env:LOCALAPPDATA='E:\GODOT\cache'
 $env:TMP='E:\GODOT\temp'; $env:TEMP='E:\GODOT\temp'; $env:PYTHONPATH='E:\GODOT\pylibs'
 
-python 'E:\GODOT\InkImmortal\tools\gen_textures.py'; python 'E:\GODOT\InkImmortal\tools\gen_audio.py'; python 'E:\GODOT\InkImmortal\tools\gen_slash_vfx.py'
+python 'E:\GODOT\InkImmortal\tools\gen_textures.py'; python 'E:\GODOT\InkImmortal\tools\gen_audio.py'; python 'E:\GODOT\InkImmortal\tools\gen_slash_vfx.py'; python 'E:\GODOT\InkImmortal\tools\gen_vfx_pack.py'
 
 $blender = 'E:\GODOT\tools\blender\blender-4.5.2-windows-x64\blender.exe'
 & $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\hero25d_build.py'      # 当前主角 hero.glb（18 动作）
