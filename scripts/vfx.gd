@@ -1,7 +1,9 @@
 extends Node3D
 class_name GameVFX
-## Ink-wash VFX director. Mixes OpenGameArt CC0 flipbook sheets ("Animated particle effects #1" by para),
-## CC0 light plates ("Lens-Flares and Particles" by hackcraft.de) and procedural ink / lightning ribbons.
+## Combat VFX director (dark-fantasy / 仙侠版《哈迪斯》打击感):
+##  - procedural ribbon slashes (刀光弧), thrust streaks, whirl arcs, impact flashes
+##  - CC0 flipbook sheets ("Animated particle effects #1" by para) + CC0 light plates
+##  - procedural lightning ribbons, embers, ink/crimson splashes, screen-punch float text
 
 const FLIP_DIR := "res://assets/vfx/flip/particlefx_%02d.png"
 const TEX := "res://assets/textures/"
@@ -105,16 +107,20 @@ func ink_drops(pos: Vector3, amount: int = 10, size: float = 0.34, speed: float 
 	spark(pos, color, amount, speed, 0.5, size, TEX + "ink_splat.png", false, -13.0, 180.0)
 
 
-func float_text(pos: Vector3, text: String, color: Color = Color("fff3d0"), size: float = 1.0) -> void:
+func ember_burst(pos: Vector3, color: Color = Color(1.0, 0.55, 0.22), amount: int = 10, speed: float = 3.0) -> void:
+	spark(pos, Color(color.r, color.g, color.b, 0.95), amount, speed, 0.9, 0.16, TEX + "soft_circle.png", true, 1.4, 120.0)
+
+
+func float_text(pos: Vector3, text: String, color: Color = Color("fff3d0"), size: float = 1.0, crit: bool = false) -> void:
 	if _num_font == null:
 		_num_font = load("res://assets/fonts/ZCOOLKuaiLe-Regular.ttf")
 	var l := Label3D.new()
 	l.text = text
 	l.font = _num_font
 	l.font_size = 64
-	l.pixel_size = 0.0085 * size
-	l.outline_size = 16
-	l.outline_modulate = Color(0.09, 0.08, 0.1, 0.95)
+	l.pixel_size = 0.0085 * size * (1.55 if crit else 1.0)
+	l.outline_size = 20 if crit else 16
+	l.outline_modulate = Color(0.07, 0.05, 0.09, 0.96)
 	l.modulate = color
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
@@ -124,11 +130,16 @@ func float_text(pos: Vector3, text: String, color: Color = Color("fff3d0"), size
 	l.outline_render_priority = 4
 	add_child(l)
 	l.global_position = pos + Vector3(0, 2.0, 0)
+	l.scale = Vector3.ONE * (2.0 if crit else 1.7)
 	var tw := l.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(l, "global_position", l.global_position + Vector3(0, 1.0, 0), 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.tween_property(l, "modulate:a", 0.0, 0.6).set_delay(0.2)
-	tw.tween_property(l, "outline_modulate:a", 0.0, 0.6).set_delay(0.2)
+	# explosive pop -> settle
+	tw.tween_property(l, "scale", Vector3.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# arc: up fast then drift
+	tw.tween_property(l, "global_position", l.global_position + Vector3(rng.randf_range(-0.25, 0.25), 1.35, 0.0), 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "global_position", l.global_position + Vector3(0, 0.55, 0), 0.35).set_delay(0.45)
+	tw.tween_property(l, "modulate:a", 0.0, 0.30).set_delay(0.55)
+	tw.tween_property(l, "outline_modulate:a", 0.0, 0.30).set_delay(0.55)
 	tw.chain().tween_callback(l.queue_free)
 
 
@@ -146,16 +157,16 @@ func ring_pulse(pos: Vector3, radius: float, color: Color, dur: float = 0.45, te
 	var tw := mi.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(mi, "scale", Vector3.ONE, dur).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	tw.tween_property(mi, "transparency", 1.0, dur).set_delay(dur * 0.35)
+	tw.tween_property(mi, "transparency", 1.0, dur).set_delay(dur * 0.3)
 	tw.chain().tween_callback(mi.queue_free)
 
 
 ## Expanding "danger" marker that fills up during `dur` seconds (then caller triggers damage).
 func telegraph(pos: Vector3, radius: float, dur: float, color: Color = Color(0.86, 0.23, 0.16)) -> void:
-	var outer := FxUtil.ground_quad(TEX + "glow_ring.png", Color(color.r, color.g, color.b, 0.9), Vector2(radius * 2.0 / 0.72, radius * 2.0 / 0.72), true)
+	var outer := FxUtil.ground_quad(TEX + "glow_ring.png", Color(color.r, color.g, color.b, 0.95), Vector2(radius * 2.0 / 0.72, radius * 2.0 / 0.72), true)
 	add_child(outer)
 	outer.global_position = pos + Vector3(0, 0.085, 0)
-	var fill := FxUtil.ground_quad(TEX + "soft_circle.png", Color(color.r, color.g, color.b, 0.42), Vector2(radius * 2.0, radius * 2.0), true)
+	var fill := FxUtil.ground_quad(TEX + "soft_circle.png", Color(color.r, color.g, color.b, 0.46), Vector2(radius * 2.0, radius * 2.0), true)
 	add_child(fill)
 	fill.global_position = pos + Vector3(0, 0.075, 0)
 	fill.scale = Vector3(0.12, 0.12, 0.12)
@@ -168,6 +179,142 @@ func telegraph(pos: Vector3, radius: float, dur: float, color: Color = Color(0.8
 	tw.chain().tween_callback(func() -> void:
 		outer.queue_free()
 		fill.queue_free())
+
+
+# ---------------------------------------------------------------------------
+# Ribbon arcs / streaks (ImmediateMesh, additive, one-shot)
+# ---------------------------------------------------------------------------
+func _fx_mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.disable_receive_shadows = true
+	m.no_depth_test = false
+	return m
+
+
+func _arc_mesh(radius: float, width: float, arc_deg: float, segs: int = 22) -> ImmediateMesh:
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in segs + 1:
+		var u := float(i) / float(segs)
+		var a := deg_to_rad(lerpf(-arc_deg * 0.5, arc_deg * 0.5, u))
+		var taper := 0.22 + 0.78 * sin(u * PI)
+		var inner := radius - width * taper
+		im.surface_add_vertex(Vector3(sin(a) * inner, 0.0, cos(a) * inner))
+		im.surface_add_vertex(Vector3(sin(a) * radius, 0.0, cos(a) * radius))
+	im.surface_end()
+	return im
+
+
+## 刀光弧：crescent slash sweep in front of `dir` (world dir). `tilt_deg` leans the plane.
+func slash_arc(pos: Vector3, dir: Vector3, radius: float = 2.6, arc_deg: float = 120.0, color: Color = Color(0.72, 0.95, 1.0), tilt_deg: float = 0.0, dur: float = 0.2, yaw_extra: float = 0.0) -> void:
+	var d := Vector3(dir.x, 0.0, dir.z)
+	if d.length() < 0.001:
+		d = Vector3.FORWARD
+	d = d.normalized()
+	var yaw := atan2(d.x, d.z) + deg_to_rad(yaw_extra)
+	var root := Node3D.new()
+	root.position = pos + Vector3(0.0, 1.02, 0.0) + d * 0.35
+	root.rotation = Vector3(deg_to_rad(tilt_deg), yaw, 0.0)
+	add_child(root)
+	# outer coloured crescent
+	var m_out := _fx_mat(Color(color.r * 0.85, color.g * 0.92, color.b, 0.70))
+	var mi_out := MeshInstance3D.new()
+	mi_out.mesh = _arc_mesh(radius, radius * 0.17, arc_deg)
+	mi_out.material_override = m_out
+	mi_out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi_out)
+	# white-hot core
+	var m_core := _fx_mat(Color(0.88, 0.97, 1.0, 0.62))
+	var mi_core := MeshInstance3D.new()
+	mi_core.mesh = _arc_mesh(radius - 0.55, radius * 0.05, arc_deg)
+	mi_core.material_override = m_core
+	mi_core.position.y = 0.02
+	mi_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi_core)
+	root.scale = Vector3.ONE * 0.68
+	var tw := root.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(root, "scale", Vector3.ONE * 1.12, dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(m_out, "albedo_color:a", 0.0, dur).set_ease(Tween.EASE_IN)
+	tw.tween_property(m_core, "albedo_color:a", 0.0, dur * 0.8).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(root.queue_free)
+
+
+## 突刺残影：a straight lance of light along `dir`.
+func thrust_streak(pos: Vector3, dir: Vector3, length: float = 4.4, color: Color = Color(0.78, 0.96, 1.0), dur: float = 0.2) -> void:
+	var d := Vector3(dir.x, 0.0, dir.z)
+	if d.length() < 0.001:
+		d = Vector3.FORWARD
+	d = d.normalized()
+	var root := Node3D.new()
+	root.position = pos + Vector3(0.0, 1.0, 0.0) + d * 0.6
+	root.rotation.y = atan2(d.x, d.z)
+	add_child(root)
+	for layer in 2:
+		var w := 0.34 if layer == 0 else 0.09
+		var col := color if layer == 0 else Color(1.0, 0.98, 0.95)
+		var ln := length if layer == 0 else length * 0.85
+		var im := ImmediateMesh.new()
+		im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		var segs := 6
+		for i in segs + 1:
+			var u := float(i) / float(segs)
+			var z := ln * u
+			var hw := w * (0.25 + 0.75 * sin(u * PI)) * (1.0 - 0.5 * u)
+			im.surface_add_vertex(Vector3(-hw, 0.0, z))
+			im.surface_add_vertex(Vector3(hw, 0.0, z))
+		im.surface_end()
+		var m := _fx_mat(Color(col.r, col.g, col.b, 0.95))
+		var mi := MeshInstance3D.new()
+		mi.mesh = im
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+		var tw := root.create_tween()
+		tw.tween_property(m, "albedo_color:a", 0.0, dur).set_ease(Tween.EASE_OUT)
+	root.scale = Vector3(1.0, 1.0, 0.55)
+	var tw2 := root.create_tween()
+	tw2.tween_property(root, "scale", Vector3(1.0, 1.0, 1.12), dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw2.tween_callback(root.queue_free)
+	spark(pos + Vector3(0.0, 1.0, 0.0) + d * 1.2, Color(color.r, color.g, color.b, 0.95), 8, 8.0, 0.28, 0.22, spr("sparkle"), true, -1.0, 30.0, d)
+
+
+## 重击落点冲击：白色闪核 + 地面环 + 放射火花 + 余烬
+func impact(pos: Vector3, dir: Vector3 = Vector3.ZERO, color: Color = Color(1.0, 0.9, 0.72), big: bool = false) -> void:
+	var s: float = 1.55 if big else 1.05
+	flip(7, pos + Vector3(0.0, 0.95, 0.0), 2.2 * s, true, Color(color.r, color.g, color.b, 0.95), 48.0)
+	var core := FxUtil.billboard(TEX + "soft_circle.png", Color(1.0, 0.97, 0.92, 0.95), 1.9 * s, true)
+	add_child(core)
+	core.global_position = pos + Vector3(0.0, 1.0, 0.0)
+	var tw := core.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(core, "scale", Vector3.ONE * 0.3, 0.14).set_ease(Tween.EASE_IN)
+	tw.tween_property(core, "transparency", 1.0, 0.14)
+	tw.chain().tween_callback(core.queue_free)
+	ring_pulse(pos, 1.7 * s, Color(color.r, color.g, color.b, 0.85), 0.32)
+	spark(pos + Vector3(0.0, 1.0, 0.0), Color(color.r, color.g, color.b, 0.95), 12 if big else 7, 9.5 if big else 7.0, 0.32, 0.26, spr("star"), true, -5.0)
+	spark(pos + Vector3(0.0, 1.0, 0.0), Color(1.0, 0.98, 0.95, 0.9), 6, 5.0, 0.24, 0.20, spr("sparkle"), true, -2.0)
+	ember_burst(pos + Vector3(0.0, 0.6, 0.0), color, 8 if big else 5, 3.4)
+	if dir.length() > 0.01:
+		var d := Vector3(dir.x, 0.0, dir.z).normalized()
+		spark(pos + Vector3(0.0, 1.0, 0.0) + d * 0.4, Color(color.r, color.g, color.b, 0.95), 8, 11.0, 0.3, 0.24, spr("star"), true, -3.0, 34.0, d)
+
+
+## 旋风斩：360° 大弧 + 双环 + 余烬
+func heavy_whirl(pos: Vector3, radius: float = 3.4, color: Color = Color(0.74, 0.95, 1.0)) -> void:
+	var d := Vector3(0.0, 0.0, 1.0)
+	slash_arc(pos, d, radius, 320.0, color, 0.0, 0.34)
+	slash_arc(pos, d, radius * 0.72, 300.0, Color(1.0, 0.98, 0.94), 0.0, 0.30)
+	ring_pulse(pos, radius * 1.02, Color(color.r, color.g, color.b, 0.9), 0.42)
+	ring_pulse(pos, radius * 0.62, Color(1.0, 0.95, 0.9, 0.7), 0.3)
+	ember_burst(pos + Vector3(0.0, 0.4, 0.0), color, 16, 6.0)
+	spark(pos + Vector3(0.0, 0.9, 0.0), Color(color.r, color.g, color.b, 0.9), 18, 9.0, 0.36, 0.22, spr("sparkle"), true, -1.0, 180.0)
 
 
 # ---------------------------------------------------------------------------
@@ -211,14 +358,7 @@ func _ribbon_bolt(pts: Array, half_w: float, color: Color, life: float = 0.22) -
 	im.surface_end()
 	var mi := MeshInstance3D.new()
 	mi.mesh = im
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.disable_receive_shadows = true
-	mi.material_override = m
+	mi.material_override = _fx_mat(color)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	var tw := mi.create_tween()
@@ -229,8 +369,8 @@ func _ribbon_bolt(pts: Array, half_w: float, color: Color, life: float = 0.22) -
 func lightning(pos: Vector3, gold: Color = Color(1.0, 0.86, 0.45), height: float = 15.0) -> void:
 	var top := pos + Vector3(rng.randf_range(-2.0, 2.0), height, rng.randf_range(-1.2, 1.2))
 	var pts := _bolt_points(top, pos + Vector3(0, 0.1, 0), 9, 1.15)
-	_ribbon_bolt(pts, 0.5, Color(gold.r, gold.g, gold.b, 0.55), 0.3)
-	_ribbon_bolt(pts, 0.19, Color(1.0, 0.98, 0.9, 1.0), 0.26)
+	_ribbon_bolt(pts, 0.55, Color(gold.r, gold.g, gold.b, 0.55), 0.3)
+	_ribbon_bolt(pts, 0.20, Color(1.0, 0.98, 0.9, 1.0), 0.26)
 	for b in 4:
 		var idx := rng.randi_range(2, pts.size() - 3)
 		var s: Vector3 = pts[idx]
@@ -239,31 +379,34 @@ func lightning(pos: Vector3, gold: Color = Color(1.0, 0.86, 0.45), height: float
 		_ribbon_bolt(bp, 0.22, Color(gold.r, gold.g, gold.b, 0.85), 0.28)
 	var l := OmniLight3D.new()
 	l.light_color = gold
-	l.light_energy = 6.5
-	l.omni_range = 9.0
+	l.light_energy = 8.0
+	l.omni_range = 10.0
 	add_child(l)
 	l.global_position = pos + Vector3(0, 1.6, 0)
 	var tw2 := l.create_tween()
-	tw2.tween_property(l, "light_energy", 0.0, 0.25)
+	tw2.tween_property(l, "light_energy", 0.0, 0.28)
 	tw2.tween_callback(l.queue_free)
 
 
 # ---------------------------------------------------------------------------
 # Composite effects
 # ---------------------------------------------------------------------------
-func sword_qi_cast(pos: Vector3, dir: Vector3) -> void:
-	flip(14, pos + Vector3(0, 1.0, 0) + dir * 0.7, 1.7, true, Color(0.82, 0.98, 1.0, 0.95))
-	spark(pos + Vector3(0, 1.0, 0) + dir * 0.9, Color(0.6, 0.95, 1.0, 0.95), 5, 4.5, 0.3, 0.22, spr("sparkle"))
+func sword_qi_cast(pos: Vector3, dir: Vector3, big: bool = false) -> void:
+	slash_arc(pos, dir, 2.9 if big else 2.4, 128.0 if big else 112.0, Color(0.70, 0.94, 1.0), -16.0, 0.22)
+	flip(14, pos + Vector3(0, 1.0, 0) + dir * 0.8, 1.9, true, Color(0.82, 0.98, 1.0, 0.95))
+	spark(pos + Vector3(0, 1.0, 0) + dir * 1.0, Color(0.66, 0.96, 1.0, 0.95), 7, 6.0, 0.3, 0.22, spr("sparkle"), true, -3.0, 50.0, dir)
 
 
 func hit_spark(pos: Vector3, tint: Color = Color(0.75, 0.97, 1.0), size: float = 1.9) -> void:
 	flip(7, pos + Vector3(0, 0.95, 0), size, true, tint)
-	spark(pos + Vector3(0, 1.0, 0), Color(tint.r, tint.g, tint.b, 0.95), 7, 6.5, 0.32, 0.26, spr("star"))
+	spark(pos + Vector3(0, 1.0, 0), Color(tint.r, tint.g, tint.b, 0.95), 9, 7.5, 0.32, 0.26, spr("star"))
 
 
 func dash_trail(pos: Vector3, tint: Color = Color(0.55, 0.9, 0.98)) -> void:
-	flip(3, pos + Vector3(0, 0.9, 0), 2.3, false, Color(0.32, 0.55, 0.62, 0.55), 44.0, 0.8)
-	spark(pos + Vector3(0, 0.9, 0), Color(tint.r, tint.g, tint.b, 0.9), 4, 2.4, 0.3, 0.22, spr("sparkle"), true, 1.0)
+	flip(3, pos + Vector3(0, 0.9, 0), 2.5, false, Color(0.20, 0.45, 0.60, 0.6), 46.0, 0.75)
+	flip(14, pos + Vector3(0, 0.9, 0), 1.8, true, Color(tint.r, tint.g, tint.b, 0.75), 48.0, 0.6)
+	spark(pos + Vector3(0, 0.9, 0), Color(tint.r, tint.g, tint.b, 0.9), 5, 2.8, 0.3, 0.22, spr("sparkle"), true, 1.0)
+	ember_burst(pos + Vector3(0, 0.5, 0), tint, 3, 1.6)
 
 
 func heal_burst(pos: Vector3) -> void:
@@ -275,8 +418,10 @@ func heal_burst(pos: Vector3) -> void:
 func level_up(pos: Vector3) -> void:
 	flip(13, pos + Vector3(0, 0.5, 0), 5.4, true, Color(1.0, 0.92, 0.7, 0.95), 30.0)
 	ring_pulse(pos, 3.6, Color(1.0, 0.86, 0.5, 0.95), 0.7)
+	ring_pulse(pos, 2.2, Color(1.0, 0.98, 0.9, 0.9), 0.4)
 	spark(pos + Vector3(0, 1.2, 0), Color(1.0, 0.9, 0.6, 0.95), 24, 8.0, 0.9, 0.3, spr("sparkle"), true, 2.5)
 	spark(pos + Vector3(0, 1.0, 0), Color(0.65, 0.95, 1.0, 0.95), 10, 5.0, 0.8, 0.26, spr("star"), true, 1.5)
+	ember_burst(pos + Vector3(0, 0.5, 0), Color(1.0, 0.82, 0.45), 18, 5.0)
 
 
 ## 天雷诀 strike: lightning bolt + flipbook shockwave + sparks + ground glow.
@@ -285,20 +430,22 @@ func thunder_strike(pos: Vector3, radius: float, gold: Color = Color(1.0, 0.85, 
 	flip(1, pos + Vector3(0, 0.35, 0), radius * 2.7, true, Color(1.0, 0.9, 0.62, 0.95), 52.0)
 	flip(7, pos + Vector3(0, 0.6, 0), radius * 2.0, true, Color(0.8, 0.96, 1.0, 0.85), 55.0)
 	flip(10, pos + Vector3(0, 0.8, 0), radius * 1.7, true, Color(1.0, 0.9, 0.75, 0.9), 52.0)
-	ring_pulse(pos, radius * 1.25, Color(1.0, 0.88, 0.55, 0.95), 0.5)
+	ring_pulse(pos, radius * 1.35, Color(1.0, 0.88, 0.55, 0.95), 0.5)
 	ring_pulse(pos, radius * 0.8, Color(0.85, 0.98, 1.0, 0.8), 0.35)
 	spark(pos + Vector3(0, 0.6, 0), Color(1.0, 0.9, 0.6, 0.95), 22, 10.0, 0.5, 0.3, spr("star"))
 	spark(pos + Vector3(0, 0.4, 0), Color(0.7, 0.96, 1.0, 0.95), 10, 7.0, 0.45, 0.24, spr("sparkle"))
+	ember_burst(pos + Vector3(0, 0.3, 0), Color(1.0, 0.8, 0.45), 14, 4.5)
 
 
 func boss_slam(pos: Vector3, radius: float) -> void:
-	flip(9, pos + Vector3(0, 0.4, 0), radius * 2.5, true, Color(1.0, 0.85, 0.7, 0.95), 34.0)
-	flip(10, pos + Vector3(0, 0.7, 0), radius * 2.1, true, Color(1.0, 0.88, 0.72, 0.95), 36.0)
-	flip(2, pos + Vector3(0, 1.1, 0), radius * 2.3, false, Color(0.26, 0.24, 0.3, 0.85), 30.0)
-	ring_pulse(pos, radius * 1.2, Color(1.0, 0.72, 0.4, 0.95), 0.55)
+	flip(9, pos + Vector3(0, 0.4, 0), radius * 2.5, true, Color(1.0, 0.8, 0.66, 0.95), 34.0)
+	flip(10, pos + Vector3(0, 0.7, 0), radius * 2.1, true, Color(1.0, 0.85, 0.7, 0.95), 36.0)
+	flip(2, pos + Vector3(0, 1.1, 0), radius * 2.3, false, Color(0.20, 0.16, 0.22, 0.9), 30.0)
+	ring_pulse(pos, radius * 1.25, Color(1.0, 0.72, 0.4, 0.95), 0.55)
 	ring_pulse(pos, radius * 0.9, Color(0.95, 0.35, 0.25, 0.85), 0.4)
 	spark(pos + Vector3(0, 0.6, 0), Color(1.0, 0.75, 0.45, 0.95), 26, 11.0, 0.55, 0.34, spr("star"))
 	ink_drops(pos + Vector3(0, 0.6, 0), 16, 0.42, 8.0)
+	ember_burst(pos + Vector3(0, 0.4, 0), Color(1.0, 0.55, 0.25), 22, 6.5)
 
 
 func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
@@ -308,23 +455,26 @@ func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
 		ink_drops(pos + Vector3(0, 1.0, 0), 4, 0.22, 3.5, Color(0.2, 0.36, 0.45, 0.85))
 		return
 	if is_boss:
-		flip(9, pos + Vector3(0, 0.6, 0), 6.2, true, Color(1.0, 0.88, 0.72, 0.95), 30.0)
+		flip(9, pos + Vector3(0, 0.6, 0), 6.2, true, Color(1.0, 0.86, 0.7, 0.95), 30.0)
 		flip(10, pos + Vector3(0, 0.9, 0), 5.2, true, Color(1.0, 0.9, 0.8, 0.95), 32.0)
-		flip(2, pos + Vector3(0, 1.5, 0), 6.0, false, Color(0.24, 0.22, 0.28, 0.92), 26.0)
+		flip(2, pos + Vector3(0, 1.5, 0), 6.0, false, Color(0.18, 0.15, 0.22, 0.92), 26.0)
 		flip(3, pos + Vector3(0, 1.8, 0), 4.6, false, Color(0.9, 0.88, 0.84, 0.8), 30.0)
-		ring_pulse(pos, 5.4, Color(1.0, 0.82, 0.5, 0.95), 0.8)
+		ring_pulse(pos, 6.2, Color(1.0, 0.82, 0.5, 0.95), 0.8)
+		ring_pulse(pos, 3.6, Color(1.0, 0.95, 0.88, 0.9), 0.5)
 		spark(pos + Vector3(0, 1.2, 0), Color(1.0, 0.86, 0.55, 0.95), 40, 12.0, 1.0, 0.36, spr("star"), true, -4.0)
 		ink_drops(pos + Vector3(0, 1.2, 0), 30, 0.5, 10.0)
+		ember_burst(pos + Vector3(0, 1.0, 0), Color(1.0, 0.6, 0.3), 36, 8.0)
 		return
 	# ink beasts dissolve into a splash of ink + coloured flecks
 	var fleck := Color(0.95, 0.45, 0.35, 0.9) if kind == "wolf" else Color(0.95, 0.82, 0.5, 0.9)
-	flip(2, pos + Vector3(0, 0.8, 0), 2.7, false, Color(0.24, 0.22, 0.28, 0.9), 36.0)
-	flip(3, pos + Vector3(0, 0.7, 0), 2.1, false, Color(0.34, 0.32, 0.4, 0.6), 40.0)
+	flip(2, pos + Vector3(0, 0.8, 0), 2.7, false, Color(0.20, 0.17, 0.24, 0.9), 36.0)
+	flip(3, pos + Vector3(0, 0.7, 0), 2.1, false, Color(0.34, 0.30, 0.4, 0.6), 40.0)
 	play_ink_splash(pos)
 	spark(pos + Vector3(0, 0.9, 0), fleck, 8, 6.0, 0.45, 0.26, spr("star"))
 	ink_drops(pos + Vector3(0, 0.8, 0), 9, 0.34, 6.0)
+	ember_burst(pos + Vector3(0, 0.6, 0), fleck, 6, 3.0)
 
 
 func play_ink_splash(pos: Vector3) -> void:
 	# tiny extra ink puff near the ground
-	spark(pos + Vector3(0, 0.2, 0), Color(0.15, 0.14, 0.19, 0.9), 6, 3.0, 0.5, 0.5, TEX + "ink_splat.png", false, -2.0)
+	spark(pos + Vector3(0, 0.2, 0), Color(0.12, 0.10, 0.16, 0.9), 6, 3.0, 0.5, 0.5, TEX + "ink_splat.png", false, -2.0)

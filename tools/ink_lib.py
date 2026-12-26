@@ -25,16 +25,22 @@ PALETTE = {
     "straw_dark": "93703a", "red": "bf3a2e", "red_dark": "8e2620", "jade": "3f9c86",
     "jade_dark": "2b7563", "gold": "d6a544", "steel": "c9d3da", "wood": "5d4632",
     "wood_dark": "3c2d22", "boot": "24242c", "pants": "3a3a46",
+    # hero v3 — 暗色写实（玄墨道袍 · 赤霄袍带 · 轻甲 · 披风）
+    "drobes": "2c2a3a", "drobes_d": "1b1926", "drobes_l": "3d3a4e", "trim": "8d7850",
+    "crimson": "8f1f26", "crimson_d": "5a1119", "leather": "3a2a22", "leather_d": "221713",
+    "steel_d": "7d8894", "skin_v3": "dbb79c", "skin_v3d": "b8947a", "hair_v3": "100f16",
+    "boot_v3": "191620", "pants_v3": "232130", "jade_v3": "46a58c", "gold_v3": "b08a4a",
+    "cape": "2c1521", "cape_d": "180c12",
     # paper puppet
-    "paper": "e6cf92", "paper_dark": "c4a766", "seal": "c53a2c",
-    # nature / architecture
-    "stone": "b7b1a2", "stone_dark": "8a8577", "stone_blue": "8e9aa3", "tile": "3c4a55",
-    "tile_dark": "28323b", "bamboo": "5d9b62", "bamboo_dark": "44774c", "leaf": "4c8f55",
-    "leaf_light": "7dbb6f", "maple": "c23e2f", "maple_dark": "99291f", "maple_light": "de6540",
-    "pine": "3e6b53", "pine_light": "55856a", "bronze": "7d6b3e", "patina": "4e8a78",
-    "cloud": "f4efe2", "moss": "648f5c",
+    "paper": "b9a26c", "paper_dark": "8e7a4c", "seal": "b2332a",
+    # nature / architecture — 暗夜地牢色调（写实低饱和）
+    "stone": "5b5968", "stone_dark": "3a3847", "stone_blue": "48506a", "tile": "272e3e",
+    "tile_dark": "161a28", "bamboo": "3a5f45", "bamboo_dark": "274332", "leaf": "2f5c42",
+    "leaf_light": "4a7a58", "maple": "8e2a26", "maple_dark": "5c1a1c", "maple_light": "b0432c",
+    "pine": "244237", "pine_light": "325a4b", "bronze": "6d5a38", "patina": "37634f",
+    "cloud": "46405e", "moss": "3b5743",
     # enemies
-    "inkwolf": "20202a", "iron": "3b404c", "iron_dark": "262a33", "bone": "e8e0cc",
+    "inkwolf": "1c1c26", "iron": "343a48", "iron_dark": "222631", "bone": "cfc6ae",
     # emissive
     "glow_warm": "ffd889", "amber": "ffb24d", "ember": "ff8a3c", "cyan": "55dbe8",
     "cyan_light": "a8f6ff", "core_white": "eaffff", "red_glow": "ff3b2f",
@@ -45,7 +51,17 @@ EMISSIVE = {
     "glow_warm": 2.4, "amber": 2.6, "ember": 2.8, "cyan": 2.4, "cyan_light": 4.0,
     "core_white": 6.0, "red_glow": 3.2, "sword_glow": 2.6, "jade_glow": 2.2,
 }
-METALLIC = {"gold": 0.65, "steel": 0.7, "bronze": 0.6, "iron": 0.45, "iron_dark": 0.4}
+METALLIC = {"gold": 0.65, "gold_v3": 0.8, "steel": 0.7, "steel_d": 0.85, "bronze": 0.6, "iron": 0.45,
+            "iron_dark": 0.4, "trim": 0.55}
+# PBR-ish roughness per material key (lower = wetter / shinier metal & jade, high = cloth)
+ROUGH = {
+    "gold": 0.34, "gold_v3": 0.36, "steel": 0.3, "steel_d": 0.34, "bronze": 0.4, "iron": 0.42, "iron_dark": 0.5,
+    "skin": 0.62, "skin_v3": 0.58, "skin_dark": 0.65, "skin_v3d": 0.64, "hair": 0.42, "hair_v3": 0.38,
+    "jade": 0.2, "jade_dark": 0.25, "jade_v3": 0.18, "leather": 0.52, "leather_d": 0.55, "boot": 0.5, "boot_v3": 0.44,
+    "crimson": 0.72, "drobes": 0.9, "drobes_d": 0.92, "drobes_l": 0.86, "cape": 0.94, "cape_d": 0.94, "trim": 0.5,
+    "wood": 0.7, "wood_dark": 0.75, "stone": 0.88, "stone_dark": 0.92, "stone_blue": 0.88, "tile": 0.78,
+    "tile_dark": 0.8, "patina": 0.68, "bone": 0.6, "paper": 0.85, "paper_dark": 0.9, "pants_v3": 0.88,
+}
 
 _MAT_CACHE = {}
 OUTLINE_MAT = None
@@ -79,7 +95,7 @@ def mat(key):
     m.use_nodes = True
     bsdf = m.node_tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = srgb(hexcol)
-    bsdf.inputs["Roughness"].default_value = 0.82
+    bsdf.inputs["Roughness"].default_value = ROUGH.get(key, 0.82)
     bsdf.inputs["Metallic"].default_value = METALLIC.get(key, 0.0)
     if key in EMISSIVE:
         ec = bsdf.inputs.get("Emission Color") or bsdf.inputs.get("Emission")

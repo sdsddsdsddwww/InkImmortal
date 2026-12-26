@@ -1,41 +1,64 @@
 extends CanvasLayer
 class_name GameUI
-## Ink-wash UI layer: paper scroll menu, HUD (realm/HP/skills/wave/boss), 3-choice 神通 draft,
-## pause and result screens. Follows GamRef-style mature patterns: stable corner HUD clusters,
-## clear hierarchy, primary CTA larger than secondary, reward/star reveal before action prompts.
-## Also owns the screen-space paper grain + vignette + low-HP danger post shader (layer 10).
+## Dark-fantasy UI layer (仙侠版《哈迪斯》 UI): 夜色卷轴菜单 / 山门枢纽 HUD / 对话·剧情·修炼·炼器 面板 /
+## 战斗 HUD / 三选一神通 / 暂歇 / 结算. Owns the cinematic post-process shader (layer 10):
+## cold-shadow & warm-highlight grade, contrast S-curve, chromatic fringe, film grain, heavy vignette, danger edge.
 
 signal start_pressed
 signal restart_pressed
 signal menu_pressed
 signal resume_pressed
+signal title_pressed
 signal card_chosen(index: int)
 signal sound_requested(sound_name: String)
+signal dialog_choice(id: String)
 
 const FONT_BRUSH := preload("res://assets/fonts/MaShanZheng-Regular.ttf")
 const FONT_BODY := preload("res://assets/fonts/ZCOOLXiaoWei-Regular.ttf")
 const FONT_NUM := preload("res://assets/fonts/LilitaOne-Regular.ttf")
 const TEX_DIR := "res://assets/textures/"
 
+const C_PANEL := Color(0.058, 0.050, 0.086, 0.92)
+const C_PANEL_SOLID := Color(0.072, 0.064, 0.108, 0.985)
+const C_CARD := Color(0.090, 0.080, 0.125, 0.985)
+const C_EDGE := Color("8a6a34")
+const C_EDGE_HI := Color("e0b25a")
+const C_TEXT := Color("efe3c8")
+const C_TEXT_DIM := Color("a89c86")
+const C_CRIMSON := Color("b6352c")
+const C_CRIMSON_HI := Color("e05545")
+const C_GOLD := Color("e4b763")
+const C_OUTLINE := Color(0.03, 0.025, 0.05, 0.95)
+
 const POST_SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D grain_tex : repeat_enable, filter_linear;
-uniform float grain_strength : hint_range(0.0, 0.3) = 0.05;
-uniform float vignette : hint_range(0.0, 1.0) = 0.34;
+uniform float grain_strength : hint_range(0.0, 0.3) = 0.06;
+uniform float vignette : hint_range(0.0, 1.0) = 0.64;
 uniform float danger : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
-	vec3 col = texture(screen_tex, uv).rgb;
-	col = mix(col, col * vec3(1.02, 1.0, 0.965) + vec3(0.018, 0.014, 0.004), 0.55);
-	float g = texture(grain_tex, uv * vec2(6.0, 3.375)).r - 0.5;
-	col += g * grain_strength;
 	vec2 d = uv - 0.5;
-	float v = smoothstep(0.32, 0.80, length(d * vec2(1.0, 0.82)));
-	col = mix(col, col * vec3(0.60, 0.53, 0.44), v * vignette);
-	float edge = smoothstep(0.24, 0.64, length(d * vec2(1.0, 0.85)));
-	col = mix(col, vec3(0.62, 0.09, 0.06), edge * danger * 0.55);
+	float ca = 0.0014 + 0.0018 * dot(d, d);
+	vec3 col;
+	col.r = texture(screen_tex, uv + d * ca).r;
+	col.g = texture(screen_tex, uv).g;
+	col.b = texture(screen_tex, uv - d * ca).b;
+	float l = dot(col, vec3(0.299, 0.587, 0.114));
+	col = mix(col, col * vec3(0.86, 0.90, 1.14) + vec3(0.010, 0.008, 0.024), (1.0 - smoothstep(0.0, 0.30, l)) * 0.62);
+	col = mix(col, col * vec3(1.14, 1.02, 0.84), smoothstep(0.48, 1.0, l) * 0.46);
+	col = clamp(col, 0.0, 1.0);
+	col = (col * col * (3.0 - 2.0 * col) * 0.28 + col * 0.72) * 0.95;
+	float l2 = dot(col, vec3(0.299, 0.587, 0.114));
+	col = mix(vec3(l2), col, 1.06);
+	float g = texture(grain_tex, uv * vec2(5.0, 2.8)).r - 0.5;
+	col += g * grain_strength;
+	float v = smoothstep(0.28, 0.86, length(d * vec2(1.0, 0.84)));
+	col *= mix(1.0, 0.30, v * vignette);
+	float edge = smoothstep(0.24, 0.66, length(d * vec2(1.0, 0.85)));
+	col = mix(col, vec3(0.74, 0.07, 0.05), edge * danger * 0.62);
 	COLOR = vec4(col, 1.0);
 }
 """
@@ -55,6 +78,26 @@ var menu_best_label: Label
 var menu_best_stars: StarRow
 var menu_runs_label: Label
 var start_btn: Button
+
+# ---- hub HUD ----
+var hub_root: Control
+var hub_cult_label: Label
+var hub_lingshi_label: Label
+var hub_stats_label: Label
+var hub_goal_label: Label
+var hub_equip_labels: Array = []
+var hub_hp_fill: ColorRect
+var hub_hp_label: Label
+var prompt_panel: PanelContainer
+var prompt_label: Label
+
+# ---- dialog ----
+var dialog_root: Control
+var dialog_panel: PanelContainer
+var dialog_title: Label
+var dialog_sub: Label
+var dialog_lines: VBoxContainer
+var dialog_buttons: VBoxContainer
 
 # ---- hud ----
 var hud_root: Control
@@ -107,6 +150,9 @@ func _ready() -> void:
 	layer = 20
 	_build_post()
 	_build_menu()
+	_build_hub_hud()
+	_build_prompt()
+	_build_dialog()
 	_build_hud()
 	_build_banner()
 	_build_flash()
@@ -121,6 +167,8 @@ func _process(dt: float) -> void:
 	if post_mat != null:
 		var pulse := 0.5 + 0.5 * sin(pulse_t * 5.4)
 		post_mat.set_shader_parameter("danger", clampf(danger_now * (0.78 + 0.22 * pulse), 0.0, 1.0))
+	if prompt_panel != null and prompt_panel.visible:
+		prompt_panel.modulate.a = 0.82 + 0.18 * sin(pulse_t * 6.0)
 
 
 # ===========================================================================
@@ -134,18 +182,18 @@ func _sb(bg: Color, border: Color, bw: int = 2, radius: int = 8, shadow: bool = 
 	s.set_corner_radius_all(radius)
 	s.anti_aliasing = true
 	if shadow:
-		s.shadow_color = Color(0.1, 0.08, 0.06, 0.26)
-		s.shadow_size = 10
-		s.shadow_offset = Vector2(0, 4)
+		s.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+		s.shadow_size = 14
+		s.shadow_offset = Vector2(0, 5)
 	if pad > 0:
 		s.set_content_margin_all(pad)
 	return s
 
 
-func _bar_bg(bg: Color) -> StyleBoxFlat:
+func _bar_bg(bg: Color = Color(0.035, 0.030, 0.055, 0.95)) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
-	s.border_color = FxUtil.COL_INK
+	s.border_color = Color(C_EDGE.r, C_EDGE.g, C_EDGE.b, 0.85)
 	s.set_border_width_all(1)
 	s.set_corner_radius_all(6)
 	return s
@@ -158,7 +206,7 @@ func _bar_fill(bg: Color) -> StyleBoxFlat:
 	return s
 
 
-func _lbl(text: String, fs: int, color: Color, font: Font = null, outline: int = 0, outline_color: Color = Color(0.96, 0.92, 0.83, 0.9)) -> Label:
+func _lbl(text: String, fs: int, color: Color, font: Font = null, outline: int = 0, outline_color: Color = C_OUTLINE) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_override("font", font if font != null else FONT_BODY)
@@ -177,8 +225,8 @@ func _full(c: Control) -> void:
 
 func _seal(text: String, bg: Color, fs: int) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(56, 0)
-	p.add_theme_stylebox_override("panel", _sb(bg, FxUtil.COL_INK, 2, 5, false, 4))
+	p.custom_minimum_size = Vector2(58, 0)
+	p.add_theme_stylebox_override("panel", _sb(bg, C_EDGE_HI, 2, 5, false, 4))
 	var l := _lbl(text, fs, Color("fff4dd"), FONT_BRUSH)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -196,19 +244,22 @@ func _make_button(text: String, primary: bool, min_size: Vector2 = Vector2(260, 
 	b.add_theme_font_override("font", FONT_BRUSH)
 	b.add_theme_font_size_override("font_size", fs)
 	if primary:
-		b.add_theme_stylebox_override("normal", _sb(FxUtil.COL_VERMILION, FxUtil.COL_INK, 3, 10, true, 6))
-		b.add_theme_stylebox_override("hover", _sb(Color("cf4a3a"), FxUtil.COL_INK, 3, 10, true, 6))
-		b.add_theme_stylebox_override("pressed", _sb(Color("962b21"), FxUtil.COL_INK, 3, 10, false, 6))
-		b.add_theme_color_override("font_color", Color("fff4dd"))
+		b.add_theme_stylebox_override("normal", _sb(Color("9c2a22"), C_EDGE_HI, 2, 10, true, 6))
+		b.add_theme_stylebox_override("hover", _sb(Color("c64232"), Color("ffd98a"), 3, 10, true, 6))
+		b.add_theme_stylebox_override("pressed", _sb(Color("7a1f19"), C_EDGE_HI, 2, 10, false, 6))
+		b.add_theme_color_override("font_color", Color("fff3dc"))
 		b.add_theme_color_override("font_hover_color", Color("ffffff"))
-		b.add_theme_color_override("font_pressed_color", Color("f3e2c4"))
+		b.add_theme_color_override("font_pressed_color", Color("f0dcb8"))
+		b.add_theme_color_override("font_disabled_color", Color(0.55, 0.50, 0.45))
 	else:
-		b.add_theme_stylebox_override("normal", _sb(Color("f1e6cf"), FxUtil.COL_INK, 2, 10, true, 6))
-		b.add_theme_stylebox_override("hover", _sb(Color("fff6e2"), FxUtil.COL_INK, 2, 10, true, 6))
-		b.add_theme_stylebox_override("pressed", _sb(Color("decfb2"), FxUtil.COL_INK, 2, 10, false, 6))
-		b.add_theme_color_override("font_color", FxUtil.COL_INK)
-		b.add_theme_color_override("font_hover_color", FxUtil.COL_VERMILION)
-		b.add_theme_color_override("font_pressed_color", FxUtil.COL_INK)
+		b.add_theme_stylebox_override("normal", _sb(Color(0.105, 0.092, 0.145, 0.96), Color(0.42, 0.36, 0.26), 2, 10, true, 6))
+		b.add_theme_stylebox_override("hover", _sb(Color(0.16, 0.135, 0.20, 0.98), C_EDGE_HI, 2, 10, true, 6))
+		b.add_theme_stylebox_override("pressed", _sb(Color(0.075, 0.065, 0.11, 0.98), C_EDGE, 2, 10, false, 6))
+		b.add_theme_color_override("font_color", C_TEXT)
+		b.add_theme_color_override("font_hover_color", C_GOLD)
+		b.add_theme_color_override("font_pressed_color", C_TEXT_DIM)
+		b.add_theme_color_override("font_disabled_color", Color(0.45, 0.42, 0.38))
+		b.add_theme_stylebox_override("disabled", _sb(Color(0.07, 0.062, 0.095, 0.9), Color(0.24, 0.21, 0.17), 2, 10, false, 6))
 	return b
 
 
@@ -230,15 +281,15 @@ func _build_post() -> void:
 	sh.code = POST_SHADER
 	post_mat.shader = sh
 	post_mat.set_shader_parameter("grain_tex", FxUtil.tex(TEX_DIR + "paper.png"))
-	post_mat.set_shader_parameter("grain_strength", 0.05)
-	post_mat.set_shader_parameter("vignette", 0.34)
+	post_mat.set_shader_parameter("grain_strength", 0.065)
+	post_mat.set_shader_parameter("vignette", 0.64)
 	rect.material = post_mat
 	fx_layer.add_child(rect)
 	_full(rect)
 
 
 # ===========================================================================
-# MENU
+# MENU (夜色卷轴)
 # ===========================================================================
 func _build_menu() -> void:
 	menu_root = Control.new()
@@ -258,22 +309,28 @@ func _build_menu() -> void:
 	kb.tween_property(menu_bg, "scale", Vector2(1.07, 1.07), 15.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	kb.tween_property(menu_bg, "scale", Vector2(1.0, 1.0), 15.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
+	# 夜色罩染：把旧宣纸插画压成暗夜山门
 	var wash := ColorRect.new()
-	wash.color = Color(0.95, 0.9, 0.8, 0.2)
+	wash.color = Color(0.035, 0.028, 0.075, 0.60)
 	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_root.add_child(wash)
 	_full(wash)
+	var wash2 := ColorRect.new()
+	wash2.color = Color(0.32, 0.06, 0.05, 0.10)
+	wash2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_root.add_child(wash2)
+	_full(wash2)
 
-	# left paper scroll
+	# left dark scroll
 	var scroll := PanelContainer.new()
-	scroll.add_theme_stylebox_override("panel", _sb(Color(0.957, 0.925, 0.85, 0.95), FxUtil.COL_INK, 3, 14, true, 26))
+	scroll.add_theme_stylebox_override("panel", _sb(C_PANEL, C_EDGE, 3, 14, true, 26))
 	scroll.anchor_left = 0.0
 	scroll.anchor_top = 0.0
 	scroll.anchor_right = 0.0
 	scroll.anchor_bottom = 1.0
 	scroll.offset_left = 44.0
 	scroll.offset_top = 38.0
-	scroll.offset_right = 652.0
+	scroll.offset_right = 676.0
 	scroll.offset_bottom = -42.0
 	menu_root.add_child(scroll)
 	var v := VBoxContainer.new()
@@ -283,23 +340,23 @@ func _build_menu() -> void:
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", 18)
 	v.add_child(title_row)
-	var title := _lbl("墨仙途", 150, FxUtil.COL_INK, FONT_BRUSH)
+	var title := _lbl("墨仙途", 148, C_TEXT, FONT_BRUSH, 10, Color(0.35, 0.06, 0.05, 0.9))
 	title_row.add_child(title)
 	var seal_col := VBoxContainer.new()
 	seal_col.add_theme_constant_override("separation", 8)
 	seal_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_row.add_child(seal_col)
-	seal_col.add_child(_seal("问\n道", FxUtil.COL_VERMILION, 38))
-	seal_col.add_child(_seal("肉\n鸽", FxUtil.COL_INK, 28))
+	seal_col.add_child(_seal("仙\n侠", C_CRIMSON, 38))
+	seal_col.add_child(_seal("复\n仇", Color("33427a"), 28))
 
-	var sub := _lbl("手绘水墨 · 2.5D 斜俯视修仙肉鸽 · 一剑破万法", 26, FxUtil.COL_VERMILION, FONT_BRUSH)
+	var sub := _lbl("中国仙侠 · 暗夜地牢肉鸽 · 手绘写实 2.5D · 45° 斜俯视 · 一剑雪仇", 26, C_CRIMSON_HI, FONT_BRUSH)
 	v.add_child(sub)
 	var div := ColorRect.new()
-	div.color = Color(FxUtil.COL_INK.r, FxUtil.COL_INK.g, FxUtil.COL_INK.b, 0.72)
+	div.color = Color(C_EDGE_HI.r, C_EDGE_HI.g, C_EDGE_HI.b, 0.6)
 	div.custom_minimum_size = Vector2(0, 3)
 	v.add_child(div)
-	var desc := _lbl("妖潮涌上山门，云逸执剑入局。\n每重妖潮愈发凶险，每次顿悟择一神通。\n御剑、引雷、列阵、踏风——\n斩妖将者，渡劫证道。", 23, FxUtil.COL_INK_SOFT, FONT_BODY)
-	desc.add_theme_constant_override("line_spacing", 7)
+	var desc := _lbl("十年前血夜，血蚀魔宗灭青云剑宗满门三百一十七口；\n师父燃魂封山，将年幼的云逸送下山去。\n十年后云逸归来——山门空寂，剑冢犹寒，师魂犹在。\n在山门打坐修炼、铸剑炉炼器，再踏传送阵直入妖渊，\n斩墨甲妖将，向墨渊讨还这笔血债。", 22, Color(0.86, 0.80, 0.68), FONT_BODY)
+	desc.add_theme_constant_override("line_spacing", 6)
 	v.add_child(desc)
 
 	var spacer := Control.new()
@@ -316,45 +373,46 @@ func _build_menu() -> void:
 	var best_row := HBoxContainer.new()
 	best_row.add_theme_constant_override("separation", 12)
 	v.add_child(best_row)
-	menu_best_label = _lbl("山门志 · 尚无记录", 21, FxUtil.COL_INK, FONT_BODY)
+	menu_best_label = _lbl("山门志 · 尚无记录", 21, C_TEXT, FONT_BODY)
 	best_row.add_child(menu_best_label)
 	menu_best_stars = StarRow.new()
 	menu_best_stars.total = 3
 	menu_best_stars.custom_minimum_size = Vector2(96, 28)
 	menu_best_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	best_row.add_child(menu_best_stars)
-	menu_runs_label = _lbl("", 18, FxUtil.COL_INK_SOFT, FONT_BODY)
+	menu_runs_label = _lbl("", 18, C_TEXT_DIM, FONT_BODY)
 	best_row.add_child(menu_runs_label)
 
-	var ctrl := _lbl("WASD 移动　鼠标 瞄准　左键 剑气　Q 天雷诀　E 万剑归宗　空格 御风步　Esc 暂歇", 16, FxUtil.COL_INK_SOFT, FONT_BODY)
+	var ctrl := _lbl("山门：WASD 闲逛 · F 交互　｜　战斗：WASD 移动 · 鼠标瞄准 · 左键 拳脚三连（攒剑意）· 剑意满按 R / 右键 拔剑出鞘 · 出鞘后左键 剑三连 · Q 天雷诀 · E 万剑归宗 · 空格 御风步 · Esc 暂歇", 15, C_TEXT_DIM, FONT_BODY)
 	ctrl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ctrl.custom_minimum_size = Vector2(560, 0)
 	v.add_child(ctrl)
 
-	# hero concept card (bottom-right)
+	# hero card (bottom-right)
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _sb(Color(0.957, 0.925, 0.85, 0.94), FxUtil.COL_INK, 3, 10, true, 12))
+	card.add_theme_stylebox_override("panel", _sb(C_PANEL, C_EDGE, 3, 10, true, 12))
 	card.anchor_left = 1.0
 	card.anchor_top = 1.0
 	card.anchor_right = 1.0
 	card.anchor_bottom = 1.0
 	card.offset_left = -452.0
-	card.offset_top = -360.0
+	card.offset_top = -372.0
 	card.offset_right = -40.0
-	card.offset_bottom = -70.0
+	card.offset_bottom = -62.0
 	menu_root.add_child(card)
 	var cv := VBoxContainer.new()
 	cv.add_theme_constant_override("separation", 4)
 	card.add_child(cv)
 	var tr := TextureRect.new()
-	tr.texture = FxUtil.tex(TEX_DIR + "hero_sheet.jpg")
+	tr.texture = FxUtil.tex(TEX_DIR + "hero25d_card.png")
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	tr.custom_minimum_size = Vector2(364, 198)
 	cv.add_child(tr)
-	cv.add_child(_lbl("云逸 · 剑修", 30, FxUtil.COL_INK, FONT_BRUSH))
-	cv.add_child(_lbl("手绘设定稿 → Blender 立体建模 · 七段骨骼动作", 15, FxUtil.COL_INK_SOFT, FONT_BODY))
+	cv.add_child(_lbl("云逸 · 暗夜剑修", 30, C_GOLD, FONT_BRUSH))
+	cv.add_child(_lbl("手绘设定 → Blender 写实建模 · 20 骨骼 · 18 段动作", 15, C_TEXT_DIM, FONT_BODY))
 
-	var foot := _lbl("Godot 4.8 · Blender 4.5 · GitHub 版本管理 · 技能特效素材 OpenGameArt CC0 · UI 借鉴 GamRef 成熟模式", 14, Color(FxUtil.COL_INK.r, FxUtil.COL_INK.g, FxUtil.COL_INK.b, 0.8), FONT_BODY)
+	var foot := _lbl("Godot 4.8 · Blender 4.5 · GitHub 版本管理 · 技能特效素材 OpenGameArt CC0 · UI 借鉴 GamRef 成熟模式", 14, Color(C_TEXT_DIM.r, C_TEXT_DIM.g, C_TEXT_DIM.b, 0.85), FONT_BODY)
 	foot.anchor_left = 0.0
 	foot.anchor_top = 1.0
 	foot.anchor_right = 1.0
@@ -369,12 +427,12 @@ func _build_menu() -> void:
 func show_menu(best: Dictionary) -> void:
 	var lv: int = int(best.get("best_level", 0))
 	if lv <= 0:
-		menu_best_label.text = "山门志 · 尚无记录，静候有缘人"
+		menu_best_label.text = "山门志 · 尚无记录，静候归人"
 	else:
 		menu_best_label.text = "山门志 · 最高境界 %s" % Hero.REALMS[clampi(lv - 1, 0, Hero.REALMS.size() - 1)]
 	menu_best_stars.set_filled(int(best.get("best_stars", 0)))
 	var runs: int = int(best.get("runs", 0))
-	menu_runs_label.text = "" if runs <= 0 else "· 入世 %d 次" % runs
+	menu_runs_label.text = "" if runs <= 0 else "· 入妖渊 %d 次" % runs
 	menu_root.visible = true
 	menu_root.modulate.a = 0.0
 	var tw := create_tween()
@@ -390,7 +448,285 @@ func hide_menu() -> void:
 
 
 # ===========================================================================
-# HUD
+# HUB HUD (山门枢纽)
+# ===========================================================================
+func _build_hub_hud() -> void:
+	hub_root = Control.new()
+	hub_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hub_root)
+	_full(hub_root)
+	hub_root.visible = false
+
+	# top-left: 云逸 / 修炼境界 / 灵石
+	var tl := PanelContainer.new()
+	tl.add_theme_stylebox_override("panel", _sb(C_PANEL, C_EDGE, 2, 12, true, 14))
+	tl.position = Vector2(20, 16)
+	tl.custom_minimum_size = Vector2(430, 0)
+	hub_root.add_child(tl)
+	var tlv := VBoxContainer.new()
+	tlv.add_theme_constant_override("separation", 6)
+	tl.add_child(tlv)
+	var r1 := HBoxContainer.new()
+	r1.add_theme_constant_override("separation", 12)
+	tlv.add_child(r1)
+	var portrait := Panel.new()
+	portrait.custom_minimum_size = Vector2(64, 64)
+	portrait.add_theme_stylebox_override("panel", _sb(C_CRIMSON, C_EDGE_HI, 2, 32, false))
+	r1.add_child(portrait)
+	var pl := _lbl("逸", 40, Color("fff4dd"), FONT_BRUSH)
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	portrait.add_child(pl)
+	pl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var rv := VBoxContainer.new()
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rv.add_theme_constant_override("separation", 1)
+	r1.add_child(rv)
+	rv.add_child(_lbl("云逸 · 青云遗孤", 32, C_TEXT, FONT_BRUSH))
+	hub_cult_label = _lbl("山门修炼 · 初入山门", 19, C_GOLD, FONT_BODY)
+	rv.add_child(hub_cult_label)
+	var lrow := HBoxContainer.new()
+	lrow.add_theme_constant_override("separation", 8)
+	rv.add_child(lrow)
+	var lg := _seal("石", Color("3a3550"), 20)
+	lg.custom_minimum_size = Vector2(30, 30)
+	lrow.add_child(lg)
+	hub_lingshi_label = _lbl("灵石 0", 26, C_GOLD, FONT_NUM)
+	lrow.add_child(hub_lingshi_label)
+
+	hub_hp_label = _lbl("气血 100 / 100", 17, C_TEXT_DIM, FONT_BODY)
+	tlv.add_child(hub_hp_label)
+	var hp_bg := Panel.new()
+	hp_bg.custom_minimum_size = Vector2(0, 16)
+	hp_bg.add_theme_stylebox_override("panel", _sb(Color("120e1c"), C_EDGE, 1, 6, false))
+	tlv.add_child(hp_bg)
+	hub_hp_fill = ColorRect.new()
+	hub_hp_fill.color = FxUtil.COL_HP
+	hub_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_bg.add_child(hub_hp_fill)
+	hub_hp_fill.anchor_top = 0.0
+	hub_hp_fill.anchor_bottom = 1.0
+	hub_hp_fill.anchor_left = 0.0
+	hub_hp_fill.anchor_right = 1.0
+	hub_hp_fill.offset_left = 2.0
+	hub_hp_fill.offset_top = 2.0
+	hub_hp_fill.offset_right = -2.0
+	hub_hp_fill.offset_bottom = -2.0
+	hub_stats_label = _lbl("", 17, C_TEXT_DIM, FONT_BODY)
+	hub_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tlv.add_child(hub_stats_label)
+
+	# top-center: 场景名 + 当前目标
+	var tc := VBoxContainer.new()
+	tc.anchor_left = 0.5
+	tc.anchor_right = 0.5
+	tc.offset_left = -360.0
+	tc.offset_right = 360.0
+	tc.offset_top = 16.0
+	tc.add_theme_constant_override("separation", 2)
+	tc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hub_root.add_child(tc)
+	var tt := _lbl("青云剑宗 · 山门", 44, C_TEXT, FONT_BRUSH, 10, Color(0.04, 0.03, 0.07, 0.92))
+	tt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tc.add_child(tt)
+	hub_goal_label = _lbl("", 21, C_GOLD, FONT_BODY, 8, Color(0.04, 0.03, 0.07, 0.92))
+	hub_goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tc.add_child(hub_goal_label)
+
+	# top-right: 装备
+	var tr := PanelContainer.new()
+	tr.add_theme_stylebox_override("panel", _sb(C_PANEL, C_EDGE, 2, 12, true, 12))
+	tr.anchor_left = 1.0
+	tr.anchor_right = 1.0
+	tr.offset_left = -338.0
+	tr.offset_right = -20.0
+	tr.offset_top = 16.0
+	hub_root.add_child(tr)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 4)
+	tr.add_child(tv)
+	tv.add_child(_lbl("随 身 法 器", 20, C_GOLD, FONT_BRUSH))
+	for i in 3:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		tv.add_child(row)
+		var s := _seal(["剑", "袍", "玉"][i], [Color("3a4a7a"), Color("5a2b2b"), Color("2f5a4c")][i], 20)
+		s.custom_minimum_size = Vector2(32, 32)
+		row.add_child(s)
+		var l := _lbl("", 21, C_TEXT, FONT_BODY)
+		row.add_child(l)
+		hub_equip_labels.append(l)
+
+	var hint2 := _lbl("WASD 闲逛　·　靠近静修台 / 铸剑炉 / 师魂 / 传送阵后按 F 交互　·　Esc 暂歇", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.86))
+	hint2.anchor_left = 0.0
+	hint2.anchor_top = 1.0
+	hint2.anchor_right = 1.0
+	hint2.anchor_bottom = 1.0
+	hint2.offset_left = 24.0
+	hint2.offset_top = -36.0
+	hint2.offset_bottom = -10.0
+	hint2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hub_root.add_child(hint2)
+
+
+func show_hub_hud() -> void:
+	hub_root.visible = true
+	hub_root.modulate.a = 1.0
+
+
+func hide_hub_hud() -> void:
+	hub_root.visible = false
+	hide_prompt()
+
+
+func update_hub_hud(d: Dictionary) -> void:
+	if not hub_root.visible:
+		return
+	hub_cult_label.text = "山门修炼 · 第 %d / 10 重 · %s" % [int(d.get("cult", 0)), str(d.get("cult_name", ""))]
+	hub_lingshi_label.text = "灵石 %d" % int(d.get("lingshi", 0))
+	var r: float = clampf(float(d.get("hp", 0.0)) / maxf(1.0, float(d.get("hp_max", 1.0))), 0.0, 1.0)
+	hub_hp_fill.anchor_right = r
+	hub_hp_label.text = "气血 %d / %d" % [int(round(float(d.get("hp_max", 100.0)))), int(round(float(d.get("hp_max", 100.0))))]
+	hub_stats_label.text = "剑罡 %d　天雷 %d　护盾 %d　调息 %.2f/秒　移速 %.1f" % [int(round(float(d.get("atk", 0.0)))), int(round(float(d.get("thunder", 0.0)))), int(round(float(d.get("shield", 0.0)))), float(d.get("regen", 0.0)), float(d.get("speed", 6.3))]
+	hub_goal_label.text = str(d.get("goal", ""))
+	var names := ["青锋剑", "玄墨道袍", "护心玉"]
+	var keys := ["sword_lv", "robe_lv", "pendant_lv"]
+	for i in 3:
+		var lv: int = int(d.get(keys[i], 0))
+		var lbl: Label = hub_equip_labels[i]
+		lbl.text = ("%s · 第 %d 重" % [names[i], lv]) if lv > 0 else ("%s · 未炼" % names[i])
+		lbl.add_theme_color_override("font_color", C_TEXT if lv > 0 else C_TEXT_DIM)
+
+
+func _build_prompt() -> void:
+	prompt_panel = PanelContainer.new()
+	prompt_panel.add_theme_stylebox_override("panel", _sb(Color(0.09, 0.07, 0.11, 0.92), C_EDGE_HI, 2, 10, true, 10))
+	prompt_panel.anchor_left = 0.5
+	prompt_panel.anchor_right = 0.5
+	prompt_panel.anchor_top = 1.0
+	prompt_panel.anchor_bottom = 1.0
+	prompt_panel.offset_left = -260.0
+	prompt_panel.offset_right = 260.0
+	prompt_panel.offset_top = -112.0
+	prompt_panel.offset_bottom = -58.0
+	prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(prompt_panel)
+	prompt_label = _lbl("", 30, C_GOLD, FONT_BRUSH)
+	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	prompt_panel.add_child(prompt_label)
+	prompt_panel.visible = false
+
+
+func show_prompt(text: String) -> void:
+	if text == "":
+		hide_prompt()
+		return
+	prompt_label.text = text
+	prompt_panel.visible = true
+
+
+func hide_prompt() -> void:
+	if prompt_panel != null:
+		prompt_panel.visible = false
+
+
+# ===========================================================================
+# DIALOG (剧情 / 对话 / 修炼 / 炼器 / 传送阵)
+# ===========================================================================
+func _build_dialog() -> void:
+	dialog_root = Control.new()
+	dialog_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(dialog_root)
+	_full(dialog_root)
+	dialog_root.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.016, 0.04, 0.74)
+	dialog_root.add_child(dim)
+	_full(dim)
+	var center := CenterContainer.new()
+	dialog_root.add_child(center)
+	_full(center)
+	dialog_panel = PanelContainer.new()
+	dialog_panel.add_theme_stylebox_override("panel", _sb(Color(0.060, 0.052, 0.090, 0.975), C_EDGE, 3, 16, true, 34))
+	dialog_panel.custom_minimum_size = Vector2(980, 0)
+	center.add_child(dialog_panel)
+	dialog_panel.pivot_offset = Vector2(490, 200)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	dialog_panel.add_child(v)
+	dialog_title = _lbl("", 60, C_GOLD, FONT_BRUSH, 8, Color(0.2, 0.04, 0.03, 0.9))
+	dialog_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(dialog_title)
+	dialog_sub = _lbl("", 23, C_CRIMSON_HI, FONT_BRUSH)
+	dialog_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(dialog_sub)
+	var div := ColorRect.new()
+	div.color = Color(C_EDGE_HI.r, C_EDGE_HI.g, C_EDGE_HI.b, 0.5)
+	div.custom_minimum_size = Vector2(0, 2)
+	v.add_child(div)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	v.add_child(gap)
+	dialog_lines = VBoxContainer.new()
+	dialog_lines.add_theme_constant_override("separation", 8)
+	v.add_child(dialog_lines)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(0, 10)
+	v.add_child(gap2)
+	dialog_buttons = VBoxContainer.new()
+	dialog_buttons.add_theme_constant_override("separation", 10)
+	v.add_child(dialog_buttons)
+
+
+## cfg: {title, sub, lines:[String], buttons:[{id,text,primary?,disabled?}], accent?:Color}
+func show_dialog(cfg: Dictionary) -> void:
+	dialog_title.text = str(cfg.get("title", ""))
+	dialog_title.add_theme_color_override("font_color", cfg.get("accent", C_GOLD))
+	var sb_txt: String = str(cfg.get("sub", ""))
+	dialog_sub.text = sb_txt
+	dialog_sub.visible = sb_txt != ""
+	for ch in dialog_lines.get_children():
+		dialog_lines.remove_child(ch)
+		ch.queue_free()
+	for line in cfg.get("lines", []):
+		var l := _lbl(str(line), 25, Color(0.93, 0.89, 0.80), FONT_BODY)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.custom_minimum_size = Vector2(900, 0)
+		dialog_lines.add_child(l)
+	for ch in dialog_buttons.get_children():
+		dialog_buttons.remove_child(ch)
+		ch.queue_free()
+	var btns: Array = cfg.get("buttons", [])
+	for bcfg in btns:
+		var primary: bool = bool(bcfg.get("primary", false))
+		var b := _make_button(str(bcfg.get("text", "确定")), primary, Vector2(680, 62), 31)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var disabled: bool = bool(bcfg.get("disabled", false))
+		b.disabled = disabled
+		var bid: String = str(bcfg.get("id", "close"))
+		if not disabled:
+			b.pressed.connect(func() -> void:
+				_click()
+				dialog_choice.emit(bid))
+		dialog_buttons.add_child(b)
+	if not dialog_root.visible:
+		dialog_root.visible = true
+		dialog_root.modulate.a = 0.0
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(dialog_root, "modulate:a", 1.0, 0.18)
+		dialog_panel.scale = Vector2(0.94, 0.94)
+		tw.tween_property(dialog_panel, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func hide_dialog() -> void:
+	dialog_root.visible = false
+
+
+# ===========================================================================
+# HUD (战斗)
 # ===========================================================================
 func _stat_row(parent: Node, ch_name: String) -> Label:
 	var row := HBoxContainer.new()
@@ -398,10 +734,10 @@ func _stat_row(parent: Node, ch_name: String) -> Label:
 	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(row)
-	var nl := _lbl(ch_name, 19, FxUtil.COL_INK, FONT_BODY, 8, Color(0.96, 0.92, 0.83, 0.92))
+	var nl := _lbl(ch_name, 19, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.9))
 	nl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(nl)
-	var vl := _lbl("0", 27, FxUtil.COL_INK, FONT_NUM, 8, Color(0.96, 0.92, 0.83, 0.92))
+	var vl := _lbl("0", 27, C_TEXT, FONT_NUM, 6, Color(0.04, 0.03, 0.07, 0.9))
 	row.add_child(vl)
 	return vl
 
@@ -415,7 +751,7 @@ func _build_hud() -> void:
 
 	# ---------- top-left: player cluster ----------
 	var tl := PanelContainer.new()
-	tl.add_theme_stylebox_override("panel", _sb(Color(0.957, 0.925, 0.85, 0.94), FxUtil.COL_INK, 2, 12, true, 12))
+	tl.add_theme_stylebox_override("panel", _sb(C_PANEL, C_EDGE, 2, 12, true, 12))
 	tl.position = Vector2(20, 16)
 	tl.custom_minimum_size = Vector2(392, 0)
 	hud_root.add_child(tl)
@@ -427,7 +763,7 @@ func _build_hud() -> void:
 	tlv.add_child(r1)
 	var portrait := Panel.new()
 	portrait.custom_minimum_size = Vector2(62, 62)
-	portrait.add_theme_stylebox_override("panel", _sb(FxUtil.COL_VERMILION, FxUtil.COL_INK, 2, 31, false))
+	portrait.add_theme_stylebox_override("panel", _sb(C_CRIMSON, C_EDGE_HI, 2, 31, false))
 	r1.add_child(portrait)
 	var pl := _lbl("逸", 40, Color("fff4dd"), FONT_BRUSH)
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -440,12 +776,12 @@ func _build_hud() -> void:
 	r1.add_child(rv)
 	var trow := HBoxContainer.new()
 	rv.add_child(trow)
-	hud_realm = _lbl("炼气一层", 30, FxUtil.COL_INK, FONT_BRUSH)
+	hud_realm = _lbl("炼气一层", 30, C_TEXT, FONT_BRUSH)
 	trow.add_child(hud_realm)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	trow.add_child(sp)
-	hud_level = _lbl("Lv.1", 22, FxUtil.COL_VERMILION, FONT_NUM)
+	hud_level = _lbl("Lv.1", 22, C_CRIMSON_HI, FONT_NUM)
 	hud_level.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	trow.add_child(hud_level)
 	hud_xp = ProgressBar.new()
@@ -455,19 +791,19 @@ func _build_hud() -> void:
 	hud_xp.max_value = 1.0
 	hud_xp.step = 0.001
 	hud_xp.value = 0.0
-	hud_xp.add_theme_stylebox_override("background", _bar_bg(Color("d9ccb2")))
-	hud_xp.add_theme_stylebox_override("fill", _bar_fill(FxUtil.COL_JADE))
+	hud_xp.add_theme_stylebox_override("background", _bar_bg())
+	hud_xp.add_theme_stylebox_override("fill", _bar_fill(Color("3aa690")))
 	rv.add_child(hud_xp)
-	hud_xp_text = _lbl("修为 0 / 8", 14, FxUtil.COL_INK_SOFT, FONT_BODY)
+	hud_xp_text = _lbl("修为 0 / 8", 14, C_TEXT_DIM, FONT_BODY)
 	rv.add_child(hud_xp_text)
 
 	# hp bar
 	var hp_bg := Panel.new()
 	hp_bg.custom_minimum_size = Vector2(0, 26)
-	hp_bg.add_theme_stylebox_override("panel", _sb(Color("d9ccb2"), FxUtil.COL_INK, 2, 8, false))
+	hp_bg.add_theme_stylebox_override("panel", _sb(Color("140d14"), C_EDGE, 2, 8, false))
 	tlv.add_child(hp_bg)
 	hud_hp_fill = ColorRect.new()
-	hud_hp_fill.color = FxUtil.COL_HP
+	hud_hp_fill.color = Color("c23a2e")
 	hud_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hp_bg.add_child(hud_hp_fill)
 	hud_hp_fill.anchor_left = 0.0
@@ -478,7 +814,7 @@ func _build_hud() -> void:
 	hud_hp_fill.offset_top = 2.0
 	hud_hp_fill.offset_right = -2.0
 	hud_hp_fill.offset_bottom = -2.0
-	hud_hp_label = _lbl("气血 100 / 100", 17, Color("fff6e6"), FONT_BODY, 6, Color(0.13, 0.1, 0.08, 0.95))
+	hud_hp_label = _lbl("气血 100 / 100", 17, Color("fff6e6"), FONT_BODY, 6, Color(0.08, 0.05, 0.06, 0.95))
 	hud_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hp_bg.add_child(hud_hp_label)
@@ -490,11 +826,11 @@ func _build_hud() -> void:
 	tlv.add_child(hud_shield_wrap)
 	var srow := HBoxContainer.new()
 	hud_shield_wrap.add_child(srow)
-	hud_shield_label = _lbl("金钟护盾 0 / 0", 14, FxUtil.COL_JADE, FONT_BODY)
+	hud_shield_label = _lbl("金钟护盾 0 / 0", 14, Color("6fd6bd"), FONT_BODY)
 	srow.add_child(hud_shield_label)
 	var sbg := Panel.new()
 	sbg.custom_minimum_size = Vector2(0, 8)
-	sbg.add_theme_stylebox_override("panel", _sb(Color("d9ccb2"), FxUtil.COL_INK, 1, 4, false))
+	sbg.add_theme_stylebox_override("panel", _sb(Color("0c1a1a"), C_EDGE, 1, 4, false))
 	hud_shield_wrap.add_child(sbg)
 	hud_shield_fill = ColorRect.new()
 	hud_shield_fill.color = Color("3fa98f")
@@ -520,26 +856,26 @@ func _build_hud() -> void:
 	tc.add_theme_constant_override("separation", 2)
 	tc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(tc)
-	hud_wave_title = _lbl("第一重 · 妖潮初现", 40, FxUtil.COL_INK, FONT_BRUSH, 10, Color(0.96, 0.92, 0.83, 0.9))
+	hud_wave_title = _lbl("第一重 · 妖潮初现", 40, C_TEXT, FONT_BRUSH, 12, Color(0.04, 0.03, 0.07, 0.92))
 	hud_wave_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc.add_child(hud_wave_title)
-	hud_wave_sub = _lbl("余妖 0", 20, FxUtil.COL_INK_SOFT, FONT_BODY, 6, Color(0.96, 0.92, 0.83, 0.86))
+	hud_wave_sub = _lbl("余妖 0", 20, C_GOLD, FONT_BODY, 8, Color(0.04, 0.03, 0.07, 0.92))
 	hud_wave_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc.add_child(hud_wave_sub)
 	hud_boss_box = VBoxContainer.new()
 	hud_boss_box.add_theme_constant_override("separation", 2)
 	hud_boss_box.visible = false
 	tc.add_child(hud_boss_box)
-	hud_boss_name = _lbl("墨甲妖将", 30, Color("8f2318"), FONT_BRUSH, 8, Color(0.97, 0.93, 0.84, 0.92))
+	hud_boss_name = _lbl("墨甲妖将", 32, Color("ff6a52"), FONT_BRUSH, 10, Color(0.04, 0.02, 0.03, 0.95))
 	hud_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_boss_box.add_child(hud_boss_name)
 	var bbg := Panel.new()
-	bbg.custom_minimum_size = Vector2(436, 22)
+	bbg.custom_minimum_size = Vector2(400, 24)
 	bbg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	bbg.add_theme_stylebox_override("panel", _sb(Color("d9ccb2"), FxUtil.COL_INK, 2, 8, false))
+	bbg.add_theme_stylebox_override("panel", _sb(Color("160a0c"), C_EDGE_HI, 2, 8, false))
 	hud_boss_box.add_child(bbg)
 	hud_boss_fill = ColorRect.new()
-	hud_boss_fill.color = Color("b83a2c")
+	hud_boss_fill.color = Color("c23a2e")
 	bbg.add_child(hud_boss_fill)
 	hud_boss_fill.anchor_left = 0.0
 	hud_boss_fill.anchor_top = 0.0
@@ -551,7 +887,7 @@ func _build_hud() -> void:
 	hud_boss_fill.offset_bottom = -2.0
 	for frac in [0.34, 0.67]:
 		var tick := ColorRect.new()
-		tick.color = Color(0.1, 0.09, 0.1, 0.55)
+		tick.color = Color(0.95, 0.85, 0.6, 0.65)
 		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bbg.add_child(tick)
 		tick.anchor_top = 0.0
@@ -562,7 +898,7 @@ func _build_hud() -> void:
 		tick.offset_right = 1.0
 		tick.offset_top = 2.0
 		tick.offset_bottom = -2.0
-	hud_boss_phase = _lbl("", 17, Color("8f2318"), FONT_BODY, 6, Color(0.97, 0.93, 0.84, 0.92))
+	hud_boss_phase = _lbl("", 18, C_GOLD, FONT_BODY, 6, Color(0.04, 0.02, 0.03, 0.95))
 	hud_boss_phase.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_boss_box.add_child(hud_boss_phase)
 
@@ -579,8 +915,8 @@ func _build_hud() -> void:
 	hud_root.add_child(tr)
 	hud_time = _stat_row(tr, "用时")
 	hud_kills = _stat_row(tr, "斩妖")
-	hud_combo = _stat_row(tr, "灵韵")
-	hud_combo.add_theme_color_override("font_color", Color("a8741f"))
+	hud_combo = _stat_row(tr, "连斩")
+	hud_combo.add_theme_color_override("font_color", C_GOLD)
 
 	# ---------- bottom-center: skill bar ----------
 	var sb := HBoxContainer.new()
@@ -597,10 +933,10 @@ func _build_hud() -> void:
 	sb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(sb)
 	var defs := [
-		["剑", "左键 · 剑气", FxUtil.COL_INK],
-		["雷", "Q · 天雷", Color("9a6a1e")],
-		["阵", "E · 剑阵", FxUtil.COL_JADE],
-		["风", "空格 · 御风", Color("2f6f8c")],
+		["拳", "左键 · 拳脚三连", Color("e9ddc2")],
+		["雷", "Q · 天雷诀", Color("f4c56c")],
+		["阵", "E · 万剑归宗", Color("82e3cd")],
+		["风", "空格 · 御风步", Color("8fd6ff")],
 	]
 	for df in defs:
 		var slot := Control.new()
@@ -608,19 +944,19 @@ func _build_hud() -> void:
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sb.add_child(slot)
 		var pnl := Panel.new()
-		pnl.add_theme_stylebox_override("panel", _sb(Color(0.957, 0.925, 0.85, 0.94), FxUtil.COL_INK, 3, 12, true))
+		pnl.add_theme_stylebox_override("panel", _sb(Color(0.075, 0.065, 0.11, 0.94), C_EDGE, 2, 12, true))
 		pnl.position = Vector2(0, 0)
 		pnl.size = Vector2(96, 96)
 		pnl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(pnl)
-		var glyph := _lbl(df[0], 50, df[2], FONT_BRUSH)
+		var glyph := _lbl(df[0], 50, df[2], FONT_BRUSH, 6, Color(0.03, 0.02, 0.04, 0.9))
 		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		glyph.position = Vector2(0, 0)
 		glyph.size = Vector2(96, 86)
 		pnl.add_child(glyph)
 		var cd_rect := ColorRect.new()
-		cd_rect.color = Color(0.1, 0.09, 0.12, 0.66)
+		cd_rect.color = Color(0.02, 0.02, 0.04, 0.70)
 		cd_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pnl.add_child(cd_rect)
 		cd_rect.anchor_left = 0.0
@@ -632,28 +968,35 @@ func _build_hud() -> void:
 		cd_rect.offset_top = 0.0
 		cd_rect.offset_bottom = 0.0
 		cd_rect.visible = false
-		var cd_label := _lbl("", 32, Color("fff4dd"), FONT_NUM, 8, Color(0.1, 0.09, 0.1, 0.95))
+		var cd_label := _lbl("", 32, Color("fff4dd"), FONT_NUM, 8, Color(0.05, 0.04, 0.06, 0.95))
 		cd_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cd_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cd_label.position = Vector2(0, 0)
 		cd_label.size = Vector2(96, 96)
 		cd_label.visible = false
 		pnl.add_child(cd_label)
-		var key := _lbl(df[1], 15, FxUtil.COL_INK_SOFT, FONT_BODY, 6, Color(0.96, 0.92, 0.83, 0.9))
+		var key := _lbl(df[1], 15, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.9))
 		key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		key.position = Vector2(-22, 97)
-		key.size = Vector2(140, 20)
+		key.position = Vector2(-26, 97)
+		key.size = Vector2(148, 20)
 		slot.add_child(key)
-		skill_slots.append({"cd_rect": cd_rect, "cd_label": cd_label, "panel": pnl})
+		# 槽内底部状态徽标（第 0 槽显示剑意层数 / 出鞘倒计时 / 圆满提示）
+		var badge := _lbl("", 14, Color("cfd6e6"), FONT_BODY, 6, Color(0.03, 0.02, 0.05, 0.95))
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.position = Vector2(0, 68)
+		badge.size = Vector2(96, 26)
+		pnl.add_child(badge)
+		skill_slots.append({"cd_rect": cd_rect, "cd_label": cd_label, "panel": pnl, "glyph": glyph, "key": key, "badge": badge})
 
-	hint_label = _lbl("WASD 移动 · 左键 剑气 · Q 天雷诀 · E 剑阵 · 空格 御风 · Esc 暂歇", 15, FxUtil.COL_INK_SOFT, FONT_BODY, 6, Color(0.96, 0.92, 0.83, 0.86))
+	hint_label = _lbl("Esc 暂歇　·　鼠标指向决定天雷落点", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.88))
 	hint_label.anchor_left = 0.0
 	hint_label.anchor_top = 1.0
-	hint_label.anchor_right = 0.6
+	hint_label.anchor_right = 0.7
 	hint_label.anchor_bottom = 1.0
 	hint_label.offset_left = 24.0
 	hint_label.offset_top = -38.0
-	hint_label.offset_right = 640.0
+	hint_label.offset_right = 700.0
 	hint_label.offset_bottom = -12.0
 	hud_root.add_child(hint_label)
 
@@ -702,6 +1045,35 @@ func update_hud(d: Dictionary) -> void:
 		else:
 			rect.visible = false
 			lbl.visible = false
+	# 武器槽：平时「拳」+ 槽内徽标显示剑意层数；满 3 层金色提示拔剑；出鞘后变「剑」并倒计剩余时间
+	if skill_slots.size() > 0:
+		var s0: Dictionary = skill_slots[0]
+		var g0: Label = s0["glyph"]
+		var k0: Label = s0["key"]
+		var b0: Label = s0["badge"]
+		var stance: float = float(d.get("sword_stance", 0.0))
+		var charge: int = int(d.get("sword_charge", 0))
+		if stance > 0.0:
+			g0.text = "剑"
+			g0.add_theme_color_override("font_color", Color("9fe6ff"))
+			k0.text = "左键 · 剑三连"
+			k0.add_theme_color_override("font_color", Color("8fd6ff"))
+			b0.text = "出鞘 %.0fs" % ceilf(stance)
+			b0.add_theme_color_override("font_color", Color("9fe6ff"))
+		elif charge >= 3:
+			g0.text = "拳"
+			g0.add_theme_color_override("font_color", Color("ffe2a0"))
+			k0.text = "左键 · 拳脚三连"
+			k0.add_theme_color_override("font_color", C_TEXT_DIM)
+			b0.text = "满 · R 拔剑"
+			b0.add_theme_color_override("font_color", Color("ffd24a"))
+		else:
+			g0.text = "拳"
+			g0.add_theme_color_override("font_color", Color("e9ddc2"))
+			k0.text = "左键 · 拳脚三连"
+			k0.add_theme_color_override("font_color", C_TEXT_DIM)
+			b0.text = "剑意 %d/3" % charge
+			b0.add_theme_color_override("font_color", Color("cfd6e6"))
 
 
 func show_hud() -> void:
@@ -729,10 +1101,10 @@ func _build_banner() -> void:
 	banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner_box.modulate.a = 0.0
 	add_child(banner_box)
-	banner_title = _lbl("", 78, FxUtil.COL_INK, FONT_BRUSH, 16, Color(0.965, 0.93, 0.85, 0.96))
+	banner_title = _lbl("", 78, C_TEXT, FONT_BRUSH, 18, Color(0.04, 0.03, 0.07, 0.94))
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_box.add_child(banner_title)
-	banner_sub = _lbl("", 28, FxUtil.COL_VERMILION, FONT_BRUSH, 10, Color(0.965, 0.93, 0.85, 0.96))
+	banner_sub = _lbl("", 28, C_CRIMSON_HI, FONT_BRUSH, 12, Color(0.04, 0.03, 0.07, 0.94))
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_box.add_child(banner_sub)
 
@@ -743,7 +1115,6 @@ func banner(title: String, sub: String = "", hold: float = 1.5) -> void:
 	banner_sub.visible = sub != ""
 	if _banner_tween != null and _banner_tween.is_valid():
 		_banner_tween.kill()
-	banner_box.pivot_offset = banner_box.size * 0.5
 	banner_box.modulate.a = 0.0
 	banner_box.scale = Vector2(0.9, 0.9)
 	_banner_tween = create_tween()
@@ -783,7 +1154,7 @@ func _build_draft() -> void:
 	_full(draft_root)
 	draft_root.visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.07, 0.06, 0.08, 0.66)
+	dim.color = Color(0.02, 0.016, 0.04, 0.72)
 	draft_root.add_child(dim)
 	_full(dim)
 	var center := CenterContainer.new()
@@ -792,10 +1163,10 @@ func _build_draft() -> void:
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 8)
 	center.add_child(dv)
-	var t := _lbl("顿 悟", 88, Color("ffe9b8"), FONT_BRUSH, 18, Color(0.13, 0.11, 0.09, 0.96))
+	var t := _lbl("顿 悟", 88, C_GOLD, FONT_BRUSH, 18, Color(0.10, 0.04, 0.04, 0.96))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dv.add_child(t)
-	var sub := _lbl("择一神通，以证长生", 28, Color("f0e6d0"), FONT_BRUSH, 8, Color(0.1, 0.09, 0.09, 0.92))
+	var sub := _lbl("择一神通，以证长生", 28, C_TEXT, FONT_BRUSH, 8, Color(0.05, 0.04, 0.07, 0.92))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dv.add_child(sub)
 	var gap := Control.new()
@@ -805,20 +1176,21 @@ func _build_draft() -> void:
 	draft_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	draft_row.add_theme_constant_override("separation", 26)
 	dv.add_child(draft_row)
-	var hint := _lbl("按 1 / 2 / 3 或点击卡牌选择　·　卡牌等级越高，神通越强", 18, Color(0.95, 0.9, 0.82, 0.82), FONT_BODY, 6, Color(0.08, 0.07, 0.08, 0.85))
+	var hint := _lbl("按 1 / 2 / 3 或点击卡牌选择　·　卡牌等级越高，神通越强", 18, Color(0.85, 0.80, 0.70, 0.85), FONT_BODY, 6, Color(0.05, 0.04, 0.07, 0.9))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dv.add_child(hint)
 
 
 func _build_draft_card(i: int, card: Dictionary) -> Button:
-	var rcol: Color = card.get("color", FxUtil.COL_INK_SOFT)
+	var rcol: Color = card.get("color", C_TEXT_DIM)
+	rcol = Color(minf(1.0, rcol.r * 1.35 + 0.06), minf(1.0, rcol.g * 1.35 + 0.06), minf(1.0, rcol.b * 1.35 + 0.06))
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(332, 420)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_stylebox_override("normal", _sb(Color(0.957, 0.925, 0.85, 0.98), rcol, 3, 14, true, 0))
-	b.add_theme_stylebox_override("hover", _sb(Color("fff8e9"), rcol, 4, 14, true, 0))
-	b.add_theme_stylebox_override("pressed", _sb(Color("eadcc2"), rcol, 4, 14, false, 0))
+	b.add_theme_stylebox_override("normal", _sb(C_CARD, rcol, 2, 14, true, 0))
+	b.add_theme_stylebox_override("hover", _sb(Color(0.14, 0.12, 0.185, 0.99), rcol, 3, 14, true, 0))
+	b.add_theme_stylebox_override("pressed", _sb(Color(0.08, 0.07, 0.11, 0.99), rcol, 3, 14, false, 0))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	var mm := MarginContainer.new()
 	mm.add_theme_constant_override("margin_left", 24)
@@ -841,7 +1213,7 @@ func _build_draft_card(i: int, card: Dictionary) -> Button:
 	seal.custom_minimum_size = Vector2(44, 44)
 	seal.add_theme_stylebox_override("panel", _sb(rcol, rcol, 1, 5, false, 0))
 	top.add_child(seal)
-	var sl := _lbl(str(card.get("rarity_char", "凡")), 26, Color("fff4dd"), FONT_BRUSH)
+	var sl := _lbl(str(card.get("rarity_char", "凡")), 26, Color("14101c"), FONT_BRUSH)
 	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	seal.add_child(sl)
@@ -852,15 +1224,15 @@ func _build_draft_card(i: int, card: Dictionary) -> Button:
 	var glyph := _lbl(str(card.get("glyph", "道")), 92, rcol, FONT_BRUSH)
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(glyph)
-	var nm := _lbl(str(card.get("name", "")), 46, FxUtil.COL_INK, FONT_BRUSH)
+	var nm := _lbl(str(card.get("name", "")), 46, C_TEXT, FONT_BRUSH)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(nm)
 	var div := ColorRect.new()
-	div.color = Color(rcol.r, rcol.g, rcol.b, 0.5)
+	div.color = Color(rcol.r, rcol.g, rcol.b, 0.55)
 	div.custom_minimum_size = Vector2(0, 2)
 	div.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(div)
-	var desc := _lbl(str(card.get("desc", "")), 22, FxUtil.COL_INK_SOFT, FONT_BODY)
+	var desc := _lbl(str(card.get("desc", "")), 22, Color(0.82, 0.77, 0.67), FONT_BODY)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.custom_minimum_size = Vector2(280, 92)
@@ -885,6 +1257,7 @@ func _build_draft_card(i: int, card: Dictionary) -> Button:
 
 func show_draft(cards: Array) -> void:
 	for ch in draft_row.get_children():
+		draft_row.remove_child(ch)
 		ch.queue_free()
 	draft_root.visible = true
 	for i in cards.size():
@@ -912,41 +1285,41 @@ func _build_pause() -> void:
 	_full(pause_root)
 	pause_root.visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.07, 0.06, 0.08, 0.62)
+	dim.color = Color(0.02, 0.016, 0.04, 0.66)
 	pause_root.add_child(dim)
 	_full(dim)
 	var center := CenterContainer.new()
 	pause_root.add_child(center)
 	_full(center)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _sb(Color(0.957, 0.925, 0.85, 0.98), FxUtil.COL_INK, 4, 14, true, 30))
-	panel.custom_minimum_size = Vector2(480, 0)
+	panel.add_theme_stylebox_override("panel", _sb(C_PANEL_SOLID, C_EDGE, 3, 14, true, 30))
+	panel.custom_minimum_size = Vector2(500, 0)
 	center.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
-	var t := _lbl("暂 歇", 76, FxUtil.COL_INK, FONT_BRUSH)
+	var t := _lbl("暂 歇", 76, C_GOLD, FONT_BRUSH)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var s := _lbl("山风未止，道心且定。", 22, FxUtil.COL_INK_SOFT, FONT_BODY)
+	var s := _lbl("山风未止，道心且定。", 22, C_TEXT_DIM, FONT_BODY)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
-	var b1 := _make_button("继续修行", true, Vector2(360, 68), 36)
+	var b1 := _make_button("继续修行", true, Vector2(370, 68), 36)
 	b1.pressed.connect(func() -> void:
 		_click()
 		resume_pressed.emit())
 	v.add_child(b1)
-	var b2 := _make_button("重新入世", false, Vector2(360, 58), 30)
+	var b2 := _make_button("归山门（妖渊所得灵石减半）", false, Vector2(370, 58), 27)
 	b2.pressed.connect(func() -> void:
 		_click()
-		restart_pressed.emit())
+		menu_pressed.emit())
 	v.add_child(b2)
-	var b3 := _make_button("返回山门", false, Vector2(360, 58), 30)
+	var b3 := _make_button("退至主菜单", false, Vector2(370, 54), 27)
 	b3.pressed.connect(func() -> void:
 		_click()
-		menu_pressed.emit())
+		title_pressed.emit())
 	v.add_child(b3)
-	var ctrl := _lbl("WASD 移动 · 鼠标瞄准 · 左键 剑气 · Q 天雷诀 · E 万剑归宗 · 空格 御风步", 15, FxUtil.COL_INK_SOFT, FONT_BODY)
+	var ctrl := _lbl("WASD 移动 · 鼠标瞄准 · 左键 拳脚三连／出鞘后剑三连 · 剑意满 R/右键 拔剑 · Q 天雷诀 · E 万剑归宗 · 空格 御风步", 15, C_TEXT_DIM, FONT_BODY)
 	ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ctrl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(ctrl)
@@ -966,15 +1339,15 @@ func hide_pause() -> void:
 # ===========================================================================
 # RESULT
 # ===========================================================================
-func _stat_line(k: String, v: String) -> Control:
+func _stat_line(k: String, v: String, vcol: Color = C_TEXT) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var kl := _lbl(k, 24, FxUtil.COL_INK_SOFT, FONT_BODY)
+	var kl := _lbl(k, 24, C_TEXT_DIM, FONT_BODY)
 	row.add_child(kl)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(sp)
-	var vl := _lbl(v, 24, FxUtil.COL_INK, FONT_BODY)
+	var vl := _lbl(v, 24, vcol, FONT_BODY)
 	row.add_child(vl)
 	return row
 
@@ -986,24 +1359,24 @@ func _build_result() -> void:
 	_full(result_root)
 	result_root.visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.07, 0.06, 0.08, 0.66)
+	dim.color = Color(0.02, 0.016, 0.04, 0.72)
 	result_root.add_child(dim)
 	_full(dim)
 	var center := CenterContainer.new()
 	result_root.add_child(center)
 	_full(center)
 	result_panel = PanelContainer.new()
-	result_panel.add_theme_stylebox_override("panel", _sb(Color(0.957, 0.925, 0.85, 0.985), FxUtil.COL_INK, 4, 16, true, 28))
-	result_panel.custom_minimum_size = Vector2(760, 600)
+	result_panel.add_theme_stylebox_override("panel", _sb(C_PANEL_SOLID, C_EDGE, 4, 16, true, 28))
+	result_panel.custom_minimum_size = Vector2(780, 600)
 	center.add_child(result_panel)
-	result_panel.pivot_offset = Vector2(380, 300)
+	result_panel.pivot_offset = Vector2(390, 300)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	result_panel.add_child(v)
-	result_title = _lbl("渡劫成功", 88, Color("8f2318"), FONT_BRUSH)
+	result_title = _lbl("妖将伏诛", 88, C_CRIMSON_HI, FONT_BRUSH)
 	result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(result_title)
-	result_sub = _lbl("", 22, FxUtil.COL_INK_SOFT, FONT_BODY)
+	result_sub = _lbl("", 22, C_TEXT_DIM, FONT_BODY)
 	result_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(result_sub)
 	result_stars = StarRow.new()
@@ -1011,18 +1384,19 @@ func _build_result() -> void:
 	result_stars.custom_minimum_size = Vector2(340, 72)
 	result_stars.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(result_stars)
-	result_rating = _lbl("", 42, FxUtil.COL_GOLD, FONT_BRUSH)
+	result_rating = _lbl("", 42, C_GOLD, FONT_BRUSH)
 	result_rating.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(result_rating)
 	var div := ColorRect.new()
-	div.color = Color(FxUtil.COL_INK.r, FxUtil.COL_INK.g, FxUtil.COL_INK.b, 0.6)
+	div.color = Color(C_EDGE_HI.r, C_EDGE_HI.g, C_EDGE_HI.b, 0.5)
 	div.custom_minimum_size = Vector2(0, 2)
 	v.add_child(div)
 	result_stats = VBoxContainer.new()
 	result_stats.add_theme_constant_override("separation", 4)
 	v.add_child(result_stats)
-	result_best = _lbl("", 28, FxUtil.COL_VERMILION, FONT_BRUSH)
+	result_best = _lbl("", 28, C_GOLD, FONT_BRUSH)
 	result_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_best.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(result_best)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 6)
@@ -1031,32 +1405,33 @@ func _build_result() -> void:
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	btns.add_theme_constant_override("separation", 24)
 	v.add_child(btns)
-	var b_retry := _make_button("再入轮回", true, Vector2(320, 74), 40)
+	var b_retry := _make_button("再入妖渊", true, Vector2(320, 74), 40)
 	b_retry.pressed.connect(func() -> void:
 		_click()
 		restart_pressed.emit())
 	btns.add_child(b_retry)
-	var b_menu := _make_button("返回山门", false, Vector2(230, 60), 30)
-	b_menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b_menu.pressed.connect(func() -> void:
+	var b_hub := _make_button("归山门", false, Vector2(250, 60), 30)
+	b_hub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b_hub.pressed.connect(func() -> void:
 		_click()
 		menu_pressed.emit())
-	btns.add_child(b_menu)
+	btns.add_child(b_hub)
 
 
 func show_result(data: Dictionary) -> void:
 	var win: bool = bool(data.get("win", false))
-	result_title.text = "渡劫成功" if win else "身陨道消"
-	result_title.add_theme_color_override("font_color", Color("8f2318") if win else FxUtil.COL_INK)
+	result_title.text = "妖 将 伏 诛" if win else "魂 归 山 门"
+	result_title.add_theme_color_override("font_color", C_CRIMSON_HI if win else C_TEXT_DIM)
 	result_sub.text = str(data.get("sub", ""))
 	result_rating.text = str(data.get("rating", ""))
-	result_rating.add_theme_color_override("font_color", FxUtil.COL_GOLD if win else FxUtil.COL_INK_SOFT)
+	result_rating.add_theme_color_override("font_color", C_GOLD if win else C_TEXT_DIM)
 	result_stars.set_filled(0)
 	for ch in result_stats.get_children():
+		result_stats.remove_child(ch)
 		ch.queue_free()
 	var rows: Array = data.get("stats", [])
 	for row in rows:
-		result_stats.add_child(_stat_line(str(row[0]), str(row[1])))
+		result_stats.add_child(_stat_line(str(row[0]), str(row[1]), C_GOLD if (row.size() > 2 and str(row[2]) == "gold") else C_TEXT))
 	result_best.text = str(data.get("new_best", ""))
 	result_root.visible = true
 	result_root.modulate.a = 0.0

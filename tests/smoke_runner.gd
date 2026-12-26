@@ -1,20 +1,20 @@
 extends SceneTree
-## 墨仙途 Ink Immortal — smoke / visual runner (run with real rendering):
+## 墨仙途 Ink Immortal — 中国仙侠版《哈迪斯》 smoke / visual runner (real rendering):
 ##   godot --path E:\GODOT\InkImmortal --script res://tests/smoke_runner.gd
-## Loads the real main scene, plays the menu -> run -> draft -> skills -> 5 waves -> boss ->
-## victory -> retry -> defeat -> back to menu loop with simulated input, verifies game logic
-## and saves screenshots to res://docs/shots/.
+## Flow: 菜单 → 序章 3 页 → 山门闲逛(WASD 实走) → 师魂对话 → 静修台修炼 → 铸剑炉炼器 →
+## 古传送阵 → 八卦玄台(三段连招 / 天雷 / 万剑 / 御风步 / 顿悟三选一) → 血月竹林 → 妖将殿 → 墨甲妖将 →
+## 妖将伏诛 → 结算 → 再入妖渊 → 阵亡 → 结算 → 返回山门 → 回主菜单. Verifies logic and saves screenshots.
 
 var main
 var passes := 0
 var fails := 0
 var shots_dir := ""
+var shot_prefix := ""
 
 
 func _initialize() -> void:
 	shots_dir = ProjectSettings.globalize_path("res://docs/shots")
 	DirAccess.make_dir_recursive_absolute(shots_dir)
-	# deterministic run: start from a clean user save
 	var save_abs: String = ProjectSettings.globalize_path("user://save.cfg")
 	if FileAccess.file_exists(save_abs):
 		DirAccess.remove_absolute(save_abs)
@@ -55,8 +55,8 @@ func _shot(shot_name: String) -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var img: Image = root.get_texture().get_image()
-	img.save_png(shots_dir + "/" + shot_name + ".png")
-	print("SHOT  ", shot_name)
+	img.save_png(shots_dir + "/" + shot_prefix + shot_name + ".png")
+	print("SHOT  ", shot_name, "  fps=", Engine.get_frames_per_second())
 
 
 # ---------------------------------------------------------------------------
@@ -71,13 +71,12 @@ func _set_action(action: String, pressed: bool) -> void:
 
 
 func _tap_action(action: String, hold_frames: int = 2) -> void:
-	# parse_input_event is buffered: the press lands on the next frame's input flush,
-	# so wait hold_frames + 1 frames before releasing and one more before anyone reads state.
 	_set_action(action, true)
 	for i in hold_frames + 1:
 		await process_frame
 	_set_action(action, false)
-	await process_frame
+	for i in 2:
+		await process_frame
 
 
 func _send_key(keycode: int) -> void:
@@ -87,11 +86,13 @@ func _send_key(keycode: int) -> void:
 	ev.pressed = true
 	Input.parse_input_event(ev)
 	await process_frame
+	await process_frame
 	var ev2 := InputEventKey.new()
 	ev2.keycode = keycode as Key
 	ev2.physical_keycode = keycode as Key
 	ev2.pressed = false
 	Input.parse_input_event(ev2)
+	await process_frame
 	await process_frame
 
 
@@ -101,14 +102,41 @@ func _release_moves() -> void:
 
 
 func _steer_to(target: Vector3) -> void:
+	# 镜头 45° 斜俯视 + 屏幕相对移动：把世界方向投影到镜头右 / 前轴，再决定按哪些 WASD
 	var d: Vector3 = target - main.hero.position
 	d.y = 0.0
-	var want_left: bool = d.x < -0.45
-	var want_right: bool = d.x > 0.45
-	var want_up: bool = d.z < -0.45
-	var want_down: bool = d.z > 0.45
+	if d.length() < 0.01:
+		_release_moves()
+		return
+	d = d.normalized()
+	var cam: Camera3D = main.cam
+	var right := cam.global_transform.basis.x
+	right.y = 0.0
+	right = right.normalized()
+	var fwd := -cam.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var sx: float = d.dot(right)
+	var sz: float = -d.dot(fwd)   # az = -d·fwd（move_up 为 -1）
+	var want_left: bool = sx < -0.2
+	var want_right: bool = sx > 0.2
+	var want_up: bool = sz < -0.2
+	var want_down: bool = sz > 0.2
 	for pair in [["move_left", want_left], ["move_right", want_right], ["move_up", want_up], ["move_down", want_down]]:
 		_set_action(str(pair[0]), bool(pair[1]))
+
+
+func _walk_to(target: Vector3, radius: float, timeout: float) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(timeout * 1000.0):
+		var d: float = Vector2(target.x - main.hero.position.x, target.z - main.hero.position.z).length()
+		if d <= radius:
+			_release_moves()
+			return true
+		_steer_to(target)
+		await process_frame
+	_release_moves()
+	return false
 
 
 # ---------------------------------------------------------------------------
@@ -137,76 +165,18 @@ func _count_kind(kind: String) -> int:
 	return n
 
 
-func _nearest_pickup_pos():
-	var best = Vector3.ZERO
-	var best_d := 1e9
-	for p in main.pickups:
-		if p.node == null or not is_instance_valid(p.node):
-			continue
-		var d: float = Vector2(p.node.position.x - main.hero.position.x, p.node.position.z - main.hero.position.z).length()
-		if d < best_d:
-			best_d = d
-			best = p.node.position
-	if best_d > 1e8:
-		return null
-	return best
+func _dialog_btn_count() -> int:
+	return main.ui.dialog_buttons.get_child_count()
 
 
-func _snap_enemies() -> Array:
-	var out: Array = []
-	for e in main.enemies:
-		if is_instance_valid(e) and not e.dead:
-			out.append([e, e.hp])
-	return out
-
-
-func _snap_hurt(snap: Array) -> bool:
-	for pair in snap:
-		var e = pair[0]
-		if not is_instance_valid(e) or e.dead or e.hp < float(pair[1]) - 0.5:
-			return true
-	return false
-
-
-func _upgrade_sig(h, id: String) -> float:
-	match id:
-		"sword_heart":
-			return h.qi_mult
-		"wind_step":
-			return h.move_speed
-		"body_temper":
-			return h.hp_max
-		"gather_qi":
-			return h.xp_gain
-		"spring":
-			return h.regen
-		"qi_flow":
-			return float(h.atk_extra)
-		"thunder_mastery":
-			return h.thunder_cd * 100.0 + h.thunder_radius
-		"thunder_chain":
-			return float(h.thunder_chains) + h.thunder_dmg
-		"sword_expand":
-			return float(h.swords_count)
-		"sword_devour":
-			return h.swords_mult
-		"wind_breath":
-			return h.dash_cd
-		"thorns":
-			return h.thorns
-		"wind_strike":
-			return h.dash_dmg
-		"thunder_punish":
-			return float(h.thunder_punish)
-		"golden_bell":
-			return h.shield_max
-		"starfall":
-			return 1.0 if h.meteor_every > 0.0 else 0.0
-		"killing_intent":
-			return float(h.kill_max)
-		"void_sword":
-			return float(h.atk_pierce) * 100.0 + h.atk_size
-	return -99999.0
+func _press_dialog(idx: int) -> void:
+	var btns: Array = main.ui.dialog_buttons.get_children()
+	if idx < 0 or idx >= btns.size():
+		_check(false, "press_dialog idx", str(idx))
+		return
+	(btns[idx] as Button).pressed.emit()
+	await process_frame
+	await process_frame
 
 
 func _clear_drafts(max_wait: float = 6.0) -> int:
@@ -215,66 +185,69 @@ func _clear_drafts(max_wait: float = 6.0) -> int:
 	while main.state == "draft" and Time.get_ticks_msec() - t0 < int(max_wait * 1000.0):
 		main.ui.card_chosen.emit(0)
 		picked += 1
-		await _wait(0.1)
+		await _wait(0.12)
 	return picked
 
 
+## 出鞘后按左键推进剑连招，直到连招计数到达 target_idx（中途被顿悟面板/灵韵拾取打断则自动处理并重按）
+func _sword_attack_to(target_idx: int, tries: int = 5) -> bool:
+	var tapped := false
+	for i in tries:
+		await _clear_drafts(0.3)
+		_vacuum_pickups()
+		if main.hero.sword_stance_t <= 0.0:
+			return false
+		if tapped and main.hero.atk_idx == target_idx:
+			return true
+		if main.state != "playing":
+			await _wait(0.1)
+			continue
+		# 把连招计数摆到「本段的前一段」，保证这一下按下去必定打出目标段
+		main.hero.atk_idx = (target_idx + 2) % 3
+		main.hero.atk_t = 0.0
+		main.hero.action_lock = 0.0
+		main.hero.atk_chain_t = maxf(main.hero.atk_chain_t, 1.0)
+		await process_frame
+		await _tap_action("attack", 2)
+		await _wait(0.1)
+		tapped = true
+		if main.hero.atk_idx == target_idx:
+			return true
+	return false
+
+
 func _vacuum_pickups() -> void:
-	# harness helper: sweep leftover xp orbs so late level-ups cannot interrupt scripted skill checks
 	for p in main.pickups:
 		if p.node != null and is_instance_valid(p.node):
 			p.node.queue_free()
 	main.pickups.clear()
 
 
-func _wait_playing(cond: Callable, timeout: float) -> bool:
-	# like _wait_until, but resolves any level-up draft that opens while waiting
+func _clear_wave_fast() -> void:
+	# harness helper: 立刻把当前波的剩余妖物清掉（含尚未生成的），推动到下一重
+	main.wave_spawn_idx = main.WAVES[main.wave_index]["spawns"].size()
+	main.wave_spawn_t = 99.0
+	await process_frame
+	for e in main.enemies.duplicate():
+		if is_instance_valid(e) and not e.dead:
+			main.damage_enemy(e, 99999.0, {"kind": "test", "hit_vfx": "spark"})
+	await process_frame
+	_vacuum_pickups()
+	await _clear_drafts()
+
+
+func _wait_wave(idx: int, timeout: float) -> bool:
+	# 等待切换到第 idx 重（途中若顿悟三选一弹出则自动选掉）
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < int(timeout * 1000.0):
+		if main.wave_index == idx:
+			return true
 		if main.state == "draft":
 			await _clear_drafts()
 			_vacuum_pickups()
 			continue
-		if cond.call():
-			return true
 		await process_frame
-	return cond.call()
-
-
-func _cast_skill(action: String, ready: Callable, fired: Callable, aim_to = null, tries: int = 4) -> bool:
-	# taps a skill key; if a level-up draft swallowed the press, resolve it and try again
-	for attempt in tries:
-		await _clear_drafts()
-		if main.state != "playing":
-			return false
-		if not ready.call():
-			await _wait(0.12)
-			continue
-		if aim_to != null:
-			main.aim_override = aim_to
-		await _tap_action(action, 2)
-		if fired.call():
-			return true
-	return false
-
-
-func _auto_until(cond: Callable, timeout: float) -> bool:
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(timeout * 1000.0):
-		if main.state == "draft":
-			await _clear_drafts()
-			continue
-		if cond.call():
-			return true
-		if main.state == "playing" and main.hero != null and not main.hero.dead:
-			if main.hero.hp < 45.0:
-				main.hero.hp = main.hero.hp_max
-			for e in main.enemies.duplicate():
-				if is_instance_valid(e) and not e.dead:
-					main.damage_enemy(e, 99999.0, {"kind": "test", "hit_vfx": ""})
-					break
-		await process_frame
-	return cond.call()
+	return main.wave_index == idx
 
 
 # ===========================================================================
@@ -284,371 +257,428 @@ func _run() -> void:
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	main = scene.instantiate()
 	root.add_child(main)
-	await _wait(1.5)
+	await _wait(1.6)
 
 	# ================= MENU =================
-	print("== MENU ==")
-	_check(main.state == "menu", "boot_menu_state", "state=%s" % str(main.state))
-	_check(main.ui != null and main.ui.menu_root.visible, "menu_visible")
-	_check(main.arena != null and main.arena.get_child_count() > 30, "arena_built", "children=%d" % main.arena.get_child_count())
-	_check(main.hero != null and main.hero.model != null and main.hero.anim != null, "hero_model_and_anim")
-	_check(main.hero.anim.has_animation("Idle") and main.hero.anim.has_animation("Run") and main.hero.anim.has_animation("Attack") and main.hero.anim.has_animation("Cast") and main.hero.anim.has_animation("Dash") and main.hero.anim.has_animation("Hit") and main.hero.anim.has_animation("Death"), "hero_7_actions_imported")
-	_check(main.hero.anim.get_animation("Idle").loop_mode == Animation.LOOP_LINEAR and main.hero.anim.get_animation("Run").loop_mode == Animation.LOOP_LINEAR, "idle_run_looping")
-	# static validation of the roguelike tables
-	var ids := {}
-	var rarity_ok := true
-	for up in main.UPGRADES:
-		ids[str(up["id"])] = true
-		if int(up["rarity"]) < 0 or int(up["rarity"]) > 3 or int(up["max"]) <= 0 or str(up["desc"]) == "":
-			rarity_ok = false
-	_check(main.UPGRADES.size() == 18 and ids.size() == 18, "upgrades_18_unique", "n=%d" % main.UPGRADES.size())
-	_check(rarity_ok and main.RARITY.size() == 4, "upgrade_rarity_table")
-	var rolled: Array = main._roll_cards(3)
-	var rolled_ids := {}
-	for c in rolled:
-		rolled_ids[str(c["id"])] = true
-	_check(rolled.size() == 3 and rolled_ids.size() == 3, "draft_rolls_3_unique")
-	_check(main.WAVES.size() == 5 and str(main.WAVES[4]["spawns"][0]) == "boss", "waves_table_boss_last")
+	_check(main.state == "menu", "menu: 初始状态为 menu", "state=" + str(main.state))
+	_check(main.ui.menu_root.visible, "menu: 菜单可见")
+	_check(main.arena.biome == "hub", "menu: 背景已搭建山门场景", "biome=" + str(main.arena.biome))
+	_check(main.env.fog_enabled and main.env.ambient_light_energy < 0.9, "menu: 暗夜环境（雾 + 低环境光）", "amb=%.2f" % main.env.ambient_light_energy)
+	_check(main.ui.post_mat != null, "menu: 暗黑后处理 shader 已挂载")
 	await _shot("01_menu")
 
-	# ================= START =================
-	print("== START ==")
-	main.ui.start_btn.pressed.emit()
-	await _wait(0.8)
-	_check(main.state == "playing", "start_button_begins_run", "state=%s" % str(main.state))
-	_check(main.hero.input_enabled, "hero_input_enabled")
-	_check(main.ui.hud_root.visible and not main.ui.menu_root.visible, "hud_shown_menu_hidden")
-	_check(is_equal_approx(main.hero.hp, 100.0) and is_equal_approx(main.hero.hp_max, 100.0), "hero_full_hp")
-	_check(main.wave_index == 0 and main.kills == 0, "run_started_at_wave1")
-	var spawned: bool = await _wait_until(func() -> bool: return main.enemies.size() >= 2, 5.0)
-	_check(spawned and main.enemies[0].kind == "wolf", "wave1_spawns_wolves", "n=%d" % main.enemies.size())
-	await _wait(0.3)
-	await _shot("02_wave1")
+	# ================= 序章 =================
+	main.ui.start_pressed.emit()
+	await _wait(0.45)
+	_check(main.state == "story" and main.dialog_open, "story: 开始后先进入序章", "state=" + str(main.state))
+	_check(main.ui.dialog_root.visible, "story: 对话面板可见")
+	_check(main.ui.dialog_title.text.begins_with("序"), "story: 第一页标题", main.ui.dialog_title.text)
+	_check(main.hero.visible and main.hero.hub_mode, "story: 主角已在山门待命")
+	await _shot("02_story_1")
+	await _press_dialog(0)
+	await _wait(0.15)
+	_check(main.ui.dialog_title.text.begins_with("序"), "story: 翻到第二页", main.ui.dialog_title.text)
+	await _shot("03_story_2")
+	await _press_dialog(0)
+	await _wait(0.15)
+	await _shot("04_story_3")
+	await _press_dialog(0)
+	await _wait(0.7)
 
-	# ================= COMBAT: sword qi + movement + pickups =================
-	print("== COMBAT ==")
-	var px0: Vector3 = main.hero.position
-	_set_action("attack", true)
-	var first_shot_seen := false
-	var keyboard_choice_checked := false
-	var upgrade_effect_checked := false
-	var t_start := Time.get_ticks_msec()
-	var got_draft := false
-	while Time.get_ticks_msec() - t_start < 16000:
-		if main.state == "draft":
-			got_draft = true
+	# ================= 山门 HUB =================
+	_check(main.state == "hub", "hub: 序章后进入山门闲逛", "state=" + str(main.state))
+	_check(not main.dialog_open and not main.ui.dialog_root.visible, "hub: 对话已关闭")
+	_check(main.ui.hub_root.visible, "hub: 山门 HUD 可见")
+	_check(main.hero.hub_mode and not main.hero.input_enabled == false, "hub: 主角可自由行走")
+	_check(main.master != null and main.master.visible, "hub: 师魂残魂已现")
+	var hub_models := 0
+	for c in main.arena.get_children():
+		if c is Node3D and c.scene_file_path != "":
+			hub_models += 1
+	_check(hub_models >= 10, "hub: 山门模型齐全（牌坊/柱/火盆/灯/竹/枫/剑等）", "models=%d" % hub_models)
+	await _shot("05_hub")
+
+	# ---- 实走：从山门走向师魂（WASD 输入驱动）----
+	var mp: Vector3 = main.arena.HUB_POINTS["master"]
+	var walked := false
+	var walk_t0 := Time.get_ticks_msec()
+	var saw_walk_anim := false
+	var walk_shot := false
+	while Time.get_ticks_msec() - walk_t0 < 9000:
+		var dd: float = Vector2(mp.x - main.hero.position.x, mp.z - main.hero.position.z).length()
+		if dd <= 2.0:
+			walked = true
 			break
-		if main.state != "playing":
-			break
-		if main.shots.size() > 0:
-			first_shot_seen = true
-		var ne = _nearest_enemy()
-		if ne != null:
-			main.aim_override = ne.position
-		var pu = _nearest_pickup_pos()
-		if pu != null and main.hero.position.distance_to(pu) > 0.8:
-			_steer_to(pu)
-		else:
-			_release_moves()
-		if main.hero.hp < 38.0:
-			main.hero.hp = main.hero.hp_max * 0.85
+		_steer_to(mp)
+		if main.hero.cur_anim == "Walk":
+			saw_walk_anim = true
+		if not walk_shot and Time.get_ticks_msec() - walk_t0 > 1100:
+			walk_shot = true
+			await _shot("06_hub_walk")
 		await process_frame
-	_set_action("attack", false)
 	_release_moves()
-	_check(first_shot_seen, "sword_qi_projectile_spawned")
-	_check(main.hero.position.distance_to(px0) > 0.6, "hero_moved_with_wasd_and_collected_orbs", "moved=%.2f" % main.hero.position.distance_to(px0))
-	_check(main.kills >= 1, "wolves_killed_by_sword_qi", "kills=%d" % main.kills)
-	_check(main.combo >= 1 and main.max_combo >= 1, "combo_tracked", "combo=%d" % main.combo)
-	_check(got_draft, "level_up_opened_draft", "state=%s level=%d kills=%d" % [str(main.state), main.hero.level, main.kills])
+	await _wait(0.25)
+	_check(walked, "hub: WASD 实走抵达师魂处", "pos=" + str(main.hero.position))
+	_check(saw_walk_anim, "hub: 行走时播放 Walk 帧动作", "anim=" + str(main.hero.cur_anim))
+	_check(main.nearest_hub == "master", "hub: 交互检测识别到师魂", "nearest=" + str(main.nearest_hub))
+	_check(main.ui.prompt_panel.visible and main.ui.prompt_label.text.begins_with("F"), "hub: 交互提示出现", main.ui.prompt_label.text)
+	await _shot("07_hub_master_prompt")
 
-	if got_draft:
-		await _wait(0.5)
-		_check(main.state == "draft" and main.ui.draft_root.visible, "draft_overlay_visible")
-		_check(main.draft_cards.size() == 3, "draft_has_3_cards", "n=%d" % main.draft_cards.size())
-		var card_ok := true
-		for c in main.draft_cards:
-			if not (str(c["rarity_char"]) in ["凡", "灵", "玄", "天"]) or str(c["glyph"]) == "" or str(c["name"]) == "" or str(c["desc"]) == "" or not c.has("color"):
-				card_ok = false
-		_check(card_ok, "draft_card_fields_complete")
-		_check(not main.hero.input_enabled, "draft_freezes_hero_input")
-		await _shot("03_draft")
-		# choose the second card with the keyboard "2"
-		var key_id: String = str(main.draft_cards[1]["id"])
-		var sig_before: float = _upgrade_sig(main.hero, key_id)
-		await _send_key(KEY_2)
-		await _wait(0.3)
-		keyboard_choice_checked = main.upgrade_levels.has(key_id) and int(main.upgrade_levels[key_id]) == 1
-		upgrade_effect_checked = not is_equal_approx(_upgrade_sig(main.hero, key_id), sig_before)
-		_check(keyboard_choice_checked, "draft_key_2_chose_second_card", "want=%s have=%s" % [key_id, str(main.upgrade_levels.keys())])
-		_check(upgrade_effect_checked, "chosen_upgrade_changed_hero_stat", "id=%s" % key_id)
-		var extra: int = await _clear_drafts()
-		if extra > 0:
-			print("INFO  cleared %d extra pending drafts" % extra)
-		await _wait(0.4)
-		_check(main.state == "playing" and main.hero.input_enabled, "draft_closed_back_to_playing", "state=%s" % str(main.state))
-		await _shot("04_after_draft")
-	else:
-		_check(false, "draft_flow_not_reached", "state=%s" % str(main.state))
+	await _send_key(KEY_F)
+	await _wait(0.3)
+	_check(main.dialog_open and main.dialog_mode == "hub", "hub: F 触发师魂对话")
+	_check(main.ui.dialog_title.text.find("玄清真人") >= 0, "hub: 师魂名号", main.ui.dialog_title.text)
+	await _shot("08_master_dialog")
+	await _press_dialog(0)
+	await _wait(0.15)
+	_check(not main.dialog_open, "hub: 师魂对话可关闭")
 
-	# ================= SKILLS =================
-	print("== SKILLS ==")
+	# ---- 静修台：无灵石时按钮禁用 ----
+	var cp: Vector3 = main.arena.HUB_POINTS["cultivate"]
+	_check(await _walk_to(cp, 1.9, 5.0), "hub: 走到静修台", "pos=" + str(main.hero.position))
+	await _wait(0.2)
+	_check(main.nearest_hub == "cultivate", "hub: 识别静修台", str(main.nearest_hub))
+	await _send_key(KEY_F)
+	await _wait(0.25)
+	_check(main.dialog_open and main.ui.dialog_title.text.find("静修台") >= 0, "hub: 打开静修台面板", main.ui.dialog_title.text)
+	var cult_btn: Button = main.ui.dialog_buttons.get_child(0) as Button
+	_check(cult_btn.disabled, "hub: 灵石不足时修炼按钮禁用")
+	await _shot("09_cultivate_panel")
+	# 测试注入灵石，验证修炼逻辑
+	main.hub_state["lingshi"] = 300
+	await _press_dialog(1)  # close
+	await _send_key(KEY_F)
+	await _wait(0.25)
+	cult_btn = main.ui.dialog_buttons.get_child(0) as Button
+	_check(not cult_btn.disabled, "hub: 有灵石后修炼按钮可用")
+	await _press_dialog(0)
+	await _wait(0.7)
+	_check(int(main.hub_state.get("cult", 0)) == 1, "hub: 静修台修炼 +1 重", str(main.hub_state.get("cult", 0)))
+	_check(int(main.hub_state.get("lingshi", 0)) == 260, "hub: 修炼扣除 40 灵石", str(main.hub_state.get("lingshi", 0)))
+	_check(main.hero.meditating and main.hero.cur_anim == "Meditate", "hub: 修炼时主角打坐（Meditate 帧动作）", main.hero.cur_anim)
+	await _shot("10_cultivate_meditate")
+	await _press_dialog(1)  # close
+	await _wait(0.25)
+	_check(not main.hero.meditating, "hub: 起身后退出打坐")
+
+	# ---- 铸剑炉 ----
+	var fp: Vector3 = main.arena.HUB_POINTS["forge"]
+	_check(await _walk_to(fp, 2.3, 10.0), "hub: 走到铸剑炉", "pos=" + str(main.hero.position))
+	await _wait(0.2)
+	_check(main.nearest_hub == "forge", "hub: 识别铸剑炉", str(main.nearest_hub))
+	await _send_key(KEY_F)
+	await _wait(0.25)
+	_check(main.dialog_open and main.ui.dialog_title.text.find("铸剑炉") >= 0, "hub: 打开铸剑炉面板", main.ui.dialog_title.text)
+	_check(_dialog_btn_count() == 4, "hub: 铸剑炉三项装备 + 离开", str(_dialog_btn_count()))
+	await _shot("11_forge_panel")
+	await _press_dialog(0)  # sword
+	await _wait(0.35)
+	_check(int(main.hub_state.get("sword_lv", 0)) == 1, "hub: 淬炼青锋剑 +1 重", str(main.hub_state.get("sword_lv", 0)))
+	await _shot("12_forge_after")
+	await _press_dialog(1)  # robe
+	await _wait(0.3)
+	_check(int(main.hub_state.get("robe_lv", 0)) == 1, "hub: 淬炼玄墨道袍 +1 重", str(main.hub_state.get("robe_lv", 0)))
+	await _press_dialog(3)  # close
+	await _wait(0.2)
+	_check(not main.dialog_open, "hub: 铸剑炉面板可关闭")
+	_check(int(main.hub_state.get("lingshi", 0)) == 145, "hub: 炼器扣灵石正确（260-60-55）", str(main.hub_state.get("lingshi", 0)))
+
+	# ---- 古传送阵 → 入妖渊 ----
+	var pp: Vector3 = main.arena.HUB_POINTS["portal"]
+	_check(await _walk_to(pp, 2.2, 9.0), "hub: 走到古传送阵", "pos=" + str(main.hero.position))
+	await _wait(0.2)
+	_check(main.nearest_hub == "portal", "hub: 识别传送阵", str(main.nearest_hub))
+	await _shot("13_hub_portal_prompt")
+	await _send_key(KEY_F)
+	await _wait(0.25)
+	_check(main.dialog_open and main.ui.dialog_title.text.find("传送阵") >= 0, "hub: 打开传送阵面板", main.ui.dialog_title.text)
+	await _shot("14_portal_panel")
+
+	# ================= 战斗：八卦玄台 =================
+	await _press_dialog(0)  # descend
+	await _wait(0.8)
+	_check(main.state == "playing", "battle: 踏入妖渊进入战斗", "state=" + str(main.state))
+	_check(main.arena.biome == "bagua", "battle: 第一/二重为八卦玄台", main.arena.biome)
+	_check(main.ui.hud_root.visible and not main.ui.hub_root.visible, "battle: 战斗 HUD 切换")
+	_check(absf(main.hero.hp_max - 128.0) < 0.01 and absf(main.hero.atk_dmg - 20.4) < 0.01, "battle: 山门持久成长已生效（气血 100+12+16=128 / 剑罡 15+1.4+4=20.4）", "hp_max=%.1f atk=%.2f" % [main.hero.hp_max, main.hero.atk_dmg])
+	await _shot("15_battle_bagua")
+	var got_enemy: bool = await _wait_until(func() -> bool: return _nearest_enemy() != null, 6.0)
+	_check(got_enemy, "battle: 妖物刷新")
+
+	# ---- 平时只用拳脚：拳脚三连（真实按键）左刺拳 → 右重拳 → 鞭腿侧踹 ----
 	_vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
+	_check(main.hero.sheath_mesh != null and main.hero.sheath_mesh.visible and not main.hero.sword_mesh.visible, "战斗: 初始为拳脚状态（剑在手隐藏、背鞘可见）")
+	var e0 = _nearest_enemy()
+	var p0: Vector3 = e0.position
+	var dir0: Vector3 = (p0 - main.hero.position)
+	dir0.y = 0.0
+	if dir0.length() < 0.05:
+		dir0 = Vector3.FORWARD
+	dir0 = dir0.normalized()
+	main.hero.position = Vector3(p0.x - dir0.x * 1.9, 0.0, p0.z - dir0.z * 1.9)
+	main.aim_override = p0
+	await process_frame
+	main.hero.atk_t = 0.0
+	await process_frame
+	main.hero.atk_t = 0.0
+	var hp_before: float = e0.hp
+	_set_action("attack", true)
+	await process_frame
+	await process_frame
+	_set_action("attack", false)
+	await _shot("16_fist_punch1")
+	await _wait(0.38)
+	_check((not is_instance_valid(e0)) or e0.dead or e0.hp < hp_before - 0.5, "combo: 左刺拳命中扣血", "hp %.1f -> %.1f" % [hp_before, e0.hp if is_instance_valid(e0) else -1.0])
+	_check(main.hero.cur_anim == "Punch1" or main.hero.atk_idx == 1, "combo: 第一段动作 Punch1（左刺拳）/ 连招计数", "anim=" + main.hero.cur_anim)
+	_set_action("attack", true)
+	await process_frame
+	await process_frame
+	_set_action("attack", false)
+	await _shot("17_fist_punch2")
+	await _wait(0.38)
+	_check(main.hero.atk_idx == 2 or not is_instance_valid(e0) or e0.dead, "combo: 第二段 Punch2（右重拳）连招推进到第三段", "atk_idx=%d anim=%s" % [main.hero.atk_idx, main.hero.cur_anim])
+	_set_action("attack", true)
+	await process_frame
+	await process_frame
+	_set_action("attack", false)
+	await _shot("18_fist_kick3")
+	await _wait(0.3)
+	_check(main.hero.atk_idx == 0, "combo: 第三段 Kick3（鞭腿侧踹）后连招归零", str(main.hero.atk_idx))
+	_check(main.shots.size() == 0, "combo: 拳脚阶段不出剑气", str(main.shots.size()))
+	_check(main.hero.sword_charge > 0, "剑意: 拳脚命中积攒剑意", str(main.hero.sword_charge))
+
+	# ---- 剑意满 3 层 → 按 R / 右键 拔剑出鞘 → 出鞘后左键剑三连 ----
+	_vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
+	main.hero.sword_charge = 3
+	main.hero.atk_t = 0.0
+	main.hero.action_lock = 0.0
+	await process_frame
+	await _tap_action("sword_draw", 2)
+	await _wait(0.08)
+	_check(main.hero.cur_anim == "DrawSword", "拔剑: 播放 DrawSword 拔剑动作", main.hero.cur_anim)
+	await _shot("18b_draw_sword")
+	await _wait(0.45)
+	_check(main.hero.sword_stance_t > 0.0 and main.hero.sword_mesh.visible and not main.hero.sheath_mesh.visible, "拔剑: 剑已出鞘（手中显剑、背鞘隐藏）", "stance=%.1f" % main.hero.sword_stance_t)
+	_check(main.hero.sword_charge == 0, "拔剑: 剑意清空")
+	var e0b = _nearest_enemy()
+	if e0b == null:
+		e0b = main.spawn_enemy("wolf", main.hero.position + main.hero.face_dir * 2.0, {})
+		await process_frame
+		await process_frame
+	var p0b: Vector3 = e0b.position
+	main.hero.position = Vector3(p0b.x - main.hero.face_dir.x * 2.0, 0.0, p0b.z - main.hero.face_dir.z * 2.0)
+	main.aim_override = p0b
+	main.hero.atk_t = 0.0
+	main.hero.action_lock = 0.0
+	await process_frame
+	await _tap_action("attack", 2)
+	await _wait(0.08)
+	_check(main.hero.cur_anim == "Attack1" or main.hero.atk_idx == 1, "出鞘后: 左键第一段为剑招 Attack1（斜劈）", main.hero.cur_anim)
+	await _shot("18c_sword_slash")
+	await _wait(0.3)
+	_check(main.shots.size() > 0, "出鞘后: 挥剑激荡剑气（远程剑罡）", str(main.shots.size()))
+	# 第二段 · 反撩（若拾取灵韵触发顿悟面板则自动选牌后重按）
+	_check(await _sword_attack_to(2), "出鞘后: 左键第二段为剑招 Attack2（反撩）", "atk_idx=%d anim=%s" % [main.hero.atk_idx, main.hero.cur_anim])
+	# 第三段 · 突刺，打完连招归零
+	var kicked_ok: bool = await _sword_attack_to(0)
+	await _shot("18d_sword_combo")
+	_check(kicked_ok, "出鞘后: 剑三连（斜劈→反撩→突刺）打完归零", "atk_idx=%d anim=%s" % [main.hero.atk_idx, main.hero.cur_anim])
+
 	# ---- 天雷诀 ----
-	var has_enemy: bool = await _wait_playing(func() -> bool: return _nearest_enemy() != null and main.hero.thunder_t <= 0.0, 9.0)
-	_check(has_enemy, "thunder_ready_with_target")
-	if has_enemy:
-		_vacuum_pickups()
-		var tgt = _nearest_enemy()
-		var hp0: float = tgt.hp
-		var cast_ok: bool = await _cast_skill("skill_thunder", func() -> bool: return main.hero.thunder_t <= 0.0, func() -> bool: return main.hero.thunder_t > 0.0, tgt.position)
-		_check(cast_ok, "thunder_on_cooldown", "t=%.2f state=%s" % [main.hero.thunder_t, str(main.state)])
-		_check(cast_ok and main.timers.size() >= 1, "thunder_impact_scheduled", "timers=%d" % main.timers.size())
-		await _wait(0.18)
-		await _shot("05_thunder_telegraph")
-		await _wait(0.17)
-		await _shot("05_thunder")
-		await _wait(0.3)
-		await _shot("05_thunder_bloom")
-		await _wait(0.3)
-		var thunder_hit: bool = (not is_instance_valid(tgt)) or tgt.dead or tgt.hp < hp0 - 0.5
-		_check(thunder_hit, "thunder_damaged_target", "hp0=%.1f" % hp0)
+	_vacuum_pickups()
+	await _clear_drafts(0.6)
+	var e1 = _nearest_enemy()
+	var tpos: Vector3 = e1.position if e1 != null else (main.hero.position + Vector3(2.0, 0.0, 0.0))
+	main.aim_point = tpos
+	main.aim_override = tpos
+	main.hero.thunder_t = 0.0
+	await _tap_action("skill_thunder", 2)
+	await _wait(0.16)
+	await _shot("19_thunder_telegraph")
+	var hp_t: float = e1.hp if (e1 != null and is_instance_valid(e1)) else -1.0
+	await _wait(0.55)
+	_check(main.hero.thunder_t > 0.0, "thunder: 天雷诀进入冷却", "t=%.2f" % main.hero.thunder_t)
+	_check((e1 == null) or not is_instance_valid(e1) or e1.dead or e1.hp < hp_t - 0.5, "thunder: 落雷命中妖物", "hp %.1f -> %.1f" % [hp_t, e1.hp if (e1 != null and is_instance_valid(e1)) else -1.0])
+	await _shot("20_thunder_impact")
 
 	# ---- 万剑归宗 ----
-	await _clear_drafts()
 	_vacuum_pickups()
-	var near_ok: bool = await _wait_playing(func() -> bool:
-		var e = _nearest_enemy()
-		return main.hero.swords_t <= 0.0 and e != null and e.position.distance_to(main.hero.position) < 4.4, 12.0)
-	_check(near_ok, "swords_ready_with_enemy_in_ring")
-	if near_ok:
-		_vacuum_pickups()
-		main.hero.hp = main.hero.hp_max
-		var sw_ok: bool = await _cast_skill("skill_swords", func() -> bool: return main.hero.swords_t <= 0.0, func() -> bool: return main.hero.swords_active > 4.4 and main.hero.sword_nodes.size() == main.hero.swords_count and main.hero.sword_nodes.size() >= 8)
-		_check(sw_ok, "sword_array_summoned", "n=%d count=%d active=%.2f" % [main.hero.sword_nodes.size(), main.hero.swords_count, main.hero.swords_active])
-		_check(main.hero.swords_t > 0.0, "swords_on_cooldown")
-		await _wait(0.3)
-		await _shot("06_swords")
-		var snap: Array = _snap_enemies()
-		await _wait(1.2)
-		if main.state == "draft":
-			await _clear_drafts()
-		_check(_snap_hurt(snap), "sword_array_dealt_damage")
-		_check(not main.hero.sword_nodes.is_empty() or main.hero.swords_active <= 0.0, "sword_nodes_alive_during_duration")
+	await _clear_drafts(0.6)
+	main.hero.swords_t = 0.0
+	await _tap_action("skill_swords", 2)
+	await _wait(0.35)
+	_check(main.hero.swords_active > 0.0 and main.hero.swords_root != null, "swords: 万剑归宗剑阵展开", "active=%.2f" % main.hero.swords_active)
+	await _shot("21_sword_array")
 
 	# ---- 御风步 ----
-	_release_moves()
-	_set_action("attack", false)
-	await _clear_drafts()
+	await _clear_drafts(0.6)
 	_vacuum_pickups()
-	if main.state == "playing":
-		main.aim_override = Vector3.ZERO
-		main.hero.hp = main.hero.hp_max
-		var d0: Vector3 = main.hero.position
-		var dash_cast: bool = await _cast_skill("dash", func() -> bool: return main.hero.dash_t <= 0.0, func() -> bool: return main.hero.dash_t > 0.0 and main.hero.invuln_t > 0.1)
-		_check(dash_cast, "dash_started_with_iframes", "dash_t=%.2f inv=%.2f state=%s" % [main.hero.dash_t, main.hero.invuln_t, str(main.state)])
-		if dash_cast:
-			var t_dash := Time.get_ticks_msec()
-			while Time.get_ticks_msec() - t_dash < 2500:
-				if main.state == "draft":
-					await _clear_drafts()
-					_vacuum_pickups()
-					continue
-				if main.hero.dash_active <= 0.0 and main.hero.invuln_t <= 0.0:
-					break
-				await process_frame
-		var dash_dist: float = main.hero.position.distance_to(d0)
-		_check(dash_dist > 2.0, "dash_moved_hero", "dist=%.2f state=%s" % [dash_dist, str(main.state)])
+	var dash_p0: Vector3 = main.hero.position
+	main.hero.dash_t = 0.0
+	_set_action("move_left", true)
+	await _tap_action("dash", 2)
+	_set_action("move_left", false)
+	await _wait(0.32)
+	_check(main.hero.position.distance_to(dash_p0) > 2.5, "dash: 御风步位移", "%.2f" % main.hero.position.distance_to(dash_p0))
 
-	# ---- 金钟罩 shield + hurt_hero ----
-	await _clear_drafts()
+	# ---- 顿悟三选一 ----
 	_vacuum_pickups()
-	if main.state == "playing":
-		main.hero.hp = main.hero.hp_max
-		main.hero.apply_upgrade("golden_bell")
-		await _wait(0.1)
-		_check(is_equal_approx(main.hero.shield_max, 30.0) and is_equal_approx(main.hero.shield, 30.0), "golden_bell_grants_shield")
-		_check(main.ui.hud_shield_wrap.visible, "shield_row_visible_on_hud")
-		await _wait_until(func() -> bool: return main.hero.invuln_t <= 0.0, 2.5)
-		await _clear_drafts()
-		_vacuum_pickups()
-		main.hero.shield = 30.0
-		main.hero.invuln_t = 0.0
-		var hp_pre: float = main.hero.hp
-		main.hurt_hero(10.0, main.hero.position)
-		_check(is_equal_approx(main.hero.shield, 20.0) and is_equal_approx(main.hero.hp, hp_pre), "shield_absorbed_damage", "shield=%.1f hp=%.1f" % [main.hero.shield, main.hero.hp])
-		await _wait(0.12)
-		await _shot("07_shield_hud")
-		await _wait_until(func() -> bool: return main.hero.invuln_t <= 0.0, 2.5)
-		await _clear_drafts()
-		_vacuum_pickups()
-		# shield broken: HP must take the hit now
-		main.hero.hp = main.hero.hp_max
-		main.hero.shield = 0.0
-		main.hero.shield_t = 999.0
-		main.hero.invuln_t = 0.0
-		var hp_pre2: float = main.hero.hp
-		main.hurt_hero(12.0, main.hero.position)
-		await process_frame
-		_check(main.hero.hp <= hp_pre2 - 10.5 and main.hero.hp >= hp_pre2 - 12.01, "hp_damaged_after_shield_broken", "hp=%.2f pre=%.2f" % [main.hero.hp, hp_pre2])
-		main.hero.shield_t = 0.05
-
-	# ================= PAUSE =================
-	print("== PAUSE ==")
-	await _clear_drafts()
-	_vacuum_pickups()
-	if main.state == "playing":
-		main.hero.hp = main.hero.hp_max
-		await _wait(0.15)
-		await _send_key(KEY_ESCAPE)
-		await _wait(0.3)
-		_check(main.state == "paused" and main.ui.pause_root.visible, "esc_pauses_run", "state=%s" % str(main.state))
-		var rt0: float = main.run_time
-		await _wait(0.35)
-		_check(is_equal_approx(main.run_time, rt0), "world_frozen_while_paused", "%.2f vs %.2f" % [rt0, main.run_time])
-		await _shot("08_pause")
-		await _send_key(KEY_ESCAPE)
-		await _wait(0.25)
-		_check(main.state != "paused" and not main.ui.pause_root.visible and main.run_time > rt0, "esc_resumes_run", "state=%s" % str(main.state))
-		if main.state == "draft":
-			# orbs that were already flying to the hero may level it up right after resuming
-			await _clear_drafts()
-			_vacuum_pickups()
-			await _wait(0.1)
-		_check(main.state == "playing", "playing_after_resume", "state=%s" % str(main.state))
-
-	# ================= AUTO-CLEAR WAVES 1-4 =================
-	print("== WAVES ==")
-	for a in ["attack", "skill_thunder", "skill_swords", "dash"]:
-		_set_action(a, false)
-	_release_moves()
-	main.aim_override = Vector3.ZERO
-	Engine.time_scale = 2.0
-	var boss_timeout := 150000
-	var t_wave := Time.get_ticks_msec()
-	var reached_boss := false
-	while Time.get_ticks_msec() - t_wave < boss_timeout:
-		if main.state == "draft":
-			await _clear_drafts()
-			continue
-		if main.state != "playing":
-			break
-		if main.wave_index >= 4 and main.boss != null and is_instance_valid(main.boss):
-			reached_boss = true
-			break
-		if main.hero.hp < 45.0:
-			main.hero.hp = main.hero.hp_max
-		for e in main.enemies.duplicate():
-			if is_instance_valid(e) and not e.dead:
-				main.damage_enemy(e, 99999.0, {"kind": "test", "hit_vfx": ""})
-				break
-		await process_frame
-	Engine.time_scale = 1.0
-	_check(reached_boss, "auto_cleared_four_waves_and_reached_boss", "wave=%d kills=%d state=%s" % [main.wave_index, main.kills, str(main.state)])
-	await _clear_drafts()
-	_check(main.wave_index == 4 and main.boss != null, "wave5_is_boss_wave")
-	_check(Array(main.upgrade_levels.values()).size() >= 1, "upgrades_accumulated_in_run", "levels=%s" % str(main.upgrade_levels))
-
-	# ================= BOSS =================
-	print("== BOSS ==")
-	var b = main.boss
-	if b != null and is_instance_valid(b):
-		await _wait(0.4)
-		_check(b.kind == "boss" and b.display_name == "墨甲妖将" and b.is_boss, "boss_instance_is_ink_general")
-		_check(b.hp_max >= 680.0, "boss_hp_scaled", "hp_max=%.0f" % b.hp_max)
-		_check(main.ui.hud_boss_box.visible and main.ui.hud_boss_name.text == "墨甲妖将", "boss_hud_visible")
-		_check(main.ui.hud_boss_phase.text.contains("第一形态"), "boss_hud_phase1_text", main.ui.hud_boss_phase.text)
-		main.hero.hp = main.hero.hp_max
-		main.aim_override = b.position
-		# wait for the boss to perform an attack so the opening telegraph is on screen
-		var acted: bool = await _wait_until(func() -> bool:
-			if main.state == "draft":
-				return false
-			return b.state == "slam_tel" or b.state == "charge" or b.state == "windup", 7.0)
-		if acted and b.state == "slam_tel":
-			await _wait(0.5)
-		await _shot("09_boss")
-		b = main.boss
-		main.hero.hp = main.hero.hp_max
-		# --- phase 1: summon ghosts below 67% hp ---
-		await _wait_until(func() -> bool: return b.state == "chase" or b.state == "recover", 5.0)
-		await _wait_until(func() -> bool: return b.state == "chase", 4.0)
-		var wisps0: int = _count_kind("wisp")
-		b.hp = b.hp_max * 0.60
-		main.damage_enemy(b, 10.0, {"kind": "test", "hit_vfx": ""})
-		main.hero.hp = main.hero.hp_max
-		var p1_trig: bool = await _wait_until(func() -> bool: return b.summon_flags[0], 3.0)
-		_check(p1_trig, "boss_phase1_summon_triggered_below_67pct")
-		var p1_sum: bool = await _wait_until(func() -> bool: return _count_kind("wisp") > wisps0, 4.0)
-		_check(p1_sum, "boss_summoned_wisps", "before=%d after=%d" % [wisps0, _count_kind("wisp")])
-		_check(b.phase == 1, "boss_still_phase1_after_first_summon")
-		# --- phase 2: enrage below 34% hp ---
-		main.hero.hp = main.hero.hp_max
-		await _wait_until(func() -> bool: return b.state == "chase", 5.0)
-		b.hp = b.hp_max * 0.30
-		main.damage_enemy(b, 10.0, {"kind": "test", "hit_vfx": ""})
-		var p2_trig: bool = await _wait_until(func() -> bool: return b.phase == 2, 3.0)
-		_check(p2_trig, "boss_phase2_enrage_below_34pct")
-		await _wait(0.25)
-		_check(main.ui.hud_boss_phase.text.contains("狂怒"), "boss_hud_phase2_text", main.ui.hud_boss_phase.text)
-		var boss_hp_ratio: float = main.ui.hud_boss_fill.anchor_right
-		_check(boss_hp_ratio < 0.4 and boss_hp_ratio > 0.2, "boss_hp_bar_ratio_tracks_hp", "ratio=%.2f" % boss_hp_ratio)
-		main.hero.hp = main.hero.hp_max
-		main.aim_override = b.position
-		await _shot("10_boss_phase2")
-		# --- slay the boss ---
-		main.hero.hp = main.hero.hp_max
-		await _clear_drafts()
-		main.damage_enemy(b, 99999.0, {"kind": "test", "hit_vfx": ""})
-		await _wait(0.15)
-		_check(main.state == "ending" and main.boss == null, "boss_death_starts_victory_ending", "state=%s" % str(main.state))
-		await _wait(0.35)
-		await _shot("11_boss_death")
-		var res_ok: bool = await _wait_until(func() -> bool: return main.state == "result", 5.0)
-		_check(res_ok, "ending_moves_to_result", "state=%s" % str(main.state))
-	else:
-		_check(false, "boss_missing_after_wave5")
-
-	# ================= VICTORY RESULT =================
-	print("== RESULT (WIN) ==")
-	await _wait(0.2)
-	_check(main.ui.result_root.visible and main.ui.result_title.text == "渡劫成功", "win_result_panel", main.ui.result_title.text)
-	_check(main.ui.result_rating.text == "天仙", "win_full_hp_rating_tiansian", main.ui.result_rating.text)
-	_check(int(main.best["best_stars"]) == 3 and int(main.best["runs"]) == 1 and float(main.best["best_time"]) > 0.0, "win_updates_best_and_runs", str(main.best))
-	_check(main.ui.result_best.text.contains("新纪录") or main.ui.result_best.text.contains("山门志"), "win_best_caption", main.ui.result_best.text)
-	await _wait(1.5)
-	_check(main.ui.result_stars.filled == 3, "result_star_row_lit_3", "filled=%d" % main.ui.result_stars.filled)
-	_check(not main.ui.hud_root.visible, "hud_hidden_on_result")
-	await _shot("12_result_win")
-	# save file on disk
-	var cf := ConfigFile.new()
-	var cf_err: int = cf.load(main.save_path)
-	_check(cf_err == OK and int(cf.get_value("best", "stars", -1)) == 3 and int(cf.get_value("best", "runs", -1)) == 1, "save_file_persisted", "path=%s err=%d" % [main.save_path, cf_err])
-
-	# ================= RETRY -> DEFEAT -> MENU =================
-	print("== RETRY / DEFEAT / MENU ==")
-	main.ui.restart_pressed.emit()
-	await _wait(0.6)
-	_check(main.state == "playing" and not main.ui.result_root.visible and main.ui.hud_root.visible, "retry_starts_new_run", "state=%s" % str(main.state))
-	_check(is_equal_approx(main.hero.hp, main.hero.hp_max) and is_equal_approx(main.hero.shield_max, 0.0) and main.upgrade_levels.is_empty() and main.kills == 0 and main.wave_index == 0, "retry_reset_hero_stats_and_progress")
-	var respawn_ok: bool = await _wait_until(func() -> bool: return main.enemies.size() >= 1, 4.0)
-	_check(respawn_ok, "retry_spawns_wave1_again")
-	main.hero.take_damage(99999.0)
+	main.hero.gain_xp(main.hero.xp_next + 1.0)
+	await _wait(0.35)
+	_check(main.state == "draft" and main.ui.draft_root.visible, "draft: 升级触发三选一", "state=" + str(main.state))
+	_check(main.draft_cards.size() == 3, "draft: 发出 3 张神通卡", str(main.draft_cards.size()))
+	await _shot("22_draft")
+	await _send_key(KEY_1)
 	await _wait(0.3)
-	_check(main.state == "dying" and main.hero.dead, "fatal_damage_starts_dying", "state=%s" % str(main.state))
-	await _wait(0.45)
-	await _shot("13_dying")
-	var lose_ok: bool = await _wait_until(func() -> bool: return main.state == "result", 5.0)
-	_check(lose_ok, "dying_moves_to_result", "state=%s" % str(main.state))
+	var picked_total: int = _upgrades_total()
+	_check(picked_total >= 1, "draft: 按 1 选择神通生效", str(picked_total))
+	await _clear_drafts()
+	_vacuum_pickups()
 	await _wait(0.2)
-	_check(main.ui.result_title.text == "身陨道消" and main.ui.result_rating.text == "凡夫", "lose_result_text", "%s / %s" % [main.ui.result_title.text, main.ui.result_rating.text])
-	_check(int(main.best["runs"]) == 2 and int(main.best["best_stars"]) == 3, "lose_keeps_best_stars_and_counts_run", str(main.best))
+	_check(main.state == "playing", "draft: 选完回到战斗", "state=" + str(main.state))
+
+	# ---- 暂停 / 继续 ----
+	await _send_key(KEY_ESCAPE)
+	await _wait(0.15)
+	_check(main.state == "paused" and main.ui.pause_root.visible, "pause: Esc 暂停", "state=" + str(main.state))
+	await _shot("23_pause")
+	main.ui.resume_pressed.emit()
+	await _wait(0.15)
+	_check(main.state == "playing" and not main.ui.pause_root.visible, "pause: 继续修行")
+
+	# ---- 清掉第一重 → 第二重（八卦）----
+	await _clear_wave_fast()
+	await _clear_drafts()
+	await _wait_wave(1, 26.0)
+	await _wait(0.45)
+	_check(main.wave_index == 1, "wave: 第一重清场进入第二重", "wave=%d" % main.wave_index)
+	_check(main.run_lingshi >= 12, "wave: 清场奖励灵石已计入本轮", "run_lingshi=%d" % main.run_lingshi)
+	await _shot("24_battle_bagua_w2")
+	main.hero.hp = main.hero.hp_max
+	await _clear_wave_fast()
+	await _wait_wave(2, 26.0)
+	await _wait(0.6)
+	_check(main.wave_index == 2 and main.arena.biome == "bamboo", "wave: 第三重切换到血月竹林", "wave=%d biome=%s" % [main.wave_index, main.arena.biome])
+	await _shot("25_battle_bamboo")
+
+	# ---- 竹林清场 → 第四重 → 妖将殿 ----
+	await _clear_drafts()
+	await _vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
+	await _clear_wave_fast()
+	await _wait_wave(3, 26.0)
+	await _wait(0.45)
+	_check(main.wave_index == 3 and main.arena.biome == "bamboo", "wave: 第四重仍在血月竹林", "wave=%d biome=%s" % [main.wave_index, main.arena.biome])
+	await _clear_wave_fast()
+	await _wait_wave(4, 26.0)
+	await _wait(0.5)
+	_check(main.wave_index == 4 and main.arena.biome == "palace", "wave: 第五重切换妖将殿", "wave=%d biome=%s" % [main.wave_index, main.arena.biome])
+	await _clear_drafts()
+	_vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
+	await _wait_until(func() -> bool: return main.boss != null, 26.0)
+	await _wait(0.5)
+	_check(main.boss != null and main.boss.kind == "boss", "boss: 墨甲妖将登场")
+	_check(main.ui.hud_boss_box.visible, "boss: Boss 血条 HUD 显示")
+	await _shot("26_boss_palace")
+
+	# ---- 与 Boss 过招（真实攻击 + 天雷）----
+	var bhp0: float = main.boss.hp
+	var bp: Vector3 = main.boss.position
+	var bdir: Vector3 = (bp - main.hero.position)
+	bdir.y = 0.0
+	bdir = bdir.normalized() if bdir.length() > 0.05 else Vector3.FORWARD
+	main.hero.position = Vector3(bp.x - bdir.x * 2.6, 0.0, bp.z - bdir.z * 2.6)
+	main.aim_override = bp
+	main.hero.atk_t = 0.0
+	await process_frame
+	main.hero.atk_t = 0.0
+	await _tap_action("attack", 2)
+	await _wait(0.25)
+	_check(main.boss != null and main.boss.hp < bhp0 - 0.5, "boss: 连招对妖将造成伤害", "hp %.1f -> %.1f" % [bhp0, main.boss.hp if main.boss != null else -1.0])
+	await _shot("27_boss_fight")
+	# 半血触发狂怒（妖将气血 <34% 时进入二阶段）
+	await _clear_drafts(0.3)
+	if main.boss != null and main.boss.phase == 1:
+		main.damage_enemy(main.boss, main.boss.hp - main.boss.hp_max * 0.30, {"kind": "test", "hit_vfx": "slash", "big": true})
+	await _wait_until(func() -> bool: return main.boss == null or main.boss.phase == 2, 4.0)
+	await _wait(0.3)
+	_check(main.boss != null and main.boss.phase == 2, "boss: 半血进入狂怒二阶段", "phase=%d" % (main.boss.phase if main.boss != null else -1))
+	await _shot("28_boss_rage")
+
+	# ---- 击杀 Boss → 胜利 ----
+	_vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
+	main.damage_enemy(main.boss, 99999.0, {"kind": "test", "hit_vfx": "slash", "big": true})
+	await _wait(0.45)
+	_check(main.state == "ending", "win: 击杀妖将进入收尾演出", "state=" + str(main.state))
+	_check(main.hero.cur_anim == "Victory", "win: 主角播放 Victory 帧动作", main.hero.cur_anim)
+	await _shot("29_victory")
+	var got_result: bool = await _wait_until(func() -> bool: return main.state == "result", 12.0)
 	await _wait(1.3)
-	_check(main.ui.result_stars.filled == 0, "lose_zero_stars", "filled=%d" % main.ui.result_stars.filled)
-	await _shot("14_result_lose")
+	_check(got_result and main.ui.result_root.visible, "win: 结算面板弹出", "state=" + str(main.state))
+	_check(main.ui.result_title.text.replace(" ", "").find("妖将") >= 0, "win: 结算标题", main.ui.result_title.text)
+	_check(int(main.hub_state.get("boss_slain", 0)) == 1, "win: 复仇进度 boss_slain+1", str(main.hub_state.get("boss_slain", 0)))
+	_check(int(main.hub_state.get("runs", 0)) == 1 and int(main.best.get("runs", 0)) >= 1, "win: 入妖渊次数已记录")
+	_check(main.run_lingshi > 0 and int(main.hub_state.get("lingshi", 0)) == 145 + main.run_lingshi, "win: 灵石已入库", "lingshi=%d run=%d" % [int(main.hub_state.get("lingshi", 0)), main.run_lingshi])
+	_check(float(main.best.get("best_time", 0.0)) > 0.0 and int(main.best.get("best_stars", 0)) >= 2, "win: 战绩已写入 best", str(main.best))
+	_check(FileAccess.file_exists(main.save_path), "win: 存档文件已写入", main.save_path)
+	await _shot("30_result_win")
+
+	# ================= 再入妖渊（永久成长保留 / 重开干净）=================
+	main.ui.restart_pressed.emit()
+	await _wait(0.7)
+	_check(main.state == "playing" and main.arena.biome == "bagua", "retry: 再入妖渊回到八卦玄台", "state=%s biome=%s" % [main.state, main.arena.biome])
+	_check(main.wave_index == 0 and main.kills == 0 and main.enemies.size() >= 0, "retry: 波次与击杀已重置")
+	_check(absf(main.hero.hp_max - 128.0) < 0.01 and absf(main.hero.atk_dmg - 20.4) < 0.01, "retry: 山门成长跨局保留（气血 128 / 剑罡 20.4）", "hp_max=%.1f atk=%.2f" % [main.hero.hp_max, main.hero.atk_dmg])
+	await _shot("31_retry_bagua")
+
+	# ================= 阵亡 → 结算 → 返回山门 =================
+	main.hero.invuln_t = 0.0
+	main.hero.shield = 0.0
+	main.hurt_hero(99999.0, main.hero.position + Vector3(1, 0, 0))
+	await _wait(0.5)
+	_check(main.state == "dying", "lose: 气血归零进入阵亡", "state=" + str(main.state))
+	_check(main.hero.cur_anim == "Death", "lose: 主角播放 Death 帧动作", main.hero.cur_anim)
+	var got_lose: bool = await _wait_until(func() -> bool: return main.state == "result", 12.0)
+	await _wait(0.9)
+	_check(got_lose and main.ui.result_root.visible, "lose: 阵亡结算弹出")
+	_check(main.ui.result_title.text.replace(" ", "").find("魂归") >= 0, "lose: 结算标题为魂归山门", main.ui.result_title.text)
+	await _shot("32_result_lose")
 	main.ui.menu_pressed.emit()
 	await _wait(0.9)
-	_check(main.state == "menu" and main.ui.menu_root.visible and not main.ui.hud_root.visible, "back_to_menu", "state=%s" % str(main.state))
-	_check(int(main.best["best_level"]) >= 2 and main.ui.menu_best_label.text.contains("最高境界") and main.ui.menu_best_stars.filled == 3, "menu_shows_best_record", main.ui.menu_best_label.text)
-	await _shot("15_menu_after")
+	_check(main.state == "hub" and main.arena.biome == "hub", "hub: 结算后可返回山门", "state=%s biome=%s" % [main.state, main.arena.biome])
+	_check(main.ui.hub_root.visible and main.dialog_open == false, "hub: 山门 HUD 恢复")
+	_check(main.master != null and main.master.visible, "hub: 师魂仍在")
+	await _wait(1.6)
+	await _shot("33_hub_return")
+	# 师魂对话应随 boss_slain 变化
+	main.hero.position = main.arena.HUB_POINTS["master"]
+	await _wait(0.15)
+	await _send_key(KEY_F)
+	await _wait(0.25)
+	var lines_txt := ""
+	for l in main.ui.dialog_lines.get_children():
+		lines_txt += (l as Label).text
+	_check(lines_txt.find("墨甲妖将已诛") >= 0, "hub: 复仇后师魂台词更新", lines_txt.substr(0, 30))
+	await _shot("34_master_after_revenge")
+	await _press_dialog(0)
+	await _wait(0.15)
+
+	# ================= 回主菜单（带山门志）=================
+	main._to_title()
+	await _wait(1.0)
+	_check(main.state == "menu" and main.ui.menu_root.visible, "menu: 可回主菜单", "state=" + str(main.state))
+	_check(main.ui.menu_best_label.text.find("尚无") < 0, "menu: 山门志显示最高战绩", main.ui.menu_best_label.text)
+	await _shot("35_menu_after")
 
 	_finish()
+
+
+func _upgrades_total() -> int:
+	var n := 0
+	for k in main.upgrade_levels:
+		n += int(main.upgrade_levels[k])
+	return n

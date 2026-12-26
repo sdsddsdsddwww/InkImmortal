@@ -1,224 +1,170 @@
 extends Node3D
 class_name InkArena
-## Builds the floating 八卦台 arena, 山门, bamboo, maple, lanterns, censers, rock, cloud sea,
-## far ink mountains and ambient particles. Design source: docs/design/concept/arena_scene.png
+## Dark-fantasy scene builder for 墨仙途 (仙侠版《哈迪斯》气质的暗色调地牢):
+##   build_hub()            — 山门夜境（枢纽：牌坊 / 静修台 / 铸剑炉 / 古传送阵，可闲逛）
+##   build_arena("bagua")   — 战斗 · 八卦玄台（紫夜妖雾）
+##   build_arena("bamboo")  — 战斗 · 血月竹林（赤月、竹影）
+##   build_arena("palace")  — 战斗 · 妖将殿（幽红王座庭）
+## Every build clears the previous scene. Fire lights flicker in _process().
 
 const MODEL_DIR := "res://assets/models/"
 const TEX := "res://assets/textures/"
 const PLAY_RADIUS := 13.4
 
+const HUB_POINTS := {
+	"master": Vector3(-7.4, 0.0, -4.2),
+	"cultivate": Vector3(-7.4, 0.0, -0.4),
+	"forge": Vector3(7.6, 0.0, -0.8),
+	"portal": Vector3(0.0, 0.0, 6.6),
+}
+
+## 环境氛围（由 main._apply_mood 灌入 Environment / 灯光）
+const MOODS := {
+	"hub": {
+		"bg": Color(0.024, 0.022, 0.047), "amb": Color(0.27, 0.27, 0.46), "amb_e": 0.42,
+		"fog": Color(0.045, 0.042, 0.090), "fog_d": 0.0115, "exposure": 0.98,
+		"sun": Color(0.55, 0.62, 0.95), "sun_e": 0.52, "sun_rot": Vector3(-46.0, 152.0, 0.0),
+		"fill": Color(1.0, 0.52, 0.36), "fill_e": 0.10,
+	},
+	"bagua": {
+		"bg": Color(0.026, 0.018, 0.045), "amb": Color(0.26, 0.25, 0.44), "amb_e": 0.36,
+		"fog": Color(0.050, 0.036, 0.090), "fog_d": 0.0135, "exposure": 0.96,
+		"sun": Color(0.58, 0.62, 0.98), "sun_e": 0.46, "sun_rot": Vector3(-48.0, 146.0, 0.0),
+		"fill": Color(0.95, 0.45, 0.40), "fill_e": 0.08,
+	},
+	"bamboo": {
+		"bg": Color(0.020, 0.022, 0.030), "amb": Color(0.22, 0.32, 0.36), "amb_e": 0.36,
+		"fog": Color(0.046, 0.040, 0.052), "fog_d": 0.0150, "exposure": 0.96,
+		"sun": Color(0.72, 0.50, 0.56), "sun_e": 0.46, "sun_rot": Vector3(-40.0, 168.0, 0.0),
+		"fill": Color(0.42, 0.85, 0.70), "fill_e": 0.09,
+	},
+	"palace": {
+		"bg": Color(0.036, 0.012, 0.018), "amb": Color(0.34, 0.20, 0.26), "amb_e": 0.40,
+		"fog": Color(0.085, 0.026, 0.034), "fog_d": 0.0125, "exposure": 0.98,
+		"sun": Color(0.95, 0.46, 0.42), "sun_e": 0.46, "sun_rot": Vector3(-50.0, 176.0, 0.0),
+		"fill": Color(0.55, 0.62, 1.0), "fill_e": 0.10,
+	},
+}
+
+var biome := "hub"
 var _scenes: Dictionary = {}
+var _flicker: Array = []
+var _t := 0.0
 
 
+func _process(delta: float) -> void:
+	_t += delta
+	for l in _flicker:
+		if is_instance_valid(l):
+			var base: float = float(l.get_meta("base_e", 2.0))
+			var ph: float = float(l.get_meta("phase", 0.0))
+			var f: float = 0.80 + 0.14 * sin(_t * 10.5 + ph) + 0.09 * sin(_t * 26.3 + ph * 2.3) + 0.05 * sin(_t * 41.0 + ph * 0.7)
+			var li: OmniLight3D = l
+			li.light_energy = base * f
+
+
+# ===========================================================================
+# LOW-LEVEL HELPERS
+# ===========================================================================
 func _scene(file: String) -> PackedScene:
 	if not _scenes.has(file):
 		_scenes[file] = load(MODEL_DIR + file)
 	return _scenes[file]
 
 
-func _place(file: String, pos: Vector3, rot_y: float = 0.0, s: float = 1.0) -> Node3D:
+func _place(file: String, pos: Vector3, rot_y: float = 0.0, s: float = 1.0, parent: Node3D = null) -> Node3D:
 	var n: Node3D = _scene(file).instantiate()
-	add_child(n)
+	if parent == null:
+		add_child(n)
+	else:
+		parent.add_child(n)
 	n.position = pos
 	n.rotation_degrees.y = rot_y
 	n.scale = Vector3.ONE * s
 	return n
 
 
-func _tex_mat(path: String, color: Color = Color.WHITE, alpha: bool = false, unshaded: bool = false, uv_scale: float = 1.0) -> StandardMaterial3D:
+func _tex_mat(path: String, color: Color = Color.WHITE, alpha: bool = false, unshaded: bool = false, uv_scale: float = 1.0, additive: bool = false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = FxUtil.tex(path)
 	m.albedo_color = color
-	m.roughness = 0.95
-	m.metallic_specular = 0.1
+	m.roughness = 0.96
+	m.metallic_specular = 0.06
 	if alpha:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	if unshaded:
+	if additive:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	elif unshaded:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if uv_scale != 1.0:
 		m.uv1_scale = Vector3(uv_scale, uv_scale, 1.0)
 	return m
 
 
-func build() -> void:
-	_build_ground()
-	_build_props()
-	_build_backdrop()
-	_build_particles()
+func _flat_mat(color: Color, rough: float = 0.92) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic_specular = 0.08
+	return m
 
 
-# ---------------------------------------------------------------------------
-func _build_ground() -> void:
-	# thick platform rim (visible silhouette)
-	var rim := MeshInstance3D.new()
-	var rim_mesh := CylinderMesh.new()
-	rim_mesh.top_radius = 17.6
-	rim_mesh.bottom_radius = 16.4
-	rim_mesh.height = 1.5
-	rim_mesh.radial_segments = 48
-	rim.mesh = rim_mesh
-	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color("8d8779")
-	rim_mat.roughness = 1.0
-	rim.material_override = rim_mat
-	rim.position = Vector3(0, -0.95, 0)
-	add_child(rim)
-	# rock skirt under platform (inverted cone) for the "floating" feel
-	var skirt := MeshInstance3D.new()
-	var sk := CylinderMesh.new()
-	sk.top_radius = 16.6
-	sk.bottom_radius = 2.0
-	sk.height = 9.0
-	sk.radial_segments = 20
-	skirt.mesh = sk
-	var sk_mat := StandardMaterial3D.new()
-	sk_mat.albedo_color = Color("7f7b72")
-	sk_mat.roughness = 1.0
-	skirt.material_override = sk_mat
-	skirt.position = Vector3(0, -6.7, 0)
-	add_child(skirt)
-
-	# stone floor
-	var floor_mi := MeshInstance3D.new()
-	var fmesh := CylinderMesh.new()
-	fmesh.top_radius = 17.4
-	fmesh.bottom_radius = 17.4
-	fmesh.height = 0.5
-	fmesh.radial_segments = 56
-	floor_mi.mesh = fmesh
-	floor_mi.material_override = _tex_mat(TEX + "stone_floor.png", Color(0.44, 0.45, 0.48), false, false, 3.0)
-	floor_mi.position = Vector3(0, -0.27, 0)
-	add_child(floor_mi)
-
-	# 八卦阵盘 (planar quad, alpha cut-out disc)
-	var disc := MeshInstance3D.new()
+func _ground_disc(path: String, color: Color, size: float, y: float, additive: bool = true, uv: float = 1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2(14.9, 14.9)
-	disc.mesh = qm
-	disc.material_override = _tex_mat(TEX + "bagua_disc.png", Color(0.62, 0.61, 0.6), true)
-	disc.rotation_degrees = Vector3(-90, 0, 0)
-	disc.position = Vector3(0, 0.03, 0)
-	add_child(disc)
-
-	# cloud sea + paper underlay
-	var sea := MeshInstance3D.new()
-	var sq := QuadMesh.new()
-	sq.size = Vector2(260, 180)
-	sea.mesh = sq
-	sea.material_override = _tex_mat(TEX + "cloud_sea.png", Color(0.62, 0.62, 0.63), false, false, 2.2)
-	sea.rotation_degrees = Vector3(-90, 0, 0)
-	sea.position = Vector3(0, -4.4, -24)
-	add_child(sea)
-
-	var under := MeshInstance3D.new()
-	var uq := QuadMesh.new()
-	uq.size = Vector2(420, 420)
-	under.mesh = uq
-	var um := StandardMaterial3D.new()
-	um.albedo_color = Color("b3a58c")
-	um.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	under.material_override = um
-	under.rotation_degrees = Vector3(-90, 0, 0)
-	under.position = Vector3(0, -5.6, -20)
-	add_child(under)
+	qm.size = Vector2(size, size)
+	mi.mesh = qm
+	mi.material_override = _tex_mat(path, color, true, additive, uv, additive)
+	mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	mi.position = Vector3(0.0, y, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
 
 
-# ---------------------------------------------------------------------------
-func _build_props() -> void:
-	# 山门牌坊 behind the arena
-	_place("gate_paifang.glb", Vector3(0, 0.02, -9.4), 0.0, 1.02)
-
-	# stone lanterns
-	for p in [Vector2(8.7, 4.7), Vector2(-8.7, 4.7), Vector2(8.3, -4.9), Vector2(-8.3, -4.9)]:
-		_place("stone_lantern.glb", Vector3(p.x, 0.02, p.y), 0.0, 1.05)
-
-	# bronze censers
-	for p in [Vector2(2.9, -7.7), Vector2(-2.9, -7.7), Vector2(8.9, 1.1)]:
-		_place("censer.glb", Vector3(p.x, 0.02, p.y), randf_range(-20, 20), 1.1)
-
-	# bamboo groves
-	var bamboos := [
-		[Vector3(11.4, 0, -3.4), 1.28, 10.0], [Vector3(-11.5, 0, -3.2), 1.22, 80.0],
-		[Vector3(12.0, 0, 4.8), 1.18, 140.0], [Vector3(-12.0, 0, 4.6), 1.26, 220.0],
-		[Vector3(9.6, 0, -8.2), 1.05, 35.0], [Vector3(-9.8, 0, -8.0), 1.08, 300.0],
-	]
-	for b in bamboos:
-		_place("bamboo.glb", b[0], b[2], b[1])
-
-	# red maples
-	var maples := [
-		[Vector3(12.6, 0, -6.8), 1.12, 15.0], [Vector3(-12.7, 0, -6.6), 1.1, 130.0],
-		[Vector3(-13.6, 0, 2.6), 0.95, 250.0], [Vector3(13.8, 0, 2.4), 0.95, 60.0],
-	]
-	for m in maples:
-		_place("maple.glb", m[0], m[2], m[1])
-
-	# welcome pines behind the gate
-	var pines := [
-		[Vector3(-6.4, 0, -12.8), 1.3, 0.0], [Vector3(6.8, 0, -13.0), 1.24, 180.0],
-		[Vector3(-15.0, 0, -6.6), 1.18, 40.0], [Vector3(15.2, 0, -5.8), 1.14, 200.0],
-	]
-	for pn in pines:
-		_place("pine.glb", pn[0], pn[2], pn[1])
-
-	# rocks
-	var rocks := [
-		[Vector3(8.3, 0, 7.0), 0.95, 20.0], [Vector3(-8.5, 0, 6.7), 1.0, 140.0],
-		[Vector3(12.2, 0, -7.3), 1.3, 80.0], [Vector3(-12.3, 0, -7.0), 1.35, 260.0],
-	]
-	for r in rocks:
-		_place("rock.glb", r[0], r[2], r[1])
-
-	# floating clouds around the platform
-	var clouds := [
-		[Vector3(-15.8, 2.6, -9.2), 2.8, 20.0], [Vector3(15.8, 1.7, -8.4), 2.6, -15.0],
-		[Vector3(-17.4, 1.2, 3.6), 2.4, 60.0], [Vector3(17.4, 2.9, 3.2), 2.2, 110.0],
-		[Vector3(0.0, 2.0, -16.8), 3.2, 0.0], [Vector3(-8.4, 3.9, -15.4), 2.4, 45.0],
-		[Vector3(9.2, 3.3, -15.8), 2.2, 160.0], [Vector3(-19.6, -0.6, -0.2), 2.6, 30.0],
-		[Vector3(19.8, 0.0, -1.6), 2.6, 200.0], [Vector3(12.6, -1.4, 10.0), 2.0, 70.0],
-		[Vector3(-13.0, -1.2, 9.6), 2.2, 280.0], [Vector3(4.0, -2.0, 12.4), 1.7, 100.0],
-	]
-	for c in clouds:
-		_place("cloud.glb", c[0], c[2], c[1])
+func _cylinder(radius_top: float, radius_bot: float, height: float, pos: Vector3, mat: Material, segs: int = 40) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius_top
+	cm.bottom_radius = radius_bot
+	cm.height = height
+	cm.radial_segments = segs
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	add_child(mi)
+	return mi
 
 
-func _build_backdrop() -> void:
-	# far 水墨群山: karst-like pillars fading into fog
-	var peaks := [
-		[Vector3(-30, 0, -48), 9.5, 24.0, Color("8ea1a8")],
-		[Vector3(28, 0, -54), 10.5, 28.0, Color("7d949c")],
-		[Vector3(-4, 0, -62), 12.5, 33.0, Color("9aa9a6")],
-		[Vector3(12, 0, -46), 7.0, 18.0, Color("93a5a8")],
-		[Vector3(-20, 0, -37), 6.0, 15.0, Color("889ea4")],
-		[Vector3(20, 0, -36), 6.5, 16.5, Color("9fada9")],
-		[Vector3(-40, 0, -22), 10.0, 26.0, Color("8ea1a8")],
-		[Vector3(38, 0, -20), 11.0, 27.0, Color("7f959c")],
-		[Vector3(-36, 0, -2), 9.0, 21.0, Color("99a8a6")],
-		[Vector3(36, 0, 0), 8.5, 19.0, Color("8ea1a8")],
-		[Vector3(-26, 0, -68), 13.5, 37.0, Color("a7b3ae")],
-		[Vector3(24, 0, -72), 14.5, 39.0, Color("b0bab2")],
-		[Vector3(-50, 0, -46), 13.0, 30.0, Color("a4b0ab")],
-		[Vector3(50, 0, -42), 12.0, 28.0, Color("9fa9a6")],
-	]
-	for pk in peaks:
-		var mi := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = float(pk[1]) * 0.28
-		cm.bottom_radius = pk[1]
-		cm.height = pk[2]
-		cm.radial_segments = 7
-		cm.rings = 2
-		mi.mesh = cm
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = pk[3]
-		mat.roughness = 1.0
-		mat.metallic_specular = 0.0
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var pos: Vector3 = pk[0]
-		mi.position = Vector3(pos.x, float(pk[2]) * 0.5 - 5.5, pos.z)
-		mi.rotation_degrees.y = randf_range(0, 60)
-		add_child(mi)
+func _fire_light(pos: Vector3, color: Color, energy: float, rng_range: float = 8.0) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = rng_range
+	l.omni_attenuation = 1.35
+	l.shadow_enabled = false
+	l.position = pos
+	l.set_meta("base_e", energy)
+	l.set_meta("phase", randf() * TAU)
+	add_child(l)
+	_flicker.append(l)
+	return l
+
+
+func _moon(pos: Vector3, size: float, color: Color) -> void:
+	var mi := FxUtil.billboard(TEX + "moon.png", color, size, false)
+	mi.position = pos
+	var mmat: StandardMaterial3D = mi.material_override.duplicate()
+	mmat.render_priority = -2
+	mi.material_override = mmat
+	add_child(mi)
+	var halo := FxUtil.billboard(TEX + "soft_circle.png", Color(color.r, color.g, color.b, 0.30), size * 2.3, true)
+	halo.position = pos + Vector3(0.0, 0.0, 0.6)
+	add_child(halo)
 
 
 func _particle_quad(tex_path: String, additive: bool, vertex_color: bool = true) -> QuadMesh:
@@ -228,66 +174,447 @@ func _particle_quad(tex_path: String, additive: bool, vertex_color: bool = true)
 	return qm
 
 
-func _build_particles() -> void:
-	# drifting maple petals
-	var petals := CPUParticles3D.new()
-	petals.amount = 34
-	petals.lifetime = 11.0
-	petals.preprocess = 7.0
-	petals.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	petals.emission_box_extents = Vector3(17.0, 0.6, 11.0)
-	petals.position = Vector3(0, 9.5, -1.0)
-	petals.direction = Vector3(0.35, -1.0, 0.1)
-	petals.spread = 24.0
-	petals.gravity = Vector3(0.4, -1.35, 0.18)
-	petals.initial_velocity_min = 0.5
-	petals.initial_velocity_max = 1.5
-	petals.scale_amount_min = 0.13
-	petals.scale_amount_max = 0.27
-	petals.angle_min = -180.0
-	petals.angle_max = 180.0
-	petals.angular_velocity_min = -120.0
-	petals.angular_velocity_max = 120.0
-	petals.mesh = _particle_quad(TEX + "soft_circle.png", false, true)
-	petals.color = Color(0.83, 0.38, 0.25, 0.9)
-	petals.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(petals)
+func _motes(tex: String, color: Color, additive: bool, amount: int, life: float, box: Vector3, pos: Vector3, dir: Vector3, spread: float, vel_min: float, vel_max: float, smin: float, smax: float, gravity: Vector3 = Vector3.ZERO) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = life
+	p.preprocess = life * 0.7
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = box
+	p.position = pos
+	p.direction = dir
+	p.spread = spread
+	p.gravity = gravity
+	p.initial_velocity_min = vel_min
+	p.initial_velocity_max = vel_max
+	p.scale_amount_min = smin
+	p.scale_amount_max = smax
+	p.angle_min = -180.0
+	p.angle_max = 180.0
+	p.angular_velocity_min = -60.0
+	p.angular_velocity_max = 60.0
+	p.mesh = _particle_quad(tex, additive, true)
+	p.color = color
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	return p
 
-	# cyan / gold spirit motes
-	var motes := CPUParticles3D.new()
-	motes.amount = 26
-	motes.lifetime = 6.5
-	motes.preprocess = 4.0
-	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	motes.emission_box_extents = Vector3(14.0, 1.6, 10.0)
-	motes.position = Vector3(0, 2.3, 0)
-	motes.direction = Vector3.UP
-	motes.spread = 180.0
-	motes.gravity = Vector3(0.0, 0.22, 0.0)
-	motes.initial_velocity_min = 0.1
-	motes.initial_velocity_max = 0.55
-	motes.scale_amount_min = 0.1
-	motes.scale_amount_max = 0.26
-	motes.mesh = _particle_quad(FxUtil.SPR_DIR + "sparkle_a.png", true, true)
-	motes.color = Color(1.0, 0.9, 0.62, 0.8)
-	motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(motes)
 
-	# incense smoke rising from the censers
-	for c in [Vector2(2.9, -7.7), Vector2(-2.9, -7.7), Vector2(8.9, 1.1)]:
-		var smoke := CPUParticles3D.new()
-		smoke.amount = 9
-		smoke.lifetime = 3.4
-		smoke.preprocess = 2.2
-		smoke.position = Vector3(c.x, 1.55, c.y)
-		smoke.direction = Vector3.UP
-		smoke.spread = 10.0
-		smoke.gravity = Vector3(0.16, 0.42, 0.04)
-		smoke.initial_velocity_min = 0.35
-		smoke.initial_velocity_max = 0.65
-		smoke.scale_amount_min = 0.4
-		smoke.scale_amount_max = 0.95
-		smoke.mesh = _particle_quad(TEX + "soft_circle.png", false, true)
-		smoke.color = Color(0.86, 0.84, 0.8, 0.3)
-		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(smoke)
+func _smoke_at(pos: Vector3, color: Color, amount: int = 8, life: float = 4.0, smax: float = 1.1) -> void:
+	var smoke := CPUParticles3D.new()
+	smoke.amount = amount
+	smoke.lifetime = life
+	smoke.preprocess = life * 0.6
+	smoke.position = pos
+	smoke.direction = Vector3.UP
+	smoke.spread = 12.0
+	smoke.gravity = Vector3(0.22, 0.5, 0.05)
+	smoke.initial_velocity_min = 0.4
+	smoke.initial_velocity_max = 0.75
+	smoke.scale_amount_min = 0.45
+	smoke.scale_amount_max = smax
+	smoke.mesh = _particle_quad(TEX + "soft_circle.png", false, true)
+	smoke.color = color
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(smoke)
+
+
+func _clear() -> void:
+	_flicker.clear()
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+
+
+# ===========================================================================
+# SHARED PIECES
+# ===========================================================================
+func _build_platform(floor_tint: Color, rim_col: Color, skirt_col: Color, sea_tint: Color, floor_y: float = -0.27) -> void:
+	# 大平台（半径 23.2m）：竞技场方形围墙落在平台之内，镜头 45° 拉远后仍能看到墙外云海与远山
+	_cylinder(23.5, 22.3, 1.5, Vector3(0, -0.95, 0), _flat_mat(rim_col, 1.0), 56)
+	_cylinder(22.3, 2.0, 9.0, Vector3(0, -6.7, 0), _flat_mat(skirt_col, 1.0), 24)
+	var floor_mi := _cylinder(23.3, 23.3, 0.5, Vector3(0, floor_y, 0), _tex_mat(TEX + "stone_floor.png", floor_tint, false, false, 4.0), 64)
+	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+	var sea := MeshInstance3D.new()
+	var sq := QuadMesh.new()
+	sq.size = Vector2(280, 200)
+	sea.mesh = sq
+	sea.material_override = _tex_mat(TEX + "cloud_sea.png", sea_tint, false, false, 2.2)
+	sea.rotation_degrees = Vector3(-90, 0, 0)
+	sea.position = Vector3(0, -4.8, -26)
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sea)
+
+	var under := MeshInstance3D.new()
+	var uq := QuadMesh.new()
+	uq.size = Vector2(460, 460)
+	under.mesh = uq
+	var um := StandardMaterial3D.new()
+	um.albedo_color = Color(sea_tint.r * 0.35, sea_tint.g * 0.35, sea_tint.b * 0.45)
+	um.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	under.material_override = um
+	under.rotation_degrees = Vector3(-90, 0, 0)
+	under.position = Vector3(0, -6.2, -22)
+	under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(under)
+
+
+func _build_backdrop(cols: Array) -> void:
+	var peaks := [
+		[Vector2(-30, -48), 9.5, 24.0], [Vector2(28, -54), 10.5, 28.0], [Vector2(-4, -62), 12.5, 33.0],
+		[Vector2(12, -46), 7.0, 18.0], [Vector2(-20, -37), 6.0, 15.0], [Vector2(20, -36), 6.5, 16.5],
+		[Vector2(-40, -22), 10.0, 26.0], [Vector2(38, -20), 11.0, 27.0], [Vector2(-36, -2), 9.0, 21.0],
+		[Vector2(36, 0), 8.5, 19.0], [Vector2(-26, -68), 13.5, 37.0], [Vector2(24, -72), 14.5, 39.0],
+		[Vector2(-50, -46), 13.0, 30.0], [Vector2(50, -42), 12.0, 28.0],
+	]
+	var idx := 0
+	for pk in peaks:
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = float(pk[1]) * 0.28
+		cm.bottom_radius = pk[1]
+		cm.height = pk[2]
+		cm.radial_segments = 7
+		cm.rings = 2
+		mi.mesh = cm
+		mi.material_override = _flat_mat(cols[idx % cols.size()], 1.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var p2: Vector2 = pk[0]
+		mi.position = Vector3(p2.x, float(pk[2]) * 0.5 - 5.8, p2.y)
+		mi.rotation_degrees.y = float(idx * 23 % 60)
+		add_child(mi)
+		idx += 1
+
+
+func _brazier(pos: Vector3, s: float = 1.0, light_col: Color = Color(1.0, 0.52, 0.22), energy: float = 2.2, light_range: float = 8.5) -> void:
+	_place("brazier.glb", pos, randf_range(0.0, 360.0), s)
+	_fire_light(pos + Vector3(0.0, 1.55 * s, 0.0), light_col, energy, light_range)
+
+
+func _pillar(pos: Vector3, s: float = 1.0, rot_y: float = 0.0) -> void:
+	_place("pillar.glb", pos, rot_y, s)
+
+
+func _box(size: Vector3, pos: Vector3, mat: Material, rot_y: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees.y = rot_y
+	add_child(mi)
+	return mi
+
+
+## 哈迪斯式「室内」围合：方形高墙 + 壁柱 + 垛口 + 壁灯火焰 + 四角角楼（符纹徽记 + 塔顶）
+## sides: "N"(z=-half) "S"(z=+half) "W"(x=-half) "E"(x=+half)；tower_corners: 形如 [[-1,-1],[1,-1]] 的角楼坐标符号
+func _build_walls(half: float, wall_h: float, wall_col: Color, cap_col: Color, accent: Color, sides: Array, tower_corners: Array, tower_h: float = 6.8) -> void:
+	var stone := _flat_mat(wall_col, 0.97)
+	var stone_d := _flat_mat(wall_col.darkened(0.30), 1.0)
+	var stone_l := _flat_mat(cap_col, 0.93)
+	var span := half * 2.0
+	var H := wall_h
+	for sd in sides:
+		var horiz: bool = sd == "N" or sd == "S"
+		var sign := -1.0 if (sd == "N" or sd == "W") else 1.0
+		# 墙体 + 墙基 + 压顶
+		if horiz:
+			_box(Vector3(span + 1.0, H, 1.0), Vector3(0.0, H * 0.5, sign * half), stone)
+			_box(Vector3(span + 1.6, 0.6, 1.45), Vector3(0.0, 0.3, sign * half), stone_d)
+			_box(Vector3(span + 1.4, 0.3, 1.3), Vector3(0.0, H + 0.15, sign * half), stone_l)
+		else:
+			_box(Vector3(1.0, H, span + 1.0), Vector3(sign * half, H * 0.5, 0.0), stone)
+			_box(Vector3(1.45, 0.6, span + 1.6), Vector3(sign * half, 0.3, 0.0), stone_d)
+			_box(Vector3(1.3, 0.3, span + 1.4), Vector3(sign * half, H + 0.15, 0.0), stone_l)
+		# 壁柱（7 根，向场内凸出）+ 柱顶 + 壁灯火焰
+		var np := 7
+		for i in np:
+			var u: float = lerpf(-half + 2.3, half - 2.3, float(i) / float(np - 1))
+			var base := Vector3(u, 0.0, sign * half) if horiz else Vector3(sign * half, 0.0, u)
+			var to_c := Vector3(-base.x, 0.0, -base.z).normalized()
+			var pp: Vector3 = base + to_c * 0.56
+			_box(Vector3(0.78, H + 0.8, 0.78), Vector3(pp.x, (H + 0.8) * 0.5, pp.z), stone)
+			_box(Vector3(1.02, 0.26, 1.02), Vector3(pp.x, H + 0.92, pp.z), stone_l)
+			_box(Vector3(1.02, 0.3, 1.02), Vector3(pp.x, 0.55, pp.z), stone_d)
+			# 柱间垛口
+			if i < np - 1:
+				var u2: float = lerpf(u, lerpf(-half + 2.3, half - 2.3, float(i + 1) / float(np - 1)), 0.5)
+				var mp := Vector3(u2, 0.0, sign * half) if horiz else Vector3(sign * half, 0.0, u2)
+				_box(Vector3(1.1, 0.62, 1.0), Vector3(mp.x, H + 0.46, mp.z), stone)
+			# 壁灯：柱顶火焰（billboard）+ 暖光（仅部分）
+			if i % 2 == 1 or (np == 7 and i == 0):
+				var fp: Vector3 = Vector3(pp.x, H + 1.25, pp.z) + to_c * 0.15
+				var flame := FxUtil.billboard(TEX + "soft_circle.png", Color(1.0, 0.52, 0.22, 0.88), 1.35 + 0.25 * float(i % 3), true)
+				flame.position = fp
+				add_child(flame)
+				var core := FxUtil.billboard(TEX + "soft_circle.png", Color(1.0, 0.86, 0.55, 0.95), 0.55, true)
+				core.position = fp + Vector3(0.0, 0.05, 0.0)
+				add_child(core)
+				if i == 3 or i == 1:
+					_fire_light(fp + Vector3(0.0, 0.3, 0.0), Color(1.0, 0.56, 0.26), 1.55, 9.5)
+	# 角楼：塔身 + 檐口 + 塔刹 + 符纹徽记
+	for tc in tower_corners:
+		var sx: float = float(tc[0])
+		var sz: float = float(tc[1])
+		var c := Vector3(sx * (half + 0.2), 0.0, sz * (half + 0.2))
+		var to_c2 := Vector3(-c.x, 0.0, -c.z).normalized()
+		_box(Vector3(3.6, 0.8, 3.6), c + Vector3(0.0, 0.4, 0.0), stone_d)
+		_box(Vector3(3.2, tower_h, 3.2), c + Vector3(0.0, 0.8 + tower_h * 0.5, 0.0), stone)
+		_box(Vector3(3.9, 0.45, 3.9), c + Vector3(0.0, 0.8 + tower_h + 0.22, 0.0), stone_l)
+		_box(Vector3(2.5, 1.3, 2.5), c + Vector3(0.0, 0.8 + tower_h + 1.05, 0.0), stone_d)
+		var spire := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.06
+		cm.bottom_radius = 2.35
+		cm.height = 2.8
+		cm.radial_segments = 4
+		spire.mesh = cm
+		spire.material_override = _flat_mat(Color(cap_col.r * 0.82, cap_col.g * 0.82, cap_col.b * 0.92), 0.9)
+		spire.position = c + Vector3(0.0, 0.8 + tower_h + 1.7 + 1.4, 0.0)
+		spire.rotation_degrees.y = 45.0
+		add_child(spire)
+		# 塔身符纹徽记（面向场内的发光圆符）
+		var emblem := FxUtil.billboard(TEX + "rune_circle.png", Color(accent.r, accent.g, accent.b, 0.72), 2.7, true)
+		emblem.position = c + to_c2 * 1.62 + Vector3(0.0, 0.8 + tower_h * 0.56, 0.0)
+		add_child(emblem)
+		var halo := FxUtil.billboard(TEX + "soft_circle.png", Color(accent.r, accent.g, accent.b, 0.28), 4.6, true)
+		halo.position = emblem.position + Vector3(0.0, 0.0, 0.02)
+		add_child(halo)
+		if sx < 0.0 and sz < 0.0:
+			# 仅远端角楼（画面正后方）给一盏符纹冷光，勾出纵深
+			_fire_light(c + to_c2 * 2.4 + Vector3(0.0, 4.4, 0.0), accent, 2.3, 13.0)
+
+
+## 前景剪影：画面下缘两角的柱与柱顶灯焰（都压在可行走范围之外，主角走到下缘时拱出前景层次）
+func _build_foreground_framing(tint: Color = Color(1.0, 0.5, 0.22), offset: float = 0.0) -> void:
+	for p in [Vector3(13.9 + offset, 0.02, 2.6), Vector3(2.6, 0.02, 13.9 + offset)]:
+		_pillar(p, 1.42, 0.0)
+		_fire_light(p + Vector3(-0.8, 2.9, -0.8), tint, 1.5, 8.5)
+		var fl := FxUtil.billboard(TEX + "soft_circle.png", Color(tint.r, tint.g, tint.b, 0.85), 1.6, true)
+		fl.position = p + Vector3(0.0, 3.85, 0.0)
+		add_child(fl)
+
+
+# ===========================================================================
+# HUB · 山门夜境
+# ===========================================================================
+func build_hub() -> void:
+	_clear()
+	biome = "hub"
+	_build_platform(Color(0.33, 0.33, 0.42), Color("232130"), Color("1a1826"), Color(0.22, 0.22, 0.36))
+	# 山门三面高墙 + 远端两座角楼（牌坊之后为墙，形成「山门院落」的围合感）
+	_build_walls(16.6, 2.5, Color(0.115, 0.115, 0.16), Color(0.20, 0.20, 0.27), Color(0.45, 0.80, 1.0), ["N", "W", "E"], [[-1, -1], [1, -1]], 5.6)
+
+	# 大道石板 · 中轴
+	_ground_disc(TEX + "rune_circle.png", Color(0.42, 0.72, 1.0, 0.17), 7.2, 0.035, true)
+	_ground_disc(TEX + "glow_ring.png", Color(0.35, 0.62, 1.0, 0.13), 8.6, 0.03, true)
+
+	# ---- 山门牌坊 ----
+	_place("gate_paifang.glb", Vector3(0, 0.02, -10.9), 0.0, 1.10)
+	_pillar(Vector3(-3.9, 0.02, -10.2), 1.06, 0.0)
+	_pillar(Vector3(3.9, 0.02, -10.2), 1.06, 0.0)
+	_brazier(Vector3(-5.9, 0.02, -8.7), 1.10, Color(1.0, 0.50, 0.20), 2.6, 9.5)
+	_brazier(Vector3(5.9, 0.02, -8.7), 1.10, Color(1.0, 0.50, 0.20), 2.6, 9.5)
+	_smoke_at(Vector3(-5.9, 2.2, -8.7), Color(0.55, 0.42, 0.35, 0.22), 7, 3.6, 0.85)
+	_smoke_at(Vector3(5.9, 2.2, -8.7), Color(0.55, 0.42, 0.35, 0.22), 7, 3.6, 0.85)
+
+	# ---- 静修台（西） ----
+	var dais_c := HUB_POINTS["cultivate"]
+	_cylinder(2.55, 2.75, 0.26, Vector3(dais_c.x, 0.13, dais_c.z), _flat_mat(Color(0.16, 0.15, 0.22), 0.98), 36)
+	_cylinder(2.55, 2.55, 0.05, Vector3(dais_c.x, 0.27, dais_c.z), _flat_mat(Color(0.22, 0.20, 0.30), 0.9), 36)
+	var rune := MeshInstance3D.new()
+	var rq := QuadMesh.new()
+	rq.size = Vector2(4.7, 4.7)
+	rune.mesh = rq
+	rune.material_override = _tex_mat(TEX + "rune_circle.png", Color(0.42, 0.86, 1.0, 0.58), true, false, 1.0, true)
+	rune.rotation_degrees = Vector3(-90, 0, 0)
+	rune.position = Vector3(dais_c.x, 0.305, dais_c.z)
+	rune.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rune)
+	var dais_glow := FxUtil.ground_quad(TEX + "soft_circle.png", Color(0.25, 0.62, 0.95, 0.22), Vector2(7.0, 7.0), true)
+	dais_glow.position = Vector3(dais_c.x, 0.30, dais_c.z)
+	add_child(dais_glow)
+	_fire_light(Vector3(dais_c.x, 1.1, dais_c.z), Color(0.42, 0.80, 1.0), 2.0, 7.0)
+	_place("stone_lantern.glb", Vector3(dais_c.x - 3.3, 0.02, dais_c.z + 0.6), 0.0, 1.0)
+	_place("stone_lantern.glb", Vector3(dais_c.x + 3.3, 0.02, dais_c.z + 0.6), 0.0, 1.0)
+	# master NPC marker: cold lotus flame
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.55, 0.90, 1.0, 0.85), true, 14, 3.6, Vector3(1.2, 0.9, 1.0), HUB_POINTS["master"] + Vector3(0, 1.0, 0), Vector3.UP, 60.0, 0.15, 0.6, 0.10, 0.22, Vector3(0, 0.25, 0))
+
+	# ---- 铸剑炉（东） ----
+	var fg_c := HUB_POINTS["forge"]
+	_cylinder(1.5, 1.75, 0.5, Vector3(fg_c.x, 0.25, fg_c.z), _flat_mat(Color(0.19, 0.15, 0.15), 0.95), 24)
+	_place("brazier.glb", Vector3(fg_c.x, 0.02, fg_c.z), 30.0, 1.95)
+	_fire_light(Vector3(fg_c.x, 2.6, fg_c.z), Color(1.0, 0.45, 0.16), 3.4, 11.0)
+	var forge_glow := FxUtil.ground_quad(TEX + "glow_ring.png", Color(1.0, 0.45, 0.18, 0.28), Vector2(7.4, 7.4), true)
+	forge_glow.position = Vector3(fg_c.x, 0.045, fg_c.z)
+	add_child(forge_glow)
+	# sword rack: blades driven into the stone around the forge
+	for sd in [[-1.5, 0.9, 14.0, 0.95], [1.5, 1.0, -12.0, 1.05], [1.25, -1.45, 22.0, 0.9], [-1.35, -1.2, -18.0, 1.0]]:
+		var sw := _place("sword.glb", Vector3(fg_c.x + float(sd[0]), 0.28, fg_c.z + float(sd[1])), float(sd[2]), float(sd[3]))
+		sw.rotation_degrees.z = 180.0
+		sw.rotation_degrees.x = 180.0
+	_smoke_at(Vector3(fg_c.x, 2.8, fg_c.z), Color(0.6, 0.34, 0.2, 0.22), 9, 3.2, 1.15)
+	_place("stone_lantern.glb", Vector3(fg_c.x + 3.2, 0.02, fg_c.z + 1.0), 0.0, 1.0)
+
+	# ---- 古传送阵（南） ----
+	var pt_c := HUB_POINTS["portal"]
+	_ground_disc(TEX + "rune_circle.png", Color(0.86, 0.24, 0.44, 0.58), 5.9, 0.04, true)
+	var pt2 := FxUtil.ground_quad(TEX + "rune_circle.png", Color(0.6, 0.85, 1.0, 0.20), Vector2(4.2, 4.2), true)
+	pt2.position = Vector3(pt_c.x, 0.05, pt_c.z)
+	add_child(pt2)
+	var pt3 := FxUtil.ground_quad(TEX + "soft_circle.png", Color(0.72, 0.16, 0.34, 0.26), Vector2(5.4, 5.4), true)
+	pt3.position = Vector3(pt_c.x, 0.035, pt_c.z)
+	add_child(pt3)
+	_pillar(Vector3(pt_c.x - 3.3, 0.02, pt_c.z), 0.88, 0.0)
+	_pillar(Vector3(pt_c.x + 3.3, 0.02, pt_c.z), 0.88, 0.0)
+	_fire_light(Vector3(pt_c.x, 1.6, pt_c.z), Color(0.86, 0.28, 0.62), 2.4, 8.5)
+	# rising blood-violet wisps from the portal
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.95, 0.35, 0.6, 0.85), true, 16, 2.8, Vector3(1.9, 0.1, 1.9), Vector3(pt_c.x, 0.15, pt_c.z), Vector3.UP, 18.0, 0.7, 1.7, 0.09, 0.2, Vector3(0, 0.4, 0))
+	_motes(FxUtil.SPR_DIR + "star_a.png", Color(0.55, 0.85, 1.0, 0.7), true, 10, 2.2, Vector3(1.4, 0.1, 1.4), Vector3(pt_c.x, 0.15, pt_c.z), Vector3.UP, 30.0, 0.5, 1.2, 0.08, 0.16, Vector3(0, 0.2, 0))
+
+	# ---- side props ----
+	for p in [Vector2(-12.6, -2.0), Vector2(-12.4, 4.4), Vector2(12.6, -2.6), Vector2(12.6, 4.2), Vector2(-10.2, -8.6), Vector2(10.4, -8.6)]:
+		_place("bamboo.glb", Vector3(p.x, 0.0, p.y), randf_range(0.0, 360.0), randf_range(1.05, 1.3))
+	for m in [[-13.6, -7.2, 1.15, 20.0], [13.8, -7.0, 1.1, 140.0], [-14.6, 2.2, 0.95, 250.0], [14.4, 1.6, 1.0, 60.0]]:
+		_place("maple.glb", Vector3(float(m[0]), 0.0, float(m[1])), float(m[3]), float(m[2]))
+	for pn in [[-8.8, -12.6, 1.35, 0.0], [9.0, -12.8, 1.28, 180.0], [-15.2, -5.0, 1.2, 40.0], [15.4, -4.2, 1.16, 200.0]]:
+		_place("pine.glb", Vector3(float(pn[0]), 0.0, float(pn[1])), float(pn[3]), float(pn[2]))
+	for c in [[2.9, -8.6, 1.1], [-2.9, -8.6, 1.1], [10.0, 3.4, 1.05]]:
+		_place("censer.glb", Vector3(float(c[0]), 0.02, float(c[1])), randf_range(-20.0, 20.0), float(c[2]))
+		_smoke_at(Vector3(float(c[0]), 1.55, float(c[1])), Color(0.72, 0.72, 0.8, 0.26), 8, 3.6, 1.0)
+	for r in [[9.4, 8.2, 1.05, 20.0], [-9.6, 8.0, 1.1, 140.0], [12.4, -8.0, 1.35, 80.0], [-12.6, -8.2, 1.4, 260.0], [-11.4, 9.2, 0.9, 200.0], [11.6, 9.4, 0.85, 300.0]]:
+		_place("rock.glb", Vector3(float(r[0]), 0.0, float(r[1])), float(r[3]), float(r[2]))
+	for c2 in [[-16.4, 2.6, -9.4, 2.9, 20.0], [16.4, 1.8, -8.6, 2.7, -15.0], [-18.0, 1.2, 3.6, 2.4, 60.0], [18.0, 2.9, 3.2, 2.2, 110.0], [0.0, 2.2, -17.6, 3.4, 0.0], [-8.8, 4.0, -15.8, 2.4, 45.0], [9.4, 3.4, -16.2, 2.2, 160.0], [19.6, -0.8, -0.4, 2.6, 30.0], [-19.8, -0.2, -1.8, 2.6, 200.0]]:
+		_place("cloud.glb", Vector3(float(c2[0]), float(c2[1]), float(c2[2])), float(c2[4]), float(c2[3]))
+
+	_build_backdrop([Color("262a46"), Color("1e2138"), Color("2c2f4e"), Color("20233c")])
+	_moon(Vector3(19.0, 21.0, -48.0), 15.0, Color(0.86, 0.90, 1.0, 0.96))
+
+	# ---- particles ----
+	_motes(TEX + "soft_circle.png", Color(1.0, 0.55, 0.25, 0.85), true, 26, 7.0, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.25, 0.8, 0.07, 0.16, Vector3(0.15, 0.45, 0.05))
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.62, 0.86, 1.0, 0.7), true, 20, 6.0, Vector3(13.0, 2.0, 9.0), Vector3(0.0, 2.6, 0.0), Vector3.UP, 180.0, 0.1, 0.45, 0.08, 0.2, Vector3(0.0, 0.12, 0.0))
+	_motes(TEX + "soft_circle.png", Color(0.85, 0.30, 0.26, 0.75), false, 10, 12.0, Vector3(15.0, 0.5, 10.0), Vector3(0.0, 8.5, -1.0), Vector3(0.35, -1.0, 0.1), 26.0, 0.4, 1.1, 0.10, 0.20, Vector3(0.4, -1.1, 0.15))
+
+
+# ===========================================================================
+# COMBAT ARENAS
+# ===========================================================================
+func build() -> void:
+	build_arena("bagua")
+
+
+func build_arena(b: String) -> void:
+	_clear()
+	biome = b
+	match b:
+		"bamboo":
+			_build_bamboo()
+		"palace":
+			_build_palace()
+		_:
+			_build_bagua()
+
+
+func _build_bagua() -> void:
+	_build_platform(Color(0.30, 0.29, 0.40), Color("221f30"), Color("181624"), Color(0.20, 0.19, 0.33))
+	# 四面高墙 + 四角角楼 + 前景柱：把露天圆台改造成「哈迪斯式暗夜石室大殿」
+	_build_walls(15.7, 2.7, Color(0.105, 0.10, 0.15), Color(0.185, 0.18, 0.26), Color(0.62, 0.42, 1.0), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.8)
+	_build_foreground_framing(Color(1.0, 0.52, 0.24))
+	_ground_disc(TEX + "bagua_disc.png", Color(0.44, 0.40, 0.44, 0.92), 15.2, 0.03, false)
+	_ground_disc(TEX + "rune_circle.png", Color(0.55, 0.34, 0.92, 0.24), 15.6, 0.042, true)
+
+	_place("gate_paifang.glb", Vector3(0, 0.02, -11.6), 0.0, 1.12)
+	for p in [Vector2(-8.8, -8.8), Vector2(8.8, -8.8), Vector2(-8.8, 8.8), Vector2(8.8, 8.8)]:
+		_pillar(Vector3(p.x, 0.02, p.y), 1.02, 0.0)
+		_brazier(Vector3(p.x * 0.82, 0.02, p.y * 0.82), 1.0, Color(1.0, 0.48, 0.22), 2.1, 8.0)
+	for p in [Vector2(8.7, 4.9), Vector2(-8.7, 4.9), Vector2(9.4, -4.2), Vector2(-9.4, -4.2)]:
+		_place("stone_lantern.glb", Vector3(p.x, 0.02, p.y), 0.0, 1.05)
+	for c in [[2.9, -9.0, 1.1], [-2.9, -9.0, 1.1], [9.4, 8.4, 1.1]]:
+		_place("censer.glb", Vector3(float(c[0]), 0.02, float(c[1])), randf_range(-20.0, 20.0), float(c[2]))
+		_smoke_at(Vector3(float(c[0]), 1.55, float(c[1])), Color(0.55, 0.5, 0.68, 0.26), 7, 3.5, 1.0)
+	for b2 in [[11.6, -3.2, 1.3, 10.0], [-11.7, -3.0, 1.24, 80.0], [12.2, 4.8, 1.2, 140.0], [-12.2, 4.6, 1.28, 220.0], [10.0, -8.6, 1.06, 35.0], [-10.2, -8.4, 1.1, 300.0]]:
+		_place("bamboo.glb", Vector3(float(b2[0]), 0.0, float(b2[1])), float(b2[3]), float(b2[2]))
+	for m in [[13.2, -6.8, 1.15, 15.0], [-13.3, -6.6, 1.12, 130.0], [-14.0, 2.6, 0.95, 250.0], [14.0, 2.4, 0.95, 60.0]]:
+		_place("maple.glb", Vector3(float(m[0]), 0.0, float(m[1])), float(m[3]), float(m[2]))
+	for pn in [[-6.8, -13.0, 1.32, 0.0], [7.2, -13.2, 1.26, 180.0], [-15.4, -6.2, 1.2, 40.0], [15.6, -5.4, 1.16, 200.0]]:
+		_place("pine.glb", Vector3(float(pn[0]), 0.0, float(pn[1])), float(pn[3]), float(pn[2]))
+	for r in [[9.0, 8.6, 1.0, 20.0], [-9.2, 8.4, 1.05, 140.0], [13.0, -8.4, 1.34, 80.0], [-13.1, -8.2, 1.38, 260.0]]:
+		_place("rock.glb", Vector3(float(r[0]), 0.0, float(r[1])), float(r[3]), float(r[2]))
+	for c2 in [[-16.6, 2.6, -9.6, 2.9, 20.0], [16.6, 1.7, -8.8, 2.7, -15.0], [-18.2, 1.2, 3.6, 2.4, 60.0], [18.2, 2.9, 3.2, 2.2, 110.0], [0.0, 2.0, -17.6, 3.3, 0.0], [-8.8, 4.0, -16.0, 2.4, 45.0], [9.4, 3.4, -16.4, 2.2, 160.0], [-20.2, -0.6, -0.2, 2.6, 30.0], [20.4, 0.0, -1.6, 2.6, 200.0], [13.2, -1.4, 10.4, 2.0, 70.0], [-13.6, -1.2, 10.0, 2.2, 280.0], [4.2, -2.0, 12.8, 1.7, 100.0]]:
+		_place("cloud.glb", Vector3(float(c2[0]), float(c2[1]), float(c2[2])), float(c2[4]), float(c2[3]))
+	_build_backdrop([Color("23233e"), Color("1b1c33"), Color("2a2a4a"), Color("1f2039")])
+	_moon(Vector3(-17.0, 22.0, -50.0), 12.0, Color(0.70, 0.72, 1.0, 0.92))
+	# ambience: violet motes + embers + red petals
+	_motes(TEX + "soft_circle.png", Color(1.0, 0.52, 0.25, 0.85), true, 22, 6.5, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.25, 0.8, 0.07, 0.16, Vector3(0.12, 0.42, 0.05))
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.72, 0.55, 1.0, 0.65), true, 18, 6.0, Vector3(13.0, 2.0, 9.0), Vector3(0.0, 2.4, 0.0), Vector3.UP, 180.0, 0.1, 0.45, 0.08, 0.2, Vector3(0.0, 0.1, 0.0))
+	_motes(TEX + "soft_circle.png", Color(0.88, 0.30, 0.24, 0.8), false, 26, 11.0, Vector3(16.0, 0.5, 10.5), Vector3(0.0, 9.0, -1.0), Vector3(0.35, -1.0, 0.1), 26.0, 0.5, 1.4, 0.10, 0.22, Vector3(0.4, -1.3, 0.18))
+
+
+func _build_bamboo() -> void:
+	_build_platform(Color(0.22, 0.30, 0.29), Color("172422"), Color("101b1a"), Color(0.13, 0.20, 0.21))
+	_build_walls(15.7, 2.5, Color(0.085, 0.12, 0.115), Color(0.15, 0.21, 0.20), Color(0.42, 0.95, 0.78), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.4)
+	_build_foreground_framing(Color(0.55, 1.0, 0.72), 0.3)
+	_ground_disc(TEX + "rune_circle.png", Color(0.45, 0.95, 0.80, 0.42), 13.0, 0.04, true)
+	_ground_disc(TEX + "soft_circle.png", Color(0.10, 0.22, 0.20, 0.55), 26.0, 0.028, false)
+
+	# dense bamboo forest ring (deterministic)
+	for i in 26:
+		var a: float = TAU * float(i) / 26.0 + 0.11 * sin(float(i) * 2.7)
+		var rr: float = 14.4 + 0.9 * sin(float(i) * 1.9) + (0.9 if i % 4 == 0 else 0.0)
+		_place("bamboo.glb", Vector3(cos(a) * rr, 0.0, sin(a) * rr), float((i * 53) % 360), 1.22 + 0.22 * sin(float(i) * 1.3))
+	for i in 10:
+		var a2: float = TAU * float(i) / 10.0 + 0.42
+		var rr2: float = 11.2 + 0.7 * sin(float(i) * 2.3)
+		_place("bamboo.glb", Vector3(cos(a2) * rr2, 0.0, sin(a2) * rr2), float((i * 97) % 360), 1.12 + 0.14 * sin(float(i) * 0.9))
+	for p in [Vector2(-4.4, -9.8), Vector2(4.4, -9.8)]:
+		_place("stone_lantern.glb", Vector3(p.x, 0.02, p.y), 0.0, 1.05)
+	for p in [Vector2(-8.2, 5.4), Vector2(8.2, 5.4), Vector2(-8.4, -5.2), Vector2(8.4, -5.2)]:
+		_brazier(Vector3(p.x, 0.02, p.y), 0.98, Color(0.55, 1.0, 0.68), 1.7, 7.5)
+	for m in [[-12.4, -6.4, 1.05, 15.0], [12.6, -6.2, 1.0, 130.0], [0.0, -12.2, 0.95, 40.0]]:
+		_place("maple.glb", Vector3(float(m[0]), 0.0, float(m[1])), float(m[3]), float(m[2]))
+	for r in [[9.4, 8.0, 1.0, 20.0], [-9.6, 7.8, 1.05, 140.0], [12.8, 3.6, 1.3, 80.0], [-13.0, 3.2, 1.34, 260.0], [3.4, 11.0, 0.9, 200.0], [-3.6, 10.8, 0.95, 300.0]]:
+		_place("rock.glb", Vector3(float(r[0]), 0.0, float(r[1])), float(r[3]), float(r[2]))
+	for c in [[0.0, 1.6, -16.4, 3.2], [-11.0, 3.2, -13.0, 2.2], [11.4, 3.4, -12.6, 2.2], [-17.0, 0.4, -3.0, 2.4], [17.2, 0.6, -2.4, 2.4], [14.6, -1.6, 8.4, 1.9], [-14.8, -1.4, 8.8, 1.9]]:
+		_place("cloud.glb", Vector3(float(c[0]), float(c[1]), float(c[2])), randf_range(0.0, 360.0), float(c[3]))
+	_build_backdrop([Color("1c2a2c"), Color("14201f"), Color("22302f"), Color("18262a")])
+	_moon(Vector3(-18.0, 21.0, -50.0), 15.0, Color(1.0, 0.30, 0.24, 0.96))
+	# drifting blood-red fog + crimson leaves + jade fireflies
+	_motes(TEX + "soft_circle.png", Color(0.85, 0.12, 0.12, 0.20), true, 16, 10.0, Vector3(12.0, 0.7, 8.0), Vector3(0.0, 0.9, 0.0), Vector3.UP, 40.0, 0.15, 0.5, 1.6, 3.2, Vector3(0.18, 0.04, 0.06))
+	_motes(TEX + "soft_circle.png", Color(0.95, 0.28, 0.20, 0.85), false, 30, 9.0, Vector3(15.0, 0.5, 10.0), Vector3(0.0, 8.6, -1.0), Vector3(0.3, -1.0, 0.12), 26.0, 0.5, 1.5, 0.10, 0.2, Vector3(0.35, -1.2, 0.2))
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.55, 1.0, 0.82, 0.7), true, 18, 5.0, Vector3(12.0, 1.6, 8.0), Vector3(0.0, 2.0, 0.0), Vector3.UP, 180.0, 0.1, 0.4, 0.08, 0.18, Vector3(0.0, 0.14, 0.0))
+
+
+func _build_palace() -> void:
+	_build_platform(Color(0.33, 0.24, 0.25), Color("281b22"), Color("1d1419"), Color(0.20, 0.12, 0.15))
+	_build_walls(15.7, 3.1, Color(0.13, 0.085, 0.095), Color(0.23, 0.15, 0.16), Color(1.0, 0.35, 0.28), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 7.6)
+	_build_foreground_framing(Color(1.0, 0.36, 0.22), 0.3)
+	_ground_disc(TEX + "bagua_disc.png", Color(0.36, 0.23, 0.24, 0.92), 15.2, 0.03, false)
+	_ground_disc(TEX + "rune_circle.png", Color(0.95, 0.22, 0.20, 0.44), 15.8, 0.044, true)
+	_ground_disc(TEX + "soft_circle.png", Color(0.55, 0.06, 0.06, 0.28), 17.0, 0.036, true)
+
+	_place("gate_paifang.glb", Vector3(0, 0.02, -12.0), 0.0, 1.18)
+	# colonnade: 8 pillars in an inner ring
+	for i in 8:
+		var a: float = TAU * (float(i) + 0.5) / 8.0
+		var rr: float = 10.9
+		_pillar(Vector3(cos(a) * rr, 0.02, sin(a) * rr), 1.08, float((i * 45) % 360))
+	for p in [Vector2(-8.6, 4.2), Vector2(8.6, 4.2), Vector2(-7.4, -7.4), Vector2(7.4, -7.4)]:
+		_brazier(Vector3(p.x, 0.02, p.y), 1.22, Color(1.0, 0.32, 0.20), 2.7, 9.5)
+	for p in [Vector2(-3.4, -9.4), Vector2(3.4, -9.4)]:
+		_place("censer.glb", Vector3(p.x, 0.02, p.y), randf_range(-15.0, 15.0), 1.2)
+		_smoke_at(Vector3(p.x, 1.7, p.y), Color(0.42, 0.22, 0.26, 0.32), 9, 3.2, 1.25)
+	for p in [Vector2(-9.8, 1.0), Vector2(9.8, 1.0), Vector2(-6.0, 9.6), Vector2(6.0, 9.6)]:
+		_place("stone_lantern.glb", Vector3(p.x, 0.02, p.y), 0.0, 1.08)
+	for m in [[-13.2, -6.6, 1.08, 15.0], [13.4, -6.4, 1.05, 130.0]]:
+		_place("maple.glb", Vector3(float(m[0]), 0.0, float(m[1])), float(m[3]), float(m[2]))
+	for r in [[10.2, 9.0, 1.1, 20.0], [-10.4, 8.8, 1.15, 140.0], [13.4, 4.4, 1.3, 80.0], [-13.6, 4.2, 1.34, 260.0]]:
+		_place("rock.glb", Vector3(float(r[0]), 0.0, float(r[1])), float(r[3]), float(r[2]))
+	for c2 in [[-17.0, 2.8, -10.0, 3.0], [17.0, 2.0, -9.2, 2.8], [-18.6, 1.4, 3.4, 2.4], [18.6, 3.0, 3.0, 2.2], [0.0, 2.4, -18.2, 3.6], [-9.0, 4.2, -16.6, 2.5], [9.6, 3.6, -17.0, 2.3], [-20.6, -0.4, -0.4, 2.6], [20.8, 0.2, -1.8, 2.6], [13.6, -1.4, 10.6, 2.0], [-14.0, -1.2, 10.2, 2.2]]:
+		_place("cloud.glb", Vector3(float(c2[0]), float(c2[1]), float(c2[2])), randf_range(0.0, 360.0), float(c2[3]))
+	_build_backdrop([Color("2a1a24"), Color("1e131b"), Color("34202a"), Color("24161f")])
+	_moon(Vector3(16.0, 22.0, -50.0), 17.0, Color(0.95, 0.22, 0.20, 0.95))
+	_motes(TEX + "soft_circle.png", Color(1.0, 0.42, 0.20, 0.9), true, 30, 6.0, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.3, 0.95, 0.07, 0.17, Vector3(0.14, 0.55, 0.04))
+	_motes(TEX + "soft_circle.png", Color(0.70, 0.14, 0.12, 0.22), true, 14, 9.0, Vector3(12.0, 0.8, 8.0), Vector3(0.0, 1.0, 0.0), Vector3.UP, 40.0, 0.15, 0.5, 1.8, 3.4, Vector3(0.12, 0.05, 0.04))
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(1.0, 0.45, 0.35, 0.7), true, 14, 4.5, Vector3(12.0, 1.8, 8.0), Vector3(0.0, 2.2, 0.0), Vector3.UP, 180.0, 0.1, 0.4, 0.08, 0.18, Vector3(0.0, 0.2, 0.0))

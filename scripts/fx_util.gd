@@ -13,8 +13,23 @@ const COL_CYAN := Color("6fe3f2")
 const COL_HP := Color("c23a2e")
 const COL_HEAL := Color("5fbf8a")
 
+# ---- 暗夜地牢 UI 色板（仙侠·哈迪斯式） ----
+const COL_PANEL := Color(0.070, 0.064, 0.100, 0.94)
+const COL_PANEL_SOLID := Color(0.080, 0.072, 0.112, 0.985)
+const COL_PANEL_EDGE := Color("8a6a34")
+const COL_GOLD_HI := Color("e4b763")
+const COL_CRIMSON := Color("b6352c")
+const COL_CRIMSON_HI := Color("e05545")
+const COL_IVORY := Color("efe3c8")
+const COL_MUTED := Color("9d927f")
+const COL_CYAN_GLOW := Color("7fe6ff")
+
 const TEX_DIR := "res://assets/textures/"
 const SPR_DIR := "res://assets/vfx/sprites/"
+
+
+static func col(c: Color, a: float) -> Color:
+	return Color(c.r, c.g, c.b, a)
 
 static var _tex_cache: Dictionary = {}
 static var _mat_cache: Dictionary = {}

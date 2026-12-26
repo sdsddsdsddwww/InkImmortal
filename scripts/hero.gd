@@ -1,14 +1,27 @@
 extends Node3D
 class_name Hero
-## 云逸 — the sword cultivator. Owns all combat stats, skills & animation state.
-## Ticked manually by main.gd (tick(dt)) so upgrades / pause / drafts freeze the world cleanly.
+## 云逸 — 青云剑宗遗孤 · 暗夜剑修 (realistic dark 2.5D model, 20 bones, 18 baked actions)
+## 平时只用拳脚（Punch1 左刺拳 → Punch2 右重拳 → Kick3 鞭腿侧踹）积攒剑意；
+## 剑意满 3 层按 R / 右键 拔剑出鞘（DrawSword），出鞘 9 秒内左键 剑三连（Attack1 斜劈 → Attack2 反撩 → Attack3 突刺），
+## 时间到自动收剑入鞘（Sheathe）。移动为真实加减速 + 摄像机相对八向输入，播放速率与地面速度同步（由 Blender 实测步幅换算，脚不打滑）。
+## Ticked manually by main.gd so upgrades / pause / drafts / hit-stop freeze the world cleanly.
 
 signal died
 
 const HERO_SCENE := preload("res://assets/models/hero.glb")
 const SWORD_SCENE := preload("res://assets/models/sword.glb")
 const BOUND := 13.2
-const ONESHOTS := ["Attack", "Cast", "Dash", "Hit"]
+const HUB_BOUND := 14.4
+## Blender 实测自然步速：Walk 步幅 0.775m ×2 / 1.0s 周期；Run 步幅 1.162m ×2 / 0.667s 周期
+const NAT_WALK := 1.55
+const NAT_RUN := 3.485
+const HUB_WALK_SPEED := 2.9
+const ACCEL := 34.0
+const DECEL := 42.0
+const SWORD_CHARGE_MAX := 3
+const SWORD_STANCE_TIME := 9.0
+const ONESHOTS := ["Punch1", "Punch2", "Kick3", "DrawSword", "Sheathe", "Attack1", "Attack2", "Attack3", "Cast", "Dash", "Hit", "Victory"]
+const ACTION_SPEED := {"Punch1": 1.95, "Punch2": 1.8, "Kick3": 1.7, "DrawSword": 1.3, "Sheathe": 1.35, "Attack1": 1.55, "Attack2": 1.55, "Attack3": 1.28, "Cast": 1.05, "Dash": 1.0, "Hit": 1.0}
 const REALMS := ["炼气一层", "炼气二层", "炼气三层", "炼气四层", "炼气五层", "炼气六层", "炼气七层",
 	"炼气八层", "炼气九层", "筑基初期", "筑基中期", "筑基后期", "金丹初期", "金丹中期", "金丹后期",
 	"元婴初期", "元婴中期", "化神初期"]
@@ -78,6 +91,20 @@ var kill_max := 0
 var kill_stacks := 0
 var xp_gain := 1.0
 
+# ---- 武打连招 / 移动 / 剑出鞘 ----
+var atk_idx := 0
+var atk_chain_t := 0.0
+var lunge_t := 0.0
+var lunge_dir := Vector3.FORWARD
+var lunge_speed := 0.0
+var _vel := Vector3.ZERO
+var sword_mesh: Node3D = null
+var sheath_mesh: Node3D = null
+var sword_charge := 0
+var sword_stance_t := 0.0
+var sword_draw_pending := 0.0
+var _sword_in_hand := false
+
 # ---- runtime ----
 var face_dir := Vector3(0, 0, 1)
 var action_lock := 0.0
@@ -87,6 +114,10 @@ var dead := false
 var input_enabled := false
 var is_moving := false
 var cur_anim := ""
+var hub_mode := false
+var meditating := false
+var _anim_speed := 1.0
+var _frozen := false
 
 
 func setup(m: Node) -> void:
@@ -95,15 +126,33 @@ func setup(m: Node) -> void:
 	model.scale = Vector3.ONE * 1.0
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false)
+	sword_mesh = model.find_child("HeroSword", true, false)
+	sheath_mesh = model.find_child("HeroSheath", true, false)
+	_set_sword_in_hand(false)
 	if anim != null:
-		for nm in ["Idle", "Run"]:
+		for nm in ["Idle", "Walk", "Run", "Meditate"]:
 			if anim.has_animation(nm):
 				anim.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
 		anim.play("Idle")
 		cur_anim = "Idle"
 
 
+## 山门里的师魂残影用：手里无剑，只留背鞘
+func hide_hand_sword() -> void:
+	_set_sword_in_hand(false)
+
+
+func _set_sword_in_hand(on: bool) -> void:
+	_sword_in_hand = on
+	if sword_mesh != null and is_instance_valid(sword_mesh):
+		sword_mesh.visible = on
+	if sheath_mesh != null and is_instance_valid(sheath_mesh):
+		sheath_mesh.visible = not on
+
+
 func reset_run() -> void:
+	hub_mode = false
+	meditating = false
 	hp_max = 100.0
 	hp = 100.0
 	shield = 0.0
@@ -152,6 +201,15 @@ func reset_run() -> void:
 	kill_max = 0
 	kill_stacks = 0
 	xp_gain = 1.0
+	atk_idx = 0
+	atk_chain_t = 0.0
+	lunge_t = 0.0
+	lunge_speed = 0.0
+	_vel = Vector3.ZERO
+	sword_charge = 0
+	sword_stance_t = 0.0
+	sword_draw_pending = 0.0
+	_set_sword_in_hand(false)
 
 	position = Vector3.ZERO
 	rotation = Vector3.ZERO
@@ -163,10 +221,105 @@ func reset_run() -> void:
 	input_enabled = false
 	is_moving = false
 	_clear_swords(true)
+	# 山门积累：修炼境界 + 装备强化（持久成长）
+	if main != null:
+		apply_persistent(main.hub_state)
 	if anim != null:
+		_anim_speed = 1.0
 		anim.speed_scale = 1.0
 		anim.play("Idle", 0.1)
 		cur_anim = "Idle"
+
+
+## 山门持久成长（灵台修炼 / 青锋剑 / 玄墨道袍 / 护心玉）
+func apply_persistent(p) -> void:
+	if p == null:
+		return
+	var cult := int(p.get("cult", 0)) if p is Dictionary else int(p.cult)
+	var sword := int(p.get("sword_lv", 0)) if p is Dictionary else int(p.sword_lv)
+	var robe := int(p.get("robe_lv", 0)) if p is Dictionary else int(p.robe_lv)
+	var pend := int(p.get("pendant_lv", 0)) if p is Dictionary else int(p.pendant_lv)
+	hp_max += 12.0 * float(cult) + 16.0 * float(robe)
+	hp = hp_max
+	atk_dmg += 1.4 * float(cult) + 4.0 * float(sword)
+	qi_mult += 0.05 * float(sword)
+	thunder_dmg += 2.0 * float(cult) + 5.0 * float(pend)
+	thunder_radius += 0.12 * float(cult)
+	move_speed += 0.05 * float(cult)
+	shield_max += 6.0 * float(robe)
+	if shield_max > 0.0:
+		shield = shield_max
+		shield_t = shield_cd
+	regen += 0.25 * float(pend)
+	xp_gain += 0.06 * float(pend)
+	if sword >= 3:
+		atk_pierce += 1
+	if cult >= 3:
+		atk_size += 0.08
+
+
+## 仅计算「山门持久成长」后的面板数值（给山门 HUD / 面板展示用），不改动实际状态。
+static func preview_persistent(p) -> Dictionary:
+	var out := {"hp_max": 100.0, "atk": 15.0, "thunder": 42.0, "shield": 0.0, "regen": 0.0, "speed": 6.3, "qi_mult": 1.0, "xp_gain": 1.0}
+	if p == null:
+		return out
+	var cult := int(p.get("cult", 0)) if p is Dictionary else int(p.cult)
+	var sword := int(p.get("sword_lv", 0)) if p is Dictionary else int(p.sword_lv)
+	var robe := int(p.get("robe_lv", 0)) if p is Dictionary else int(p.robe_lv)
+	var pend := int(p.get("pendant_lv", 0)) if p is Dictionary else int(p.pendant_lv)
+	out["hp_max"] += 12.0 * float(cult) + 16.0 * float(robe)
+	out["atk"] += 1.4 * float(cult) + 4.0 * float(sword)
+	out["qi_mult"] += 0.05 * float(sword)
+	out["thunder"] += 2.0 * float(cult) + 5.0 * float(pend)
+	out["shield"] += 6.0 * float(robe)
+	out["regen"] += 0.25 * float(pend)
+	out["xp_gain"] += 0.06 * float(pend)
+	out["speed"] += 0.05 * float(cult)
+	return out
+
+
+func reset_hub(pos: Vector3) -> void:
+	hub_mode = true
+	meditating = false
+	position = Vector3(pos.x, 0.0, pos.z)
+	rotation = Vector3.ZERO
+	face_dir = Vector3(0, 0, -1)
+	action_lock = 0.0
+	invuln_t = 0.0
+	hurt_t = 0.0
+	dead = false
+	input_enabled = true
+	is_moving = false
+	dash_active = 0.0
+	lunge_t = 0.0
+	swords_active = 0.0
+	_vel = Vector3.ZERO
+	sword_charge = 0
+	sword_stance_t = 0.0
+	sword_draw_pending = 0.0
+	_set_sword_in_hand(false)
+	_clear_swords(false)
+	if anim != null:
+		_anim_speed = 1.0
+		anim.speed_scale = 1.0
+		anim.play("Idle", 0.15)
+		cur_anim = "Idle"
+
+
+func set_meditating(on: bool) -> void:
+	meditating = on
+	if on and anim != null:
+		play_loop("Meditate", 0.25)
+	elif anim != null and hub_mode:
+		play_loop("Idle", 0.25)
+
+
+func set_frozen(f: bool) -> void:
+	if _frozen == f:
+		return
+	_frozen = f
+	if anim != null:
+		anim.speed_scale = 0.0 if f else _anim_speed
 
 
 func realm() -> String:
@@ -187,10 +340,16 @@ static func xp_next_for(lv: int) -> float:
 func tick(dt: float) -> void:
 	if dead:
 		return
+	if hub_mode:
+		_tick_hub(dt)
+		return
 	action_lock = maxf(0.0, action_lock - dt)
 	invuln_t = maxf(0.0, invuln_t - dt)
 	hurt_t = maxf(0.0, hurt_t - dt)
 	atk_t = maxf(0.0, atk_t - dt)
+	atk_chain_t = maxf(0.0, atk_chain_t - dt)
+	if atk_chain_t <= 0.0:
+		atk_idx = 0
 	thunder_t = maxf(0.0, thunder_t - dt)
 	swords_t = maxf(0.0, swords_t - dt)
 	dash_t = maxf(0.0, dash_t - dt)
@@ -204,35 +363,54 @@ func tick(dt: float) -> void:
 	if regen > 0.0 and hp < hp_max:
 		hp = minf(hp_max, hp + regen * dt)
 
+	# 剑出鞘倒计时 / 自动收剑
+	if sword_stance_t > 0.0:
+		sword_stance_t = maxf(0.0, sword_stance_t - dt)
+		if sword_stance_t <= 0.0 and not dead:
+			_end_sword_stance()
+	if sword_draw_pending > 0.0:
+		sword_draw_pending -= dt
+		if sword_draw_pending <= 0.0:
+			_on_sword_drawn()
+
 	var mv := Vector3.ZERO
 	if input_enabled:
-		mv = Vector3(Input.get_axis("move_left", "move_right"), 0.0, Input.get_axis("move_up", "move_down"))
-		if mv.length() > 1.0:
-			mv = mv.normalized()
+		mv = _move_input_world()
 		var fv: Vector3 = main.aim_point - position
 		fv.y = 0.0
 		if fv.length() > 0.25:
 			face_dir = fv.normalized()
 		_try_input(mv)
 
-	# movement / dash
+	# 移动：加减速速度矢量（不是贴图平移）—— 起步蹬地加速、松键滑步刹停、出招时刹步有重量
 	if dash_active > 0.0:
 		var step: float = minf(dash_active, dt)
 		position += dash_dir * dash_speed * step
 		dash_active -= dt
 		dash_trail_t -= dt
+		_vel = dash_dir * dash_speed * 0.5
 		if dash_trail_t <= 0.0:
-			dash_trail_t = 0.05
+			dash_trail_t = 0.045
 			main.vfx.dash_trail(position, Color(0.55, 0.9, 0.98))
 		if dash_dmg > 0.0:
 			_dash_hit_enemies()
 		is_moving = false
 	else:
-		if mv.length() > 0.08:
-			position += mv * move_speed * dt
-			is_moving = true
-		else:
-			is_moving = false
+		var desired := mv * move_speed
+		var rate := ACCEL if mv.length() > 0.08 else DECEL
+		if lunge_t > 0.0:
+			var ls: float = minf(lunge_t, dt)
+			position += lunge_dir * lunge_speed * ls
+			lunge_t -= dt
+			desired = Vector3.ZERO
+		elif action_lock > 0.05:
+			# 出拳/拔剑硬直里脚步刹停（由动作本身驱动重心）
+			desired = Vector3.ZERO
+			rate = DECEL * 1.5
+		_vel = _vel.move_toward(desired, rate * dt)
+		if _vel.length() > 0.02:
+			position += _vel * dt
+		is_moving = _vel.length() > 0.55
 
 	var flat := Vector3(position.x, 0.0, position.z)
 	if flat.length() > BOUND:
@@ -252,22 +430,213 @@ func tick(dt: float) -> void:
 	_update_anim()
 
 
-func _try_input(mv: Vector3) -> void:
+func _tick_hub(dt: float) -> void:
+	action_lock = maxf(0.0, action_lock - dt)
+	var mv := Vector3.ZERO
+	if input_enabled and not meditating:
+		mv = _move_input_world()
+	# 山门闲逛：同样走加减速模型（起步 → 快步 → 收步），脚速与地面速度同步
+	var desired := mv * HUB_WALK_SPEED
+	var rate := ACCEL if mv.length() > 0.08 else DECEL
+	_vel = _vel.move_toward(desired, rate * dt)
+	if _vel.length() > 0.03:
+		position += _vel * dt
+	is_moving = _vel.length() > 0.45
+	if mv.length() > 0.08:
+		face_dir = mv.normalized()
+	var flat := Vector3(position.x, 0.0, position.z)
+	if flat.length() > HUB_BOUND:
+		flat = flat.normalized() * HUB_BOUND
+	position = Vector3(flat.x, 0.0, flat.z)
+	var target_yaw := atan2(face_dir.x, face_dir.z)
+	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(1.0 - exp(-11.0 * dt), 0.0, 1.0))
+	if anim == null or action_lock > 0.0:
+		return
+	var want := "Idle"
+	var sp := 1.0
+	if meditating:
+		want = "Meditate"
+	elif is_moving:
+		want = "Walk"
+		sp = clampf(_vel.length() / NAT_WALK, 0.55, 2.3)
+	if cur_anim != want or not anim.is_playing():
+		play_loop(want, 0.18)
+	if want == "Walk":
+		_anim_speed = sp
+		if not _frozen:
+			anim.speed_scale = sp
+
+
+## 屏幕相对输入 → 世界方向（镜头绕 Y 偏转 45°，WASD 跟随画面上下左右）
+func _move_input_world() -> Vector3:
+	var ax := Input.get_axis("move_left", "move_right")
+	var az := Input.get_axis("move_up", "move_down")
+	var v := Vector2(ax, az)
+	if v.length() < 0.01:
+		return Vector3.ZERO
+	if v.length() > 1.0:
+		v = v.normalized()
+	var cam: Camera3D = main.cam if main != null else null
+	if cam == null:
+		return Vector3(v.x, 0.0, v.y)
+	var fwd := -cam.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() > 0.001:
+		fwd = fwd.normalized()
+	else:
+		fwd = Vector3(0.0, 0.0, -1.0)
+	var right := cam.global_transform.basis.x
+	right.y = 0.0
+	if right.length() > 0.001:
+		right = right.normalized()
+	else:
+		right = Vector3(1.0, 0.0, 0.0)
+	return (right * v.x - fwd * v.y).normalized() * minf(1.0, v.length())
+
+
+func _try_input(_mv: Vector3) -> void:
 	if Input.is_action_pressed("attack") and atk_t <= 0.0:
-		_cast_sword_qi()
+		_cast_slash()
+	if Input.is_action_just_pressed("sword_draw"):
+		_try_draw_sword()
 	if Input.is_action_just_pressed("skill_thunder") and thunder_t <= 0.0:
 		_cast_thunder()
 	if Input.is_action_just_pressed("skill_swords") and swords_t <= 0.0:
 		_cast_swords()
 	if Input.is_action_just_pressed("dash") and dash_t <= 0.0:
-		_cast_dash(mv)
+		_cast_dash(_mv)
 
 
 # ===========================================================================
-# SKILLS
+# 剑意 / 拔剑出鞘 / 收剑入鞘
 # ===========================================================================
-func _cast_sword_qi() -> void:
-	atk_t = atk_cd
+func _try_draw_sword() -> void:
+	if sword_stance_t > 0.0 or sword_draw_pending > 0.0 or action_lock > 0.0 or dead:
+		return
+	if sword_charge < SWORD_CHARGE_MAX:
+		main.sfx("sfx_ui", 0.35, 0.7)
+		main.vfx.float_text(position + Vector3(0.0, 1.95, 0.0), "剑意未满 %d/3 · 拳脚命中蓄势" % sword_charge, Color("cfd6e6"), 0.72)
+		return
+	# 探手搭柄：剑仍背在身后
+	play_action("DrawSword", 0.46, float(ACTION_SPEED["DrawSword"]))
+	sword_draw_pending = 0.30
+	main.sfx("sfx_slash", 0.3, 1.7)
+
+
+func _on_sword_drawn() -> void:
+	_set_sword_in_hand(true)
+	sword_charge = 0
+	sword_stance_t = SWORD_STANCE_TIME
+	invuln_t = maxf(invuln_t, 0.15)
+	main.sfx("sfx_sword_ring", 0.85, 1.05)
+	main.vfx.flip(14, position + Vector3(0.0, 1.0, 0.0), 2.4, true, Color(0.78, 0.96, 1.0, 0.95), 44.0)
+	main.vfx.ring_pulse(position, 2.6, Color(0.62, 0.92, 1.0, 0.95), 0.36)
+	main.vfx.spark(position + Vector3(0.0, 1.0, 0.0), Color(0.82, 0.97, 1.0, 0.95), 14, 8.0, 0.34, 0.22, main.vfx.spr("sparkle"), true, -1.5)
+	main.vfx.float_text(position + Vector3(0.0, 2.0, 0.0), "剑出鞘！", Color("a8e8ff"), 1.0, true)
+	main.punch(0.18)
+
+
+func _end_sword_stance() -> void:
+	sword_stance_t = 0.0
+	sword_draw_pending = 0.0
+	_set_sword_in_hand(false)
+	if action_lock <= 0.0 and not hub_mode and not dead:
+		play_action("Sheathe", 0.42, float(ACTION_SPEED["Sheathe"]))
+
+
+func _add_sword_charge(n: int) -> void:
+	if sword_stance_t > 0.0 or sword_draw_pending > 0.0:
+		return
+	var prev := sword_charge
+	sword_charge = mini(SWORD_CHARGE_MAX, sword_charge + n)
+	if sword_charge == prev:
+		return
+	if sword_charge >= SWORD_CHARGE_MAX:
+		main.sfx("sfx_sword_ring", 0.6, 1.2)
+		main.vfx.ring_pulse(position, 1.7, Color(0.62, 0.92, 1.0, 0.9), 0.34)
+		main.vfx.flip(14, position + Vector3(0.0, 1.05, 0.0), 1.7, true, Color(0.8, 0.97, 1.0, 0.9), 44.0)
+		main.vfx.float_text(position + Vector3(0.0, 2.05, 0.0), "剑意圆满 · 按 R 拔剑", Color("9fe6ff"), 0.86)
+	else:
+		main.vfx.spark(position + Vector3(0.0, 1.1, 0.0), Color(0.72, 0.93, 1.0, 0.85), 4, 3.6, 0.26, 0.16, main.vfx.spr("sparkle"), true, -1.0)
+
+
+# ===========================================================================
+# SKILLS — 平时拳脚三连（攒剑意），出鞘后剑三连
+# ===========================================================================
+func _cast_slash() -> void:
+	if sword_stance_t > 0.0:
+		_cast_sword_combo()
+	else:
+		_cast_fist_combo()
+
+
+## 拳脚三连：左刺拳 → 右重拳 → 鞭腿侧踹。拳拳到肉：垫步进身 + 顿帧 + 震屏 + 暖金冲击 + 闷响
+func _cast_fist_combo() -> void:
+	var step := atk_idx
+	atk_idx = (atk_idx + 1) % 3
+	atk_chain_t = 0.95
+	var base_dmg: float = atk_dmg * qi_mult * mult()
+	var n := 0
+	if step == 2:
+		# 第三段 · 右鞭腿侧踹：短促暴冲 + 高伤 + 强击退 + 金色腿风
+		atk_t = 0.54
+		play_action("Kick3", 0.34, float(ACTION_SPEED["Kick3"]))
+		lunge_t = 0.12
+		lunge_dir = face_dir
+		lunge_speed = 9.5
+		main.sfx("sfx_slash", 0.34, 1.5)
+		main.vfx.slash_arc(position, face_dir, 2.55, 116.0, Color(1.0, 0.84, 0.56), 0.0, 0.2, 14.0)
+		n = main.melee_arc(position + face_dir * 1.0, face_dir, 2.6, 60.0, base_dmg * 1.95, {
+			"kind": "fist", "hit_vfx": "fist", "knock": 8.6, "big": true, "fist": true,
+		})
+	else:
+		# 第一段 左刺拳 / 第二段 右重拳：垫步进身，贴身短打
+		atk_t = 0.3 if step == 0 else 0.35
+		play_action("Punch1" if step == 0 else "Punch2", 0.2 if step == 0 else 0.24, float(ACTION_SPEED["Punch1"]) if step == 0 else float(ACTION_SPEED["Punch2"]))
+		lunge_t = 0.075 if step == 0 else 0.1
+		lunge_dir = face_dir
+		lunge_speed = 6.0 if step == 0 else 7.6
+		main.sfx("sfx_slash", 0.22 if step == 0 else 0.28, 1.9 if step == 0 else 1.72)
+		n = main.melee_arc(position + face_dir * (0.72 if step == 0 else 0.86), face_dir, 2.0 if step == 0 else 2.2, 54.0 if step == 0 else 66.0, base_dmg * (1.08 if step == 0 else 1.34), {
+			"kind": "fist", "hit_vfx": "fist", "knock": 3.0 if step == 0 else 5.2, "big": false, "fist": true,
+		})
+		if step == 1:
+			main.punch(0.14)
+	if n > 0:
+		_add_sword_charge(2 if n >= 2 else 1)
+
+
+## 剑出鞘后的剑三连（斜劈 → 反撩 → 突刺）+ 剑气纵横
+func _cast_sword_combo() -> void:
+	var step := atk_idx
+	atk_idx = (atk_idx + 1) % 3
+	atk_chain_t = 1.05
+	sword_stance_t = minf(SWORD_STANCE_TIME + 2.0, sword_stance_t + 0.5)
+	var base_dmg: float = atk_dmg * qi_mult * mult()
+	if step == 2:
+		# 第三段 · 突刺：前冲 + 高伤 + 长刀光
+		atk_t = atk_cd * 1.45
+		play_action("Attack3", 0.34, float(ACTION_SPEED["Attack3"]))
+		lunge_t = 0.135
+		lunge_dir = face_dir
+		lunge_speed = 10.5
+		var center: Vector3 = position + face_dir * 1.15
+		main.melee_arc(center, face_dir, 3.35, 44.0, base_dmg * 1.95, {
+			"kind": "slash", "hit_vfx": "slash", "knock": 7.0, "big": true, "tilt": 0.0, "arc_span": 150.0,
+		})
+		main.vfx.thrust_streak(position, face_dir, 5.2, Color(0.80, 0.97, 1.0, 1.0), 0.22)
+		main.sfx("sfx_slash", 0.62, 0.86)
+		main.punch(0.20)
+	else:
+		atk_t = atk_cd
+		play_action("Attack1" if step == 0 else "Attack2", 0.24, float(ACTION_SPEED["Attack1"]))
+		var tilt: float = -20.0 if step == 0 else 16.0
+		main.melee_arc(position + face_dir * 0.35, face_dir, 2.95, 72.0, base_dmg * 1.15, {
+			"kind": "slash", "hit_vfx": "slash", "knock": 4.2, "big": false, "tilt": tilt, "arc_span": 132.0,
+			"yaw_extra": -18.0 if step == 0 else 18.0,
+		})
+		main.sfx("sfx_slash", 0.5, randf_range(0.96, 1.1) if step == 0 else randf_range(1.06, 1.2))
+	# 剑气激荡（远程剑罡）
 	var count := 1 + atk_extra
 	var spread_total := deg_to_rad(11.0 * float(count - 1))
 	for i in count:
@@ -277,12 +646,10 @@ func _cast_sword_qi() -> void:
 		var d := face_dir.rotated(Vector3.UP, a)
 		var start := position + Vector3(0, 0.95, 0) + d * 0.95
 		main.spawn_shot("sword_qi", start, d, {
-			"speed": 17.5, "life": 0.80, "radius": 0.9 * atk_size,
-			"dmg": atk_dmg * qi_mult * mult(), "pierce": atk_pierce, "size": atk_size,
+			"speed": 18.5 if step == 2 else 17.5, "life": 0.80, "radius": 0.9 * atk_size,
+			"dmg": base_dmg * (0.9 if step == 2 else 0.72), "pierce": atk_pierce, "size": atk_size * (1.25 if step == 2 else 1.0),
 		})
-	play_action("Attack", 0.2)
-	main.sfx("sfx_slash", 0.45, randf_range(0.94, 1.08))
-	main.vfx.sword_qi_cast(position, face_dir)
+	main.vfx.sword_qi_cast(position, face_dir, step == 2)
 
 
 func _cast_thunder() -> void:
@@ -293,7 +660,7 @@ func _cast_thunder() -> void:
 	if off.length() > 11.5:
 		off = off.normalized() * 11.5
 	target = position + off
-	play_action("Cast", 0.85)
+	play_action("Cast", 0.55, 1.05)
 	main.cast_thunder(target, thunder_radius, thunder_dmg * thunder_mult * mult(), 0.42)
 
 
@@ -302,7 +669,7 @@ func _cast_swords() -> void:
 	swords_active = swords_duration
 	swords_tick = 0.0
 	swords_glow_t = 0.0
-	play_action("Cast", 0.6)
+	play_action("Cast", 0.45, 1.15)
 	main.sfx("sfx_sword_ring", 0.8)
 	_spawn_swords()
 
@@ -325,6 +692,7 @@ func _spawn_swords() -> void:
 	swords_ring.position = Vector3(position.x, 0.09, position.z)
 	swords_ring.scale = Vector3(0.62, 0.62, 0.62)
 	main.vfx.flip(13, position + Vector3(0, 0.5, 0), 4.4, true, Color(0.75, 0.95, 1.0, 0.9), 32.0)
+	main.vfx.ring_pulse(position, 3.2, Color(0.62, 0.92, 1.0, 0.9), 0.42)
 
 
 func _clear_swords(free_root: bool) -> void:
@@ -390,9 +758,10 @@ func _cast_dash(mv: Vector3) -> void:
 	dash_trail_t = 0.0
 	dash_hit.clear()
 	invuln_t = maxf(invuln_t, 0.34)
-	play_action("Dash", 0.36)
+	play_action("Dash", 0.36, 1.0)
 	main.sfx("sfx_dash", 0.7)
 	main.vfx.flip(14, position + Vector3(0, 0.9, 0), 2.2, true, Color(0.75, 0.96, 1.0, 0.9), 40.0)
+	main.vfx.slash_arc(position, dash_dir, 2.2, 190.0, Color(0.62, 0.9, 1.0), 0.0, 0.26)
 
 
 func _dash_hit_enemies() -> void:
@@ -440,12 +809,13 @@ func take_damage(amount: float, _from_pos: Vector3 = Vector3.ZERO) -> void:
 			shield_t = shield_cd
 	if total > 0.0:
 		hp -= total
-	main.vfx.float_text(position + Vector3(0, 1.2, 0), "-%d" % int(round(amount)), Color("ff7a6a"), 0.9)
-	main.vfx.spark(position + Vector3(0, 1.1, 0), Color(1.0, 0.45, 0.35, 0.95), 9, 5.0, 0.35, 0.24, main.vfx.spr("star"))
+	main.vfx.float_text(position + Vector3(0, 1.2, 0), "-%d" % int(round(amount)), Color("ff7a6a"), 0.95, true)
+	main.vfx.spark(position + Vector3(0, 1.1, 0), Color(1.0, 0.45, 0.35, 0.95), 10, 5.5, 0.35, 0.24, main.vfx.spr("star"))
+	main.vfx.ember_burst(position + Vector3(0, 0.6, 0), Color(1.0, 0.35, 0.3), 6, 3.0)
 	if thorns > 0.0:
 		main.area_damage(position, 3.2, thorns * mult(), {"kind": "thorns", "hit_vfx": "ink", "color": Color(0.95, 0.8, 0.5)})
 	if hurt_t <= 0.0:
-		play_action("Hit", 0.26)
+		play_action("Hit", 0.26, 1.0)
 	hurt_t = 0.45
 	invuln_t = maxf(invuln_t, 0.35)
 	if hp <= 0.0:
@@ -460,8 +830,13 @@ func _die() -> void:
 	input_enabled = false
 	action_lock = 2.0
 	swords_active = 0.0
+	sword_draw_pending = 0.0
+	sword_stance_t = 0.0
+	_vel = Vector3.ZERO
 	_clear_swords(false)
 	if anim != null:
+		_anim_speed = 1.0
+		anim.speed_scale = 1.0
 		anim.play("Death", 0.1, 1.0)
 	cur_anim = "Death"
 	died.emit()
@@ -540,12 +915,27 @@ func apply_upgrade(id: String) -> void:
 # ===========================================================================
 # ANIMATION
 # ===========================================================================
-func play_action(name: String, lock: float) -> void:
+func play_loop(name: String, blend: float = 0.2) -> void:
+	if anim == null or not anim.has_animation(name):
+		return
+	_anim_speed = 1.0
+	if not _frozen:
+		anim.speed_scale = 1.0
+	anim.play(name, blend, 1.0)
+	cur_anim = name
+
+
+func play_action(name: String, lock: float, speed: float = 1.0) -> void:
 	if dead or anim == null:
 		return
 	if action_lock > 0.0:
 		return
-	anim.play(name, 0.08, 1.0)
+	if not anim.has_animation(name):
+		return
+	_anim_speed = speed
+	if not _frozen:
+		anim.speed_scale = speed
+	anim.play(name, 0.06, 1.0)
 	action_lock = lock
 	cur_anim = name
 
@@ -557,7 +947,15 @@ func _update_anim() -> void:
 		return
 	if cur_anim in ONESHOTS and anim.is_playing():
 		return
-	var want: String = "Run" if is_moving else "Idle"
+	# 奔跑：播放速率 = 实际地面速度 / 自然步速（步幅与位移严格匹配 → 脚下不打滑），起步/收步时平滑变速
+	var spd := _vel.length()
+	var want: String = "Run" if is_moving and spd > 0.55 else "Idle"
+	var sp := 1.0
+	if want == "Run":
+		sp = clampf(spd / NAT_RUN, 0.55, 2.35)
 	if cur_anim != want or not anim.is_playing():
-		anim.play(want, 0.16, 1.0)
-		cur_anim = want
+		play_loop(want, 0.14)
+	if want == "Run":
+		_anim_speed = sp
+		if not _frozen:
+			anim.speed_scale = sp

@@ -442,6 +442,41 @@ def build_sword():
     finish_static("sword.glb", "FlyingSword", outline=0.008)
 
 
+def build_pillar():
+    """幽冥地宫/妖将殿的镇殿石柱：须弥座 + 柱身 + 赤蚀符环 + 斗栱柱头。"""
+    L.reset()
+    add_box("Plinth", (0, 0, 0.16), (1.30, 1.30, 0.32), "stone_dark", bevel=0.04)
+    add_box("Plinth2", (0, 0, 0.44), (1.04, 1.04, 0.26), "stone", bevel=0.04)
+    add_cyl("Shaft", (0, 0, 0.55), (0, 0, 4.30), 0.40, 0.34, "stone", verts=10)
+    for z in (1.05, 2.55, 3.95):
+        add_torus("Ring%d" % int(z * 10), (0, 0, z), 0.40, 0.065, "stone_dark", maj_seg=14, min_seg=6)
+    # 赤蚀符环（自发光，暗处如血纹流转）
+    add_cyl("RuneBand", (0, 0, 1.95), (0, 0, 2.15), 0.412, 0.412, "red_glow", verts=10)
+    add_cyl("RuneBand2", (0, 0, 3.25), (0, 0, 3.35), 0.40, 0.40, "ember", verts=10)
+    add_box("Cap", (0, 0, 4.44), (1.28, 1.28, 0.28), "tile_dark", bevel=0.04)
+    add_box("Cap2", (0, 0, 4.66), (1.56, 1.56, 0.18), "tile", bevel=0.04)
+    for sx in (1.0, -1.0):
+        for sy in (1.0, -1.0):
+            add_box("Bracket", (sx * 0.62, sy * 0.62, 4.66), (0.24, 0.24, 0.34), "stone_dark")
+    finish_static("pillar.glb", "PalacePillar", outline=0.02)
+
+
+def build_brazier():
+    """赤焰火盆：三足铜盆 + 炭火 + 三簇自发光焰芯（山门/地宫照明）。"""
+    L.reset()
+    for i in range(3):
+        a = math.radians(90 + i * 120)
+        cx, cy = math.cos(a), math.sin(a)
+        add_cyl("Leg", (cx * 0.52, cy * 0.52, 0.0), (cx * 0.36, cy * 0.36, 0.66), 0.075, 0.10, "iron_dark", verts=8)
+    add_sphere("Bowlc", (0, 0, 0.86), (0.56, 0.56, 0.30), "iron", segs=16, rings=10)
+    add_torus("Rim", (0, 0, 1.02), 0.54, 0.06, "bronze", maj_seg=18, min_seg=6)
+    add_cyl("Coal", (0, 0, 1.02), (0, 0, 1.10), 0.46, 0.44, "ember", verts=14)
+    for (x, y, sx, key) in ((0.0, 0.0, 0.30, "amber"), (0.20, 0.08, 0.17, "ember"), (-0.18, 0.10, 0.16, "amber"),
+                            (0.04, -0.20, 0.15, "glow_warm")):
+        add_cone("Flame", (x, y, 1.06), (x * 1.4, y * 1.4, 1.52 + sx), sx, key, verts=7)
+    finish_static("brazier.glb", "Brazier", outline=0.013)
+
+
 def main():
     build_wolf()
     build_wisp()
@@ -456,6 +491,8 @@ def main():
     build_pine()
     build_cloud()
     build_sword()
+    build_pillar()
+    build_brazier()
     print("ALL_WORLD_ASSETS_DONE")
 
 

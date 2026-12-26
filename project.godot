@@ -1,14 +1,14 @@
-; 墨仙途 Ink Immortal - 2.5D (Hades-style) hand-drawn ink-wash cultivation roguelike
+; 墨仙途 Ink Immortal - 中国仙侠版《哈迪斯》(2.5D dark-fantasy xianxia roguelike, ink-immortal revenge saga)
 config_version=5
 
 [application]
 
 config/name="墨仙途 Ink Immortal"
-config/description="水墨手绘 2.5D 修仙肉鸽：3D 立体角色 + 固定斜俯视镜头，剑气、天雷诀、万剑归宗、御风步，斩妖证道。"
+config/description="中国仙侠版《哈迪斯》：暗夜写实 2.5D 修仙肉鸽。山门枢纽（闲逛/师魂/静修台修炼/铸剑炉炼器/古传送阵）+ 妖渊三重境（八卦玄台/血月竹林/妖将殿）+ 三段武打连招与顿帧打击感 + 复仇主线：斩墨甲妖将，向血蚀魔宗墨渊讨还血债。"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 boot_splash/show_image=false
-boot_splash/bg_color=Color(0.925, 0.875, 0.78, 1)
+boot_splash/bg_color=Color(0.035, 0.03, 0.06, 1)
 config/icon="res://icon.svg"
 
 [display]
@@ -30,6 +30,6 @@ common/physics_ticks_per_second=60
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
-lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/size=2048
 textures/canvas_textures/default_texture_filter=1
-environment/defaults/default_clear_color=Color(0.91, 0.865, 0.77, 1)
+environment/defaults/default_clear_color=Color(0.024, 0.022, 0.047, 1)
