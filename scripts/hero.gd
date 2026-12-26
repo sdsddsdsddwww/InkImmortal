@@ -1,0 +1,563 @@
+extends Node3D
+class_name Hero
+## 云逸 — the sword cultivator. Owns all combat stats, skills & animation state.
+## Ticked manually by main.gd (tick(dt)) so upgrades / pause / drafts freeze the world cleanly.
+
+signal died
+
+const HERO_SCENE := preload("res://assets/models/hero.glb")
+const SWORD_SCENE := preload("res://assets/models/sword.glb")
+const BOUND := 13.2
+const ONESHOTS := ["Attack", "Cast", "Dash", "Hit"]
+const REALMS := ["炼气一层", "炼气二层", "炼气三层", "炼气四层", "炼气五层", "炼气六层", "炼气七层",
+	"炼气八层", "炼气九层", "筑基初期", "筑基中期", "筑基后期", "金丹初期", "金丹中期", "金丹后期",
+	"元婴初期", "元婴中期", "化神初期"]
+
+var main: Node = null
+var model: Node3D = null
+var anim: AnimationPlayer = null
+
+# ---- base stats (reset every run) ----
+var hp := 100.0
+var hp_max := 100.0
+var shield := 0.0
+var shield_max := 0.0
+var shield_t := 0.0
+var shield_cd := 12.0
+var level := 1
+var xp := 0.0
+var xp_next := 8.0
+var move_speed := 6.3
+var dmg_mult := 1.0
+
+var atk_cd := 0.36
+var atk_t := 0.0
+var atk_extra := 0
+var atk_pierce := 2
+var atk_size := 1.0
+var atk_dmg := 15.0
+var qi_mult := 1.0
+
+var thunder_cd := 3.6
+var thunder_t := 0.0
+var thunder_radius := 3.0
+var thunder_dmg := 42.0
+var thunder_mult := 1.0
+var thunder_chains := 0
+var thunder_punish := 0
+
+var swords_cd := 9.0
+var swords_t := 0.0
+var swords_duration := 5.0
+var swords_active := 0.0
+var swords_count := 8
+var swords_dmg := 11.0
+var swords_mult := 1.0
+var swords_radius := 2.75
+var swords_rot := 0.0
+var swords_tick := 0.0
+var swords_glow_t := 0.0
+var swords_root: Node3D = null
+var swords_ring: MeshInstance3D = null
+var sword_nodes: Array = []
+
+var dash_cd := 1.5
+var dash_t := 0.0
+var dash_active := 0.0
+var dash_dir := Vector3.ZERO
+var dash_speed := 26.6
+var dash_hit: Dictionary = {}
+var dash_dmg := 0.0
+var dash_trail_t := 0.0
+
+var regen := 0.0
+var thorns := 0.0
+var meteor_every := 0.0
+var meteor_t := 0.0
+var kill_max := 0
+var kill_stacks := 0
+var xp_gain := 1.0
+
+# ---- runtime ----
+var face_dir := Vector3(0, 0, 1)
+var action_lock := 0.0
+var invuln_t := 0.0
+var hurt_t := 0.0
+var dead := false
+var input_enabled := false
+var is_moving := false
+var cur_anim := ""
+
+
+func setup(m: Node) -> void:
+	main = m
+	model = HERO_SCENE.instantiate()
+	model.scale = Vector3.ONE * 1.1
+	add_child(model)
+	anim = model.find_child("AnimationPlayer", true, false)
+	if anim != null:
+		for nm in ["Idle", "Run"]:
+			if anim.has_animation(nm):
+				anim.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
+		anim.play("Idle")
+		cur_anim = "Idle"
+
+
+func reset_run() -> void:
+	hp_max = 100.0
+	hp = 100.0
+	shield = 0.0
+	shield_max = 0.0
+	shield_t = 0.0
+	shield_cd = 12.0
+	level = 1
+	xp = 0.0
+	xp_next = 8.0
+	move_speed = 6.3
+	dmg_mult = 1.0
+	atk_cd = 0.36
+	atk_t = 0.0
+	atk_extra = 0
+	atk_pierce = 2
+	atk_size = 1.0
+	atk_dmg = 15.0
+	qi_mult = 1.0
+	thunder_cd = 3.6
+	thunder_t = 0.0
+	thunder_radius = 3.0
+	thunder_dmg = 42.0
+	thunder_mult = 1.0
+	thunder_chains = 0
+	thunder_punish = 0
+	swords_cd = 9.0
+	swords_t = 0.0
+	swords_active = 0.0
+	swords_duration = 5.0
+	swords_count = 8
+	swords_dmg = 11.0
+	swords_mult = 1.0
+	swords_radius = 2.75
+	swords_rot = 0.0
+	swords_tick = 0.0
+	swords_glow_t = 0.0
+	dash_cd = 1.5
+	dash_t = 0.0
+	dash_active = 0.0
+	dash_dmg = 0.0
+	dash_hit.clear()
+	regen = 0.0
+	thorns = 0.0
+	meteor_every = 0.0
+	meteor_t = 0.0
+	kill_max = 0
+	kill_stacks = 0
+	xp_gain = 1.0
+
+	position = Vector3.ZERO
+	rotation = Vector3.ZERO
+	face_dir = Vector3(0, 0, 1)
+	action_lock = 0.0
+	invuln_t = 0.0
+	hurt_t = 0.0
+	dead = false
+	input_enabled = false
+	is_moving = false
+	_clear_swords(true)
+	if anim != null:
+		anim.speed_scale = 1.0
+		anim.play("Idle", 0.1)
+		cur_anim = "Idle"
+
+
+func realm() -> String:
+	return REALMS[clampi(level - 1, 0, REALMS.size() - 1)]
+
+
+func mult() -> float:
+	return dmg_mult * (1.0 + 0.03 * float(kill_stacks))
+
+
+static func xp_next_for(lv: int) -> float:
+	return float(int(8 + (lv - 1) * 4 + pow(float(lv - 1), 1.35) * 1.2))
+
+
+# ===========================================================================
+# TICK
+# ===========================================================================
+func tick(dt: float) -> void:
+	if dead:
+		return
+	action_lock = maxf(0.0, action_lock - dt)
+	invuln_t = maxf(0.0, invuln_t - dt)
+	hurt_t = maxf(0.0, hurt_t - dt)
+	atk_t = maxf(0.0, atk_t - dt)
+	thunder_t = maxf(0.0, thunder_t - dt)
+	swords_t = maxf(0.0, swords_t - dt)
+	dash_t = maxf(0.0, dash_t - dt)
+
+	if shield_max > 0.0:
+		shield_t -= dt
+		if shield_t <= 0.0 and shield < shield_max:
+			shield = shield_max
+			shield_t = shield_cd
+			main.vfx.ring_pulse(position, 1.5, Color(0.45, 0.95, 0.82, 0.9), 0.5)
+	if regen > 0.0 and hp < hp_max:
+		hp = minf(hp_max, hp + regen * dt)
+
+	var mv := Vector3.ZERO
+	if input_enabled:
+		mv = Vector3(Input.get_axis("move_left", "move_right"), 0.0, Input.get_axis("move_up", "move_down"))
+		if mv.length() > 1.0:
+			mv = mv.normalized()
+		var fv: Vector3 = main.aim_point - position
+		fv.y = 0.0
+		if fv.length() > 0.25:
+			face_dir = fv.normalized()
+		_try_input(mv)
+
+	# movement / dash
+	if dash_active > 0.0:
+		var step: float = minf(dash_active, dt)
+		position += dash_dir * dash_speed * step
+		dash_active -= dt
+		dash_trail_t -= dt
+		if dash_trail_t <= 0.0:
+			dash_trail_t = 0.05
+			main.vfx.dash_trail(position, Color(0.55, 0.9, 0.98))
+		if dash_dmg > 0.0:
+			_dash_hit_enemies()
+		is_moving = false
+	else:
+		if mv.length() > 0.08:
+			position += mv * move_speed * dt
+			is_moving = true
+		else:
+			is_moving = false
+
+	var flat := Vector3(position.x, 0.0, position.z)
+	if flat.length() > BOUND:
+		flat = flat.normalized() * BOUND
+	position = Vector3(flat.x, 0.0, flat.z)
+
+	var target_yaw := atan2(face_dir.x, face_dir.z)
+	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(1.0 - exp(-16.0 * dt), 0.0, 1.0))
+
+	if swords_active > 0.0:
+		_tick_swords(dt)
+	if meteor_every > 0.0:
+		meteor_t -= dt
+		if meteor_t <= 0.0:
+			_cast_meteor()
+			meteor_t = meteor_every
+	_update_anim()
+
+
+func _try_input(mv: Vector3) -> void:
+	if Input.is_action_pressed("attack") and atk_t <= 0.0:
+		_cast_sword_qi()
+	if Input.is_action_just_pressed("skill_thunder") and thunder_t <= 0.0:
+		_cast_thunder()
+	if Input.is_action_just_pressed("skill_swords") and swords_t <= 0.0:
+		_cast_swords()
+	if Input.is_action_just_pressed("dash") and dash_t <= 0.0:
+		_cast_dash(mv)
+
+
+# ===========================================================================
+# SKILLS
+# ===========================================================================
+func _cast_sword_qi() -> void:
+	atk_t = atk_cd
+	var count := 1 + atk_extra
+	var spread_total := deg_to_rad(11.0 * float(count - 1))
+	for i in count:
+		var a := 0.0
+		if count > 1:
+			a = lerpf(-spread_total * 0.5, spread_total * 0.5, float(i) / float(count - 1))
+		var d := face_dir.rotated(Vector3.UP, a)
+		var start := position + Vector3(0, 0.95, 0) + d * 0.95
+		main.spawn_shot("sword_qi", start, d, {
+			"speed": 17.5, "life": 0.80, "radius": 0.9 * atk_size,
+			"dmg": atk_dmg * qi_mult * mult(), "pierce": atk_pierce, "size": atk_size,
+		})
+	play_action("Attack", 0.2)
+	main.sfx("sfx_slash", 0.45, randf_range(0.94, 1.08))
+	main.vfx.sword_qi_cast(position, face_dir)
+
+
+func _cast_thunder() -> void:
+	thunder_t = thunder_cd
+	var target: Vector3 = main.aim_point
+	var off: Vector3 = target - position
+	off.y = 0.0
+	if off.length() > 11.5:
+		off = off.normalized() * 11.5
+	target = position + off
+	play_action("Cast", 0.85)
+	main.cast_thunder(target, thunder_radius, thunder_dmg * thunder_mult * mult(), 0.42)
+
+
+func _cast_swords() -> void:
+	swords_t = swords_cd
+	swords_active = swords_duration
+	swords_tick = 0.0
+	swords_glow_t = 0.0
+	play_action("Cast", 0.6)
+	main.sfx("sfx_sword_ring", 0.8)
+	_spawn_swords()
+
+
+func _spawn_swords() -> void:
+	_clear_swords(false)
+	if swords_root == null:
+		swords_root = Node3D.new()
+		swords_root.name = "SwordArray"
+		main.add_child(swords_root)
+	sword_nodes.clear()
+	for i in swords_count:
+		var s: Node3D = SWORD_SCENE.instantiate()
+		swords_root.add_child(s)
+		s.scale = Vector3.ONE * 1.3
+		sword_nodes.append(s)
+	swords_ring = FxUtil.ground_quad(FxUtil.TEX_DIR + "glow_ring.png", Color(0.7, 0.95, 1.0, 0.75),
+		Vector2(swords_radius * 2.0 / 0.72, swords_radius * 2.0 / 0.72), true)
+	swords_root.add_child(swords_ring)
+	swords_ring.position = Vector3(position.x, 0.09, position.z)
+	swords_ring.scale = Vector3(0.62, 0.62, 0.62)
+	main.vfx.flip(13, position + Vector3(0, 0.5, 0), 4.4, true, Color(0.75, 0.95, 1.0, 0.9), 32.0)
+
+
+func _clear_swords(free_root: bool) -> void:
+	for s in sword_nodes:
+		if is_instance_valid(s):
+			s.queue_free()
+	sword_nodes.clear()
+	if swords_ring != null and is_instance_valid(swords_ring):
+		swords_ring.queue_free()
+	swords_ring = null
+	if free_root and swords_root != null and is_instance_valid(swords_root):
+		swords_root.queue_free()
+		swords_root = null
+
+
+func _tick_swords(dt: float) -> void:
+	swords_active -= dt
+	swords_rot += dt * (1.75 + 0.14 * float(maxi(0, swords_count - 8)))
+	var base := Vector3(position.x, 1.08, position.z)
+	var n := sword_nodes.size()
+	for i in n:
+		var a: float = swords_rot + TAU * float(i) / float(maxi(n, 1))
+		var s: Node3D = sword_nodes[i]
+		if not is_instance_valid(s):
+			continue
+		var bob := sin(main.game_time * 3.0 + float(i) * 0.8) * 0.14
+		s.position = base + Vector3(cos(a) * swords_radius, bob, sin(a) * swords_radius)
+		s.rotation = Vector3(PI * 0.5, -a, 0.0)
+	if swords_ring != null and is_instance_valid(swords_ring):
+		swords_ring.position = Vector3(position.x, 0.09, position.z)
+		var pulse := 1.0 + 0.04 * sin(main.game_time * 5.0)
+		swords_ring.scale = Vector3(0.62 * pulse, 0.62 * pulse, 0.62 * pulse)
+	swords_tick -= dt
+	if swords_tick <= 0.0:
+		swords_tick = 0.34
+		var hit_any := false
+		for e in main.enemies.duplicate():
+			if not is_instance_valid(e):
+				continue
+			var d: float = Vector2(e.position.x - position.x, e.position.z - position.z).length()
+			if absf(d - swords_radius) <= 1.35 + e.radius * 0.5:
+				hit_any = true
+				main.damage_enemy(e, swords_dmg * swords_mult * mult(), {
+					"kind": "sword", "pos": e.position, "hit_vfx": "sword",
+					"knock": 1.4, "dir": e.position - position,
+				})
+		if hit_any:
+			main.sfx("sfx_sword_hit", 0.32, randf_range(1.3, 1.6))
+		swords_glow_t -= 0.34
+		if swords_glow_t <= 0.0:
+			swords_glow_t = 1.0
+			main.vfx.flip(14, base + Vector3(0, 0.25, 0), 2.4, true, Color(0.7, 0.96, 1.0, 0.55), 30.0)
+	if swords_active <= 0.0:
+		_clear_swords(false)
+
+
+func _cast_dash(mv: Vector3) -> void:
+	dash_t = dash_cd
+	var dd := mv if mv.length() > 0.15 else face_dir
+	dash_dir = dd.normalized()
+	dash_speed = 6.4 / 0.24
+	dash_active = 0.24
+	dash_trail_t = 0.0
+	dash_hit.clear()
+	invuln_t = maxf(invuln_t, 0.34)
+	play_action("Dash", 0.36)
+	main.sfx("sfx_dash", 0.7)
+	main.vfx.flip(14, position + Vector3(0, 0.9, 0), 2.2, true, Color(0.75, 0.96, 1.0, 0.9), 40.0)
+
+
+func _dash_hit_enemies() -> void:
+	for e in main.enemies.duplicate():
+		if not is_instance_valid(e):
+			continue
+		if dash_hit.has(e.get_instance_id()):
+			continue
+		if Vector2(e.position.x - position.x, e.position.z - position.z).length() <= 1.9 + e.radius * 0.5:
+			dash_hit[e.get_instance_id()] = true
+			main.damage_enemy(e, dash_dmg * mult(), {
+				"kind": "dash", "pos": e.position, "hit_vfx": "qi", "knock": 5.0, "dir": dash_dir, "big": true,
+			})
+
+
+func _cast_meteor() -> void:
+	# 星陨：自动劈向离玩家最近的妖物
+	var best: Enemy = null
+	var best_d := 12.0
+	for e in main.enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var d: float = Vector2(e.position.x - position.x, e.position.z - position.z).length()
+		if d < best_d:
+			best_d = d
+			best = e
+	if best == null:
+		return
+	main.cast_thunder(best.position, 2.3, 34.0 * thunder_mult * mult(), 0.1, {"meteor": true, "silent": true})
+
+
+# ===========================================================================
+# DAMAGE / HEALING / XP
+# ===========================================================================
+func take_damage(amount: float, _from_pos: Vector3 = Vector3.ZERO) -> void:
+	if dead:
+		return
+	var total := amount
+	if shield > 0.0:
+		var s := minf(shield, total)
+		shield -= s
+		total -= s
+		if shield <= 0.001:
+			shield = 0.0
+			shield_t = shield_cd
+	if total > 0.0:
+		hp -= total
+	main.vfx.float_text(position + Vector3(0, 1.2, 0), "-%d" % int(round(amount)), Color("ff7a6a"), 0.9)
+	main.vfx.spark(position + Vector3(0, 1.1, 0), Color(1.0, 0.45, 0.35, 0.95), 9, 5.0, 0.35, 0.24, main.vfx.spr("star"))
+	if thorns > 0.0:
+		main.area_damage(position, 3.2, thorns * mult(), {"kind": "thorns", "hit_vfx": "ink", "color": Color(0.95, 0.8, 0.5)})
+	if hurt_t <= 0.0:
+		play_action("Hit", 0.26)
+	hurt_t = 0.45
+	invuln_t = maxf(invuln_t, 0.35)
+	if hp <= 0.0:
+		hp = 0.0
+		_die()
+
+
+func _die() -> void:
+	if dead:
+		return
+	dead = true
+	input_enabled = false
+	action_lock = 2.0
+	swords_active = 0.0
+	_clear_swords(false)
+	if anim != null:
+		anim.play("Death", 0.1, 1.0)
+	cur_anim = "Death"
+	died.emit()
+
+
+func heal(amount: float) -> void:
+	if dead:
+		return
+	hp = minf(hp_max, hp + amount)
+	main.vfx.float_text(position + Vector3(0, 1.2, 0), "+%d" % int(round(amount)), Color("8ff0b5"), 0.9)
+
+
+func gain_xp(amount: float) -> void:
+	if dead:
+		return
+	xp += amount * xp_gain
+	while xp >= xp_next:
+		xp -= xp_next
+		level += 1
+		xp_next = xp_next_for(level)
+		main.on_level_up()
+
+
+# ===========================================================================
+# UPGRADES (神通)
+# ===========================================================================
+func apply_upgrade(id: String) -> void:
+	match id:
+		"sword_heart":
+			qi_mult += 0.20
+		"wind_step":
+			move_speed *= 1.10
+		"body_temper":
+			hp_max += 25.0
+			hp = minf(hp_max, hp + 25.0)
+		"spring":
+			regen += 1.2
+		"qi_flow":
+			atk_extra += 1
+		"thunder_mastery":
+			thunder_cd *= 0.80
+			thunder_radius += 0.45
+		"thunder_chain":
+			thunder_chains += 1
+		"sword_expand":
+			swords_count += 2
+		"sword_devour":
+			swords_mult += 0.35
+		"wind_breath":
+			dash_cd *= 0.75
+		"golden_bell":
+			shield_max += 30.0
+			shield = shield_max
+			shield_t = shield_cd
+		"killing_intent":
+			kill_max += 10
+		"thunder_punish":
+			thunder_punish += 2
+		"void_sword":
+			atk_pierce += 2
+			atk_size += 0.25
+		"gather_qi":
+			xp_gain += 0.20
+		"starfall":
+			if meteor_every <= 0.0:
+				meteor_every = 6.0
+				meteor_t = 0.8
+			else:
+				meteor_every = maxf(2.6, meteor_every * 0.75)
+		"thorns":
+			thorns += 16.0
+		"wind_strike":
+			dash_dmg += 26.0
+
+
+# ===========================================================================
+# ANIMATION
+# ===========================================================================
+func play_action(name: String, lock: float) -> void:
+	if dead or anim == null:
+		return
+	if action_lock > 0.0:
+		return
+	anim.play(name, 0.08, 1.0)
+	action_lock = lock
+	cur_anim = name
+
+
+func _update_anim() -> void:
+	if anim == null or dead:
+		return
+	if action_lock > 0.0:
+		return
+	if cur_anim in ONESHOTS and anim.is_playing():
+		return
+	var want: String = "Run" if is_moving else "Idle"
+	if cur_anim != want or not anim.is_playing():
+		anim.play(want, 0.16, 1.0)
+		cur_anim = want

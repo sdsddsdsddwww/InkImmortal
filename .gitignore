@@ -1,0 +1,9 @@
+.godot/
+build/
+assets/vfx/raw/
+__pycache__/
+*.pyc
+*.tmp
+*.log
+*.~*
+export_credentials.cfg
