@@ -275,14 +275,21 @@ func _build_world() -> void:
 	env.ambient_light_energy = 0.42
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.98
+	# 光影分层 · 辉光层：高亮（火盆焰心/符阵/加色特效贴图）溢出柔光，暗部保持沉黑
+	env.glow_enabled = true
+	env.glow_intensity = 0.45
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.1
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.055, 0.050, 0.105)
 	env.fog_density = 0.0105
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.0
-	env.adjustment_contrast = 1.10
-	env.adjustment_saturation = 1.02
+	env.adjustment_contrast = 1.16
+	env.adjustment_saturation = 1.04
 	we.environment = env
 	add_child(we)
 
@@ -335,9 +342,9 @@ func _build_world() -> void:
 	hero_light = OmniLight3D.new()
 	hero_light.name = "HeroLight"
 	hero_light.light_color = Color(1.0, 0.74, 0.52)
-	hero_light.light_energy = 2.6
-	hero_light.omni_range = 9.2
-	hero_light.omni_attenuation = 1.15
+	hero_light.light_energy = 2.2
+	hero_light.omni_range = 8.2
+	hero_light.omni_attenuation = 1.45
 	hero_light.shadow_enabled = false
 	add_child(hero_light)
 
@@ -402,7 +409,7 @@ func _update_hero_light(_dt: float) -> void:
 	var p: Vector3 = hero.position
 	hero_light.position = Vector3(p.x + 0.7, 2.35, p.z + 1.05)
 	var flick := 0.92 + 0.08 * sin(game_time * 6.5) + 0.04 * sin(game_time * 17.0)
-	hero_light.light_energy = (2.45 if state == "hub" or state == "story" else 2.25) * flick
+	hero_light.light_energy = (2.15 if state == "hub" or state == "story" else 1.95) * flick
 	hero_light.visible = (state != "menu" and state != "result") and hero.visible
 
 

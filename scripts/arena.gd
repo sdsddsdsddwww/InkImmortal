@@ -9,6 +9,7 @@ class_name InkArena
 
 const MODEL_DIR := "res://assets/models/"
 const TEX := "res://assets/textures/"
+const LIGHT := "res://assets/textures/light/"   # 光影分层贴图（法线 / 光池 / 光柱 / 雾带 / 重打光云海）
 const PLAY_RADIUS := 13.4
 
 const HUB_POINTS := {
@@ -21,34 +22,35 @@ const HUB_POINTS := {
 ## 环境氛围（由 main._apply_mood 灌入 Environment / 灯光）
 const MOODS := {
 	"hub": {
-		"bg": Color(0.024, 0.022, 0.047), "amb": Color(0.27, 0.27, 0.46), "amb_e": 0.42,
-		"fog": Color(0.045, 0.042, 0.090), "fog_d": 0.0115, "exposure": 0.98,
-		"sun": Color(0.55, 0.62, 0.95), "sun_e": 0.52, "sun_rot": Vector3(-46.0, 152.0, 0.0),
-		"fill": Color(1.0, 0.52, 0.36), "fill_e": 0.10,
+		"bg": Color(0.024, 0.022, 0.047), "amb": Color(0.27, 0.27, 0.46), "amb_e": 0.26,
+		"fog": Color(0.045, 0.042, 0.090), "fog_d": 0.0105, "exposure": 0.94,
+		"sun": Color(0.55, 0.62, 0.95), "sun_e": 0.62, "sun_rot": Vector3(-46.0, 152.0, 0.0),
+		"fill": Color(1.0, 0.52, 0.36), "fill_e": 0.05,
 	},
 	"bagua": {
-		"bg": Color(0.026, 0.018, 0.045), "amb": Color(0.26, 0.25, 0.44), "amb_e": 0.36,
-		"fog": Color(0.050, 0.036, 0.090), "fog_d": 0.0135, "exposure": 0.96,
-		"sun": Color(0.58, 0.62, 0.98), "sun_e": 0.46, "sun_rot": Vector3(-48.0, 146.0, 0.0),
-		"fill": Color(0.95, 0.45, 0.40), "fill_e": 0.08,
+		"bg": Color(0.026, 0.018, 0.045), "amb": Color(0.26, 0.25, 0.44), "amb_e": 0.25,
+		"fog": Color(0.050, 0.036, 0.090), "fog_d": 0.0120, "exposure": 0.98,
+		"sun": Color(0.58, 0.62, 0.98), "sun_e": 0.64, "sun_rot": Vector3(-48.0, 146.0, 0.0),
+		"fill": Color(0.95, 0.45, 0.40), "fill_e": 0.06,
 	},
 	"bamboo": {
-		"bg": Color(0.020, 0.022, 0.030), "amb": Color(0.22, 0.32, 0.36), "amb_e": 0.36,
-		"fog": Color(0.046, 0.040, 0.052), "fog_d": 0.0150, "exposure": 0.96,
-		"sun": Color(0.72, 0.50, 0.56), "sun_e": 0.46, "sun_rot": Vector3(-40.0, 168.0, 0.0),
-		"fill": Color(0.42, 0.85, 0.70), "fill_e": 0.09,
+		"bg": Color(0.020, 0.022, 0.030), "amb": Color(0.22, 0.32, 0.36), "amb_e": 0.30,
+		"fog": Color(0.046, 0.040, 0.052), "fog_d": 0.0135, "exposure": 1.0,
+		"sun": Color(0.72, 0.50, 0.56), "sun_e": 0.72, "sun_rot": Vector3(-40.0, 168.0, 0.0),
+		"fill": Color(0.42, 0.85, 0.70), "fill_e": 0.08,
 	},
 	"palace": {
-		"bg": Color(0.036, 0.012, 0.018), "amb": Color(0.34, 0.20, 0.26), "amb_e": 0.40,
-		"fog": Color(0.085, 0.026, 0.034), "fog_d": 0.0125, "exposure": 0.98,
-		"sun": Color(0.95, 0.46, 0.42), "sun_e": 0.46, "sun_rot": Vector3(-50.0, 176.0, 0.0),
-		"fill": Color(0.55, 0.62, 1.0), "fill_e": 0.10,
+		"bg": Color(0.036, 0.012, 0.018), "amb": Color(0.34, 0.20, 0.26), "amb_e": 0.28,
+		"fog": Color(0.085, 0.026, 0.034), "fog_d": 0.0110, "exposure": 1.0,
+		"sun": Color(0.95, 0.46, 0.42), "sun_e": 0.60, "sun_rot": Vector3(-50.0, 176.0, 0.0),
+		"fill": Color(0.55, 0.62, 1.0), "fill_e": 0.08,
 	},
 }
 
 var biome := "hub"
 var _scenes: Dictionary = {}
 var _flicker: Array = []
+var _fog_mist: Array = []
 var _t := 0.0
 
 
@@ -61,6 +63,11 @@ func _process(delta: float) -> void:
 			var f: float = 0.80 + 0.14 * sin(_t * 10.5 + ph) + 0.09 * sin(_t * 26.3 + ph * 2.3) + 0.05 * sin(_t * 41.0 + ph * 0.7)
 			var li: OmniLight3D = l
 			li.light_energy = base * f
+	# 雾层缓慢横向漂移（空气在流动）
+	for m in _fog_mist:
+		var n = m["n"]
+		if is_instance_valid(n):
+			n.position.x += sin(_t * 0.21 + float(m.get("ph", 0.0))) * delta * 0.45
 
 
 # ===========================================================================
@@ -113,12 +120,22 @@ func _flat_mat(color: Color, rough: float = 0.92) -> StandardMaterial3D:
 	return m
 
 
-func _ground_disc(path: String, color: Color, size: float, y: float, additive: bool = true, uv: float = 1.0) -> MeshInstance3D:
+func _ground_disc(path: String, color: Color, size: float, y: float, additive: bool = true, uv: float = 1.0, normal_tex: String = "") -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(size, size)
 	mi.mesh = qm
-	mi.material_override = _tex_mat(path, color, true, additive, uv, additive)
+	var gm := _tex_mat(path, color, true, additive, uv, additive)
+	if normal_tex != "":
+		# 受光贴地贴花（八卦盘/石面）+ 烘焙法线：让火盆/月光真正刻出阵纹与石缝的凹凸
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		gm.normal_enabled = true
+		gm.normal_texture = FxUtil.tex(normal_tex)
+		gm.normal_scale = 1.35
+		gm.roughness = 0.72
+		gm.metallic_specular = 0.5
+		gm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mi.material_override = gm
 	mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	mi.position = Vector3(0.0, y, 0.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -140,19 +157,58 @@ func _cylinder(radius_top: float, radius_bot: float, height: float, pos: Vector3
 	return mi
 
 
-func _fire_light(pos: Vector3, color: Color, energy: float, rng_range: float = 8.0) -> OmniLight3D:
+## 实时光源（会呼吸的火光）。shadow=开实时阴影（只给关键几盏）；pool=地面暖光池半径（0 关闭）；shaft=光柱高度（0 关闭）
+func _fire_light(pos: Vector3, color: Color, energy: float, rng_range: float = 8.0, shadow: bool = false, pool: float = 0.0, shaft: float = 0.0) -> OmniLight3D:
 	var l := OmniLight3D.new()
 	l.light_color = color
 	l.light_energy = energy
 	l.omni_range = rng_range
-	l.omni_attenuation = 1.35
-	l.shadow_enabled = false
+	l.omni_attenuation = 1.45
+	l.shadow_enabled = shadow
+	if shadow:
+		# Compatibility 渲染器只支持 CubeMap 全向阴影（Dual Paraboloid 会报错）
+		l.omni_shadow_mode = OmniLight3D.SHADOW_CUBE
+		l.shadow_blur = 2.2
+		l.shadow_bias = 0.06
 	l.position = pos
 	l.set_meta("base_e", energy)
 	l.set_meta("phase", randf() * TAU)
 	add_child(l)
 	_flicker.append(l)
+	if pool > 0.0:
+		var gp := _ground_disc(LIGHT + "light_pool.png", Color(color.r, color.g * 0.90, color.b * 0.80, 0.34), pool, 0.055 + randf() * 0.008, true, 1.0)
+		gp.position = Vector3(pos.x, 0.055 + randf() * 0.008, pos.z)
+	if shaft > 0.0:
+		# 丁达尔光柱：顶端落在火源处，向下散开淡出（加色 billboard，始终朝向镜头）
+		var sh := FxUtil.billboard(LIGHT + "light_shaft.png", Color(color.r, color.g, color.b, 0.50), shaft * 1.25, true)
+		sh.position = pos + Vector3(0.0, -shaft * 0.50, 0.0)
+		add_child(sh)
 	return l
+
+
+## 低空薄雾条带：贴地横铺的雾丝（加色，随风轻摆），让灯火与月光出现「光在雾里」的体积层次
+func _ground_mist(color: Color, alpha: float = 0.10, strips: int = 3, y: float = 0.07) -> void:
+	for i in strips:
+		var q := FxUtil.ground_quad(LIGHT + "mist_band.png", Color(color.r, color.g, color.b, alpha), Vector2(30.0, 10.0), true)
+		q.position = Vector3(-2.0 + float(i) * 2.4, y + float(i) * 0.004, -9.0 + float(i) * 8.5)
+		add_child(q)
+		_fog_mist.append({"n": q, "ph": float(i) * 1.7})
+
+
+## 远景雾墙：立在远端墙外低处的雾带（朝向 45° 镜头，加色）。45° 俯视下画面顶边只看到墙外低空，
+## 所以雾带压在 y≈-3（云海之上、远墙之后），在画面顶缘垫出一层流动的夜雾与月光散射
+func _mist_walls(color: Color, alpha: float = 0.22, y: float = -3.0, z: float = -23.0, count: int = 3, width: float = 34.0, height: float = 10.0) -> void:
+	for i in count:
+		var mi := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(width, height)
+		mi.mesh = qm
+		mi.material_override = _tex_mat(LIGHT + "mist_band.png", Color(color.r, color.g, color.b, alpha), true, false, 1.0, true)
+		mi.position = Vector3((float(i) - float(count - 1) * 0.5) * width * 0.62, y + float(i % 2) * 0.8, z - float(i) * 1.6)
+		mi.rotation_degrees = Vector3(0.0, 45.0, 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		_fog_mist.append({"n": mi, "ph": 0.9 + float(i) * 1.9})
 
 
 func _moon(pos: Vector3, size: float, color: Color) -> void:
@@ -221,6 +277,7 @@ func _smoke_at(pos: Vector3, color: Color, amount: int = 8, life: float = 4.0, s
 
 func _clear() -> void:
 	_flicker.clear()
+	_fog_mist.clear()
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
@@ -229,18 +286,28 @@ func _clear() -> void:
 # ===========================================================================
 # SHARED PIECES
 # ===========================================================================
-func _build_platform(floor_tint: Color, rim_col: Color, skirt_col: Color, sea_tint: Color, floor_y: float = -0.27) -> void:
+## 平台（石地 + 裙边 + 远景云海）。floor_n = 石地法线贴图路径；sea_tex = 重打光云海绘景；sea_uv = 云海 UV 平铺
+func _build_platform(floor_tint: Color, rim_col: Color, skirt_col: Color, sea_tint: Color, floor_y: float = -0.27, sea_tex: String = "light/cloud_hub.png", sea_uv: float = 1.0) -> void:
 	# 大平台（半径 23.2m）：竞技场方形围墙落在平台之内，镜头 45° 拉远后仍能看到墙外云海与远山
 	_cylinder(23.5, 22.3, 1.5, Vector3(0, -0.95, 0), _flat_mat(rim_col, 1.0), 56)
 	_cylinder(22.3, 2.0, 9.0, Vector3(0, -6.7, 0), _flat_mat(skirt_col, 1.0), 24)
-	var floor_mi := _cylinder(23.3, 23.3, 0.5, Vector3(0, floor_y, 0), _tex_mat(TEX + "stone_floor.png", floor_tint, false, false, 4.0), 64)
+	# 石地：反照率 + 法线层（由石地贴图烘焙的砖缝凹凸）+ 稍低粗糙度，让月光/火光在石面上打出高光与阴影
+	var fm := _tex_mat(TEX + "stone_floor.png", floor_tint, false, false, 4.0)
+	fm.normal_enabled = true
+	fm.normal_texture = FxUtil.tex(LIGHT + "stone_floor_n.png")
+	fm.normal_scale = 1.6
+	fm.roughness = 0.74
+	fm.metallic_specular = 0.5
+	fm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var floor_mi := _cylinder(23.3, 23.3, 0.5, Vector3(0, floor_y, 0), fm, 64)
 	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
+	# 远景云海：AI 夜景重打光绘景（自发光，色调由 sea_tint 控制，雾会把远处压进夜色）
 	var sea := MeshInstance3D.new()
 	var sq := QuadMesh.new()
 	sq.size = Vector2(280, 200)
 	sea.mesh = sq
-	sea.material_override = _tex_mat(TEX + "cloud_sea.png", sea_tint, false, false, 2.2)
+	sea.material_override = _tex_mat(TEX + sea_tex, sea_tint, false, true, sea_uv)
 	sea.rotation_degrees = Vector3(-90, 0, 0)
 	sea.position = Vector3(0, -4.8, -26)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -287,9 +354,9 @@ func _build_backdrop(cols: Array) -> void:
 		idx += 1
 
 
-func _brazier(pos: Vector3, s: float = 1.0, light_col: Color = Color(1.0, 0.52, 0.22), energy: float = 2.2, light_range: float = 8.5) -> void:
+func _brazier(pos: Vector3, s: float = 1.0, light_col: Color = Color(1.0, 0.52, 0.22), energy: float = 2.2, light_range: float = 8.5, shadow: bool = false, pool: float = 0.0, shaft: float = 0.0) -> void:
 	_place("brazier.glb", pos, randf_range(0.0, 360.0), s)
-	_fire_light(pos + Vector3(0.0, 1.55 * s, 0.0), light_col, energy, light_range)
+	_fire_light(pos + Vector3(0.0, 1.55 * s, 0.0), light_col, energy, light_range, shadow, pool, shaft)
 
 
 func _pillar(pos: Vector3, s: float = 1.0, rot_y: float = 0.0) -> void:
@@ -391,7 +458,8 @@ func _build_walls(half: float, wall_h: float, wall_col: Color, cap_col: Color, a
 func _build_foreground_framing(tint: Color = Color(1.0, 0.5, 0.22), offset: float = 0.0) -> void:
 	for p in [Vector3(13.9 + offset, 0.02, 2.6), Vector3(2.6, 0.02, 13.9 + offset)]:
 		_pillar(p, 1.42, 0.0)
-		_fire_light(p + Vector3(-0.8, 2.9, -0.8), tint, 1.5, 8.5)
+		# 前景柱离镜头极近：只留地面暖光池，不挂光柱（否则会糊在镜头前变成大色块）
+		_fire_light(p + Vector3(-0.8, 2.9, -0.8), tint, 1.6, 9.0, false, 8.0, 0.0)
 		var fl := FxUtil.billboard(TEX + "soft_circle.png", Color(tint.r, tint.g, tint.b, 0.85), 1.6, true)
 		fl.position = p + Vector3(0.0, 3.85, 0.0)
 		add_child(fl)
@@ -403,7 +471,7 @@ func _build_foreground_framing(tint: Color = Color(1.0, 0.5, 0.22), offset: floa
 func build_hub() -> void:
 	_clear()
 	biome = "hub"
-	_build_platform(Color(0.33, 0.33, 0.42), Color("232130"), Color("1a1826"), Color(0.22, 0.22, 0.36))
+	_build_platform(Color(0.33, 0.33, 0.42), Color("232130"), Color("1a1826"), Color(0.92, 0.94, 1.0), -0.27, "light/cloud_hub.png")
 	# 山门三面高墙 + 远端两座角楼（牌坊之后为墙，形成「山门院落」的围合感）
 	_build_walls(16.6, 2.5, Color(0.115, 0.115, 0.16), Color(0.20, 0.20, 0.27), Color(0.45, 0.80, 1.0), ["N", "W", "E"], [[-1, -1], [1, -1]], 5.6)
 
@@ -415,8 +483,9 @@ func build_hub() -> void:
 	_place("gate_paifang.glb", Vector3(0, 0.02, -10.9), 0.0, 1.10)
 	_pillar(Vector3(-3.9, 0.02, -10.2), 1.06, 0.0)
 	_pillar(Vector3(3.9, 0.02, -10.2), 1.06, 0.0)
-	_brazier(Vector3(-5.9, 0.02, -8.7), 1.10, Color(1.0, 0.50, 0.20), 2.6, 9.5)
-	_brazier(Vector3(5.9, 0.02, -8.7), 1.10, Color(1.0, 0.50, 0.20), 2.6, 9.5)
+	# 牌坊前两座大火盆：一盏带实时阴影（牌坊/柱影斜投石阶），两盏都带地面光池与丁达尔光柱
+	_brazier(Vector3(-5.9, 0.02, -8.7), 1.10, Color(1.0, 0.50, 0.20), 2.7, 10.5, false, 10.0, 4.0)
+	_brazier(Vector3(5.9, 0.02, -8.7), 1.10, Color(1.0, 0.50, 0.20), 2.7, 10.5, false, 10.0, 4.0)
 	_smoke_at(Vector3(-5.9, 2.2, -8.7), Color(0.55, 0.42, 0.35, 0.22), 7, 3.6, 0.85)
 	_smoke_at(Vector3(5.9, 2.2, -8.7), Color(0.55, 0.42, 0.35, 0.22), 7, 3.6, 0.85)
 
@@ -436,7 +505,7 @@ func build_hub() -> void:
 	var dais_glow := FxUtil.ground_quad(TEX + "soft_circle.png", Color(0.25, 0.62, 0.95, 0.22), Vector2(7.0, 7.0), true)
 	dais_glow.position = Vector3(dais_c.x, 0.30, dais_c.z)
 	add_child(dais_glow)
-	_fire_light(Vector3(dais_c.x, 1.1, dais_c.z), Color(0.42, 0.80, 1.0), 2.0, 7.0)
+	_fire_light(Vector3(dais_c.x, 1.1, dais_c.z), Color(0.42, 0.80, 1.0), 2.0, 7.0, false, 7.5, 0.0)
 	_place("stone_lantern.glb", Vector3(dais_c.x - 3.3, 0.02, dais_c.z + 0.6), 0.0, 1.0)
 	_place("stone_lantern.glb", Vector3(dais_c.x + 3.3, 0.02, dais_c.z + 0.6), 0.0, 1.0)
 	# master NPC marker: cold lotus flame
@@ -446,7 +515,7 @@ func build_hub() -> void:
 	var fg_c := HUB_POINTS["forge"]
 	_cylinder(1.5, 1.75, 0.5, Vector3(fg_c.x, 0.25, fg_c.z), _flat_mat(Color(0.19, 0.15, 0.15), 0.95), 24)
 	_place("brazier.glb", Vector3(fg_c.x, 0.02, fg_c.z), 30.0, 1.95)
-	_fire_light(Vector3(fg_c.x, 2.6, fg_c.z), Color(1.0, 0.45, 0.16), 3.4, 11.0)
+	_fire_light(Vector3(fg_c.x, 2.6, fg_c.z), Color(1.0, 0.45, 0.16), 3.4, 11.5, true, 12.0, 5.0)
 	var forge_glow := FxUtil.ground_quad(TEX + "glow_ring.png", Color(1.0, 0.45, 0.18, 0.28), Vector2(7.4, 7.4), true)
 	forge_glow.position = Vector3(fg_c.x, 0.045, fg_c.z)
 	add_child(forge_glow)
@@ -469,7 +538,7 @@ func build_hub() -> void:
 	add_child(pt3)
 	_pillar(Vector3(pt_c.x - 3.3, 0.02, pt_c.z), 0.88, 0.0)
 	_pillar(Vector3(pt_c.x + 3.3, 0.02, pt_c.z), 0.88, 0.0)
-	_fire_light(Vector3(pt_c.x, 1.6, pt_c.z), Color(0.86, 0.28, 0.62), 2.4, 8.5)
+	_fire_light(Vector3(pt_c.x, 1.6, pt_c.z), Color(0.86, 0.28, 0.62), 2.4, 8.5, false, 8.0, 3.4)
 	# rising blood-violet wisps from the portal
 	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.95, 0.35, 0.6, 0.85), true, 16, 2.8, Vector3(1.9, 0.1, 1.9), Vector3(pt_c.x, 0.15, pt_c.z), Vector3.UP, 18.0, 0.7, 1.7, 0.09, 0.2, Vector3(0, 0.4, 0))
 	_motes(FxUtil.SPR_DIR + "star_a.png", Color(0.55, 0.85, 1.0, 0.7), true, 10, 2.2, Vector3(1.4, 0.1, 1.4), Vector3(pt_c.x, 0.15, pt_c.z), Vector3.UP, 30.0, 0.5, 1.2, 0.08, 0.16, Vector3(0, 0.2, 0))
@@ -491,6 +560,9 @@ func build_hub() -> void:
 
 	_build_backdrop([Color("262a46"), Color("1e2138"), Color("2c2f4e"), Color("20233c")])
 	_moon(Vector3(19.0, 21.0, -48.0), 15.0, Color(0.86, 0.90, 1.0, 0.96))
+	# 光影分层：近地流动雾带 + 墙外夜雾带（冷青月色）
+	_ground_mist(Color(0.50, 0.60, 1.0), 0.15, 3)
+	_mist_walls(Color(0.42, 0.52, 0.95), 0.24)
 
 	# ---- particles ----
 	_motes(TEX + "soft_circle.png", Color(1.0, 0.55, 0.25, 0.85), true, 26, 7.0, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.25, 0.8, 0.07, 0.16, Vector3(0.15, 0.45, 0.05))
@@ -518,17 +590,21 @@ func build_arena(b: String) -> void:
 
 
 func _build_bagua() -> void:
-	_build_platform(Color(0.30, 0.29, 0.40), Color("221f30"), Color("181624"), Color(0.20, 0.19, 0.33))
+	_build_platform(Color(0.30, 0.29, 0.40), Color("221f30"), Color("181624"), Color(0.82, 0.74, 0.98), -0.27, "light/cloud_bagua.png")
 	# 四面高墙 + 四角角楼 + 前景柱：把露天圆台改造成「哈迪斯式暗夜石室大殿」
 	_build_walls(15.7, 2.7, Color(0.105, 0.10, 0.15), Color(0.185, 0.18, 0.26), Color(0.62, 0.42, 1.0), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.8)
 	_build_foreground_framing(Color(1.0, 0.52, 0.24))
-	_ground_disc(TEX + "bagua_disc.png", Color(0.44, 0.40, 0.44, 0.92), 15.2, 0.03, false)
+	# 八卦盘：受光 + 法线（阵纹刻槽被火盆与紫月刻出凹凸）
+	_ground_disc(TEX + "bagua_disc.png", Color(0.46, 0.42, 0.46, 0.94), 15.2, 0.03, false, 1.0, LIGHT + "bagua_disc_n.png")
 	_ground_disc(TEX + "rune_circle.png", Color(0.55, 0.34, 0.92, 0.24), 15.6, 0.042, true)
 
 	_place("gate_paifang.glb", Vector3(0, 0.02, -11.6), 0.0, 1.12)
-	for p in [Vector2(-8.8, -8.8), Vector2(8.8, -8.8), Vector2(-8.8, 8.8), Vector2(8.8, 8.8)]:
+	var corners := [Vector2(-8.8, -8.8), Vector2(8.8, -8.8), Vector2(-8.8, 8.8), Vector2(8.8, 8.8)]
+	for ci in corners.size():
+		var p: Vector2 = corners[ci]
 		_pillar(Vector3(p.x, 0.02, p.y), 1.02, 0.0)
-		_brazier(Vector3(p.x * 0.82, 0.02, p.y * 0.82), 1.0, Color(1.0, 0.48, 0.22), 2.1, 8.0)
+		# 仅一盏火盆带实时阴影（Compatibility 全向阴影走 CubeMap，6 面渲染，核显上控制盏数保帧率）；其余只留光池 + 光柱
+		_brazier(Vector3(p.x * 0.82, 0.02, p.y * 0.82), 1.0, Color(1.0, 0.48, 0.22), 2.2, 8.6, ci == 0, 8.6, 3.2)
 	for p in [Vector2(8.7, 4.9), Vector2(-8.7, 4.9), Vector2(9.4, -4.2), Vector2(-9.4, -4.2)]:
 		_place("stone_lantern.glb", Vector3(p.x, 0.02, p.y), 0.0, 1.05)
 	for c in [[2.9, -9.0, 1.1], [-2.9, -9.0, 1.1], [9.4, 8.4, 1.1]]:
@@ -546,6 +622,9 @@ func _build_bagua() -> void:
 		_place("cloud.glb", Vector3(float(c2[0]), float(c2[1]), float(c2[2])), float(c2[4]), float(c2[3]))
 	_build_backdrop([Color("23233e"), Color("1b1c33"), Color("2a2a4a"), Color("1f2039")])
 	_moon(Vector3(-17.0, 22.0, -50.0), 12.0, Color(0.70, 0.72, 1.0, 0.92))
+	# 光影分层：近地妖雾带 + 墙外紫雾
+	_ground_mist(Color(0.56, 0.44, 1.0), 0.16, 3)
+	_mist_walls(Color(0.52, 0.40, 0.98), 0.24)
 	# ambience: violet motes + embers + red petals
 	_motes(TEX + "soft_circle.png", Color(1.0, 0.52, 0.25, 0.85), true, 22, 6.5, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.25, 0.8, 0.07, 0.16, Vector3(0.12, 0.42, 0.05))
 	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.72, 0.55, 1.0, 0.65), true, 18, 6.0, Vector3(13.0, 2.0, 9.0), Vector3(0.0, 2.4, 0.0), Vector3.UP, 180.0, 0.1, 0.45, 0.08, 0.2, Vector3(0.0, 0.1, 0.0))
@@ -553,7 +632,7 @@ func _build_bagua() -> void:
 
 
 func _build_bamboo() -> void:
-	_build_platform(Color(0.22, 0.30, 0.29), Color("172422"), Color("101b1a"), Color(0.13, 0.20, 0.21))
+	_build_platform(Color(0.22, 0.30, 0.29), Color("172422"), Color("101b1a"), Color(0.95, 0.70, 0.70), -0.27, "light/cloud_bamboo.png")
 	_build_walls(15.7, 2.5, Color(0.085, 0.12, 0.115), Color(0.15, 0.21, 0.20), Color(0.42, 0.95, 0.78), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.4)
 	_build_foreground_framing(Color(0.55, 1.0, 0.72), 0.3)
 	_ground_disc(TEX + "rune_circle.png", Color(0.45, 0.95, 0.80, 0.42), 13.0, 0.04, true)
@@ -570,8 +649,10 @@ func _build_bamboo() -> void:
 		_place("bamboo.glb", Vector3(cos(a2) * rr2, 0.0, sin(a2) * rr2), float((i * 97) % 360), 1.12 + 0.14 * sin(float(i) * 0.9))
 	for p in [Vector2(-4.4, -9.8), Vector2(4.4, -9.8)]:
 		_place("stone_lantern.glb", Vector3(p.x, 0.02, p.y), 0.0, 1.05)
-	for p in [Vector2(-8.2, 5.4), Vector2(8.2, 5.4), Vector2(-8.4, -5.2), Vector2(8.4, -5.2)]:
-		_brazier(Vector3(p.x, 0.02, p.y), 0.98, Color(0.55, 1.0, 0.68), 1.7, 7.5)
+	var jade_braziers := [Vector2(-8.2, 5.4), Vector2(8.2, 5.4), Vector2(-8.4, -5.2), Vector2(8.4, -5.2)]
+	for bi in jade_braziers.size():
+		var bp: Vector2 = jade_braziers[bi]
+		_brazier(Vector3(bp.x, 0.02, bp.y), 0.98, Color(0.55, 1.0, 0.68), 2.5, 9.6, bi == 2, 9.2, 2.8)
 	for m in [[-12.4, -6.4, 1.05, 15.0], [12.6, -6.2, 1.0, 130.0], [0.0, -12.2, 0.95, 40.0]]:
 		_place("maple.glb", Vector3(float(m[0]), 0.0, float(m[1])), float(m[3]), float(m[2]))
 	for r in [[9.4, 8.0, 1.0, 20.0], [-9.6, 7.8, 1.05, 140.0], [12.8, 3.6, 1.3, 80.0], [-13.0, 3.2, 1.34, 260.0], [3.4, 11.0, 0.9, 200.0], [-3.6, 10.8, 0.95, 300.0]]:
@@ -580,6 +661,9 @@ func _build_bamboo() -> void:
 		_place("cloud.glb", Vector3(float(c[0]), float(c[1]), float(c[2])), randf_range(0.0, 360.0), float(c[3]))
 	_build_backdrop([Color("1c2a2c"), Color("14201f"), Color("22302f"), Color("18262a")])
 	_moon(Vector3(-18.0, 21.0, -50.0), 15.0, Color(1.0, 0.30, 0.24, 0.96))
+	# 光影分层：竹林青雾带 + 墙外赤月雾（青与红对冲）
+	_ground_mist(Color(0.32, 0.90, 0.76), 0.15, 3)
+	_mist_walls(Color(0.80, 0.32, 0.36), 0.22)
 	# drifting blood-red fog + crimson leaves + jade fireflies
 	_motes(TEX + "soft_circle.png", Color(0.85, 0.12, 0.12, 0.20), true, 16, 10.0, Vector3(12.0, 0.7, 8.0), Vector3(0.0, 0.9, 0.0), Vector3.UP, 40.0, 0.15, 0.5, 1.6, 3.2, Vector3(0.18, 0.04, 0.06))
 	_motes(TEX + "soft_circle.png", Color(0.95, 0.28, 0.20, 0.85), false, 30, 9.0, Vector3(15.0, 0.5, 10.0), Vector3(0.0, 8.6, -1.0), Vector3(0.3, -1.0, 0.12), 26.0, 0.5, 1.5, 0.10, 0.2, Vector3(0.35, -1.2, 0.2))
@@ -587,10 +671,10 @@ func _build_bamboo() -> void:
 
 
 func _build_palace() -> void:
-	_build_platform(Color(0.33, 0.24, 0.25), Color("281b22"), Color("1d1419"), Color(0.20, 0.12, 0.15))
+	_build_platform(Color(0.33, 0.24, 0.25), Color("281b22"), Color("1d1419"), Color(0.95, 0.76, 0.68), -0.27, "light/cloud_palace.png")
 	_build_walls(15.7, 3.1, Color(0.13, 0.085, 0.095), Color(0.23, 0.15, 0.16), Color(1.0, 0.35, 0.28), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 7.6)
 	_build_foreground_framing(Color(1.0, 0.36, 0.22), 0.3)
-	_ground_disc(TEX + "bagua_disc.png", Color(0.36, 0.23, 0.24, 0.92), 15.2, 0.03, false)
+	_ground_disc(TEX + "bagua_disc.png", Color(0.38, 0.25, 0.26, 0.94), 15.2, 0.03, false, 1.0, LIGHT + "bagua_disc_n.png")
 	_ground_disc(TEX + "rune_circle.png", Color(0.95, 0.22, 0.20, 0.44), 15.8, 0.044, true)
 	_ground_disc(TEX + "soft_circle.png", Color(0.55, 0.06, 0.06, 0.28), 17.0, 0.036, true)
 
@@ -600,8 +684,10 @@ func _build_palace() -> void:
 		var a: float = TAU * (float(i) + 0.5) / 8.0
 		var rr: float = 10.9
 		_pillar(Vector3(cos(a) * rr, 0.02, sin(a) * rr), 1.08, float((i * 45) % 360))
-	for p in [Vector2(-8.6, 4.2), Vector2(8.6, 4.2), Vector2(-7.4, -7.4), Vector2(7.4, -7.4)]:
-		_brazier(Vector3(p.x, 0.02, p.y), 1.22, Color(1.0, 0.32, 0.20), 2.7, 9.5)
+	var red_braziers := [Vector2(-8.6, 4.2), Vector2(8.6, 4.2), Vector2(-7.4, -7.4), Vector2(7.4, -7.4)]
+	for bri in red_braziers.size():
+		var rp: Vector2 = red_braziers[bri]
+		_brazier(Vector3(rp.x, 0.02, rp.y), 1.22, Color(1.0, 0.32, 0.20), 2.8, 10.0, bri == 2, 9.8, 3.8)
 	for p in [Vector2(-3.4, -9.4), Vector2(3.4, -9.4)]:
 		_place("censer.glb", Vector3(p.x, 0.02, p.y), randf_range(-15.0, 15.0), 1.2)
 		_smoke_at(Vector3(p.x, 1.7, p.y), Color(0.42, 0.22, 0.26, 0.32), 9, 3.2, 1.25)
@@ -615,6 +701,9 @@ func _build_palace() -> void:
 		_place("cloud.glb", Vector3(float(c2[0]), float(c2[1]), float(c2[2])), randf_range(0.0, 360.0), float(c2[3]))
 	_build_backdrop([Color("2a1a24"), Color("1e131b"), Color("34202a"), Color("24161f")])
 	_moon(Vector3(16.0, 22.0, -50.0), 17.0, Color(0.95, 0.22, 0.20, 0.95))
+	# 光影分层：殿内赤雾带 + 墙外血雾
+	_ground_mist(Color(0.98, 0.34, 0.26), 0.16, 3)
+	_mist_walls(Color(0.92, 0.28, 0.22), 0.23)
 	_motes(TEX + "soft_circle.png", Color(1.0, 0.42, 0.20, 0.9), true, 30, 6.0, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.3, 0.95, 0.07, 0.17, Vector3(0.14, 0.55, 0.04))
 	_motes(TEX + "soft_circle.png", Color(0.70, 0.14, 0.12, 0.22), true, 14, 9.0, Vector3(12.0, 0.8, 8.0), Vector3(0.0, 1.0, 0.0), Vector3.UP, 40.0, 0.15, 0.5, 1.8, 3.4, Vector3(0.12, 0.05, 0.04))
 	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(1.0, 0.45, 0.35, 0.7), true, 14, 4.5, Vector3(12.0, 1.8, 8.0), Vector3(0.0, 2.2, 0.0), Vector3.UP, 180.0, 0.1, 0.4, 0.08, 0.18, Vector3(0.0, 0.2, 0.0))

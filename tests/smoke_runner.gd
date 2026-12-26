@@ -276,6 +276,7 @@ func _run() -> void:
 	_check(main.arena.biome == "hub", "menu: 背景已搭建山门场景", "biome=" + str(main.arena.biome))
 	_check(main.env.fog_enabled and main.env.ambient_light_energy < 0.9, "menu: 暗夜环境（雾 + 低环境光）", "amb=%.2f" % main.env.ambient_light_energy)
 	_check(main.ui.post_mat != null, "menu: 暗黑后处理 shader 已挂载")
+	_check(main.env.glow_enabled and main.env.glow_intensity > 0.0, "menu: 光影分层·辉光层已开启（glow）")
 	await _shot("01_menu")
 
 	# ================= 序章 =================
@@ -307,6 +308,32 @@ func _run() -> void:
 		if c is Node3D and c.scene_file_path != "":
 			hub_models += 1
 	_check(hub_models >= 10, "hub: 山门模型齐全（牌坊/柱/火盆/灯/竹/枫/剑等）", "models=%d" % hub_models)
+	# 光影分层：火盆地面光池 / 光柱 / 法线石地 / 雾层 是否真的建出来
+	var pools := 0
+	var shafts := 0
+	var mists := 0
+	var shadow_lights := 0
+	var normal_meshes := 0
+	for c in main.arena.get_children():
+		if c is OmniLight3D and c.shadow_enabled:
+			shadow_lights += 1
+		if c is MeshInstance3D and c.material_override is StandardMaterial3D:
+			var mm: StandardMaterial3D = c.material_override
+			if mm.albedo_texture != null:
+				var tp: String = mm.albedo_texture.resource_path
+				if tp.contains("light_pool"):
+					pools += 1
+				elif tp.contains("light_shaft"):
+					shafts += 1
+				elif tp.contains("mist_band"):
+					mists += 1
+			if mm.normal_enabled and mm.normal_texture != null:
+				normal_meshes += 1
+	_check(pools >= 2, "光影层: 火盆地面光池 light_pool 已铺", "pools=%d" % pools)
+	_check(shafts >= 2, "光影层: 丁达尔光柱 light_shaft 已挂", "shafts=%d" % shafts)
+	_check(mists >= 3, "光影层: 近地雾带 + 墙外雾带 mist_band 已铺", "mists=%d" % mists)
+	_check(shadow_lights >= 1, "光影层: 主火光实时阴影已开", "shadow_lights=%d" % shadow_lights)
+	_check(normal_meshes >= 1, "光影层: 石地法线贴图已接", "normal_meshes=%d" % normal_meshes)
 	await _shot("05_hub")
 
 	# ---- 实走：从山门走向师魂（WASD 输入驱动）----

@@ -136,6 +136,12 @@
    - 已接入：拳脚/重击命中（`real_impact_burst` + 大命中 `real_spark_burst`）、鞭腿（`real_slash_trail`）、拔剑出鞘（`real_star_flare_cyan` + `real_shock_ring`）、万剑归宗（`real_rune_ring`）、天雷诀（`real_lightning_bolt` + `real_shock_ring`）、妖将砸地（`real_fire_burst` + `real_shock_ring_thick` + `real_smoke_puff`）、Boss 伏诛（`real_spark_burst` + `real_star_flare`）、小妖溃散（`real_smoke_puff` + `real_spark_dots`）、御风步（`real_smoke_puff`）、升级（`real_light_pillar` + `real_star_flare`）、剑气（`real_slash_trail_cyan`）、回血（`real_glow_cyan`）。
    - 关于 **RPG VFX Bundle**：这是 Unity Asset Store 上 **Hovl Studio** 的付费资源（$48，Unity 预制体/粒子/着色器，URP/HDRP），无免费/开源版；本机 E 盘与用户目录均未搜到已购的 `.unitypackage`，也未使用任何来源不明的搬运资源。因此按其「写实 ARPG 加色粒子」观感，用 Pillow 自研了上述 26 张加色贴图替代；若日后拿到正版包（贴图/序列帧），放入 `assets/vfx/real/` 后同样可用 `add_card()` 直接调用。
 7. **程序化贴图与音效**：`tools/gen_textures.py`、`tools/gen_audio.py`（Pillow + Python 合成 18 个音效）。
+8. **光影分层（“Nano Banana 3 × Godot”夜景重打光管线落地）**：参考 2026-12 社区流行的 Nano Banana 3 分层管线（反照率 → 深度/夜景重打光 → 法线 → 前景/远景分层 → Godot 实时合成），在本项目 3D 斜俯视场景里落了四层光：
+   - **远景重打光层**：4 张 1024×1024 夜景云海绘景 `assets/textures/light/cloud_{hub,bagua,bamboo,palace}.png`（清冷月照云海 / 紫夜妖雾 / 血月赤云 / 妖殿焰云；总览 `_cloud_sheet.png`），由图像生成模型按“夜景重打光”提示绘制（本机没有 Nano Banana 3 / Gemini 接口，用可用图像模型替代同一环节），替换原来平铺的浅色 `cloud_sea.png`，自发光铺在平台外 280×200 的云海面上，雾把远处压进夜色。
+   - **法线层**：`tools/gen_light_layers.py` 对 `stone_floor.png` / `bagua_disc.png` 求亮度高度场 + Sobel 梯度，烘焙切线空间法线 `light/stone_floor_n.png`、`light/bagua_disc_n.png`（石缝/阵纹刻槽为凹），接到石地（`normal_scale 1.6`、粗糙度 0.74、金属高光 0.5）与八卦盘贴花（`normal_scale 1.35`）——月光与火光会在砖缝、卦纹边缘打出高光与暗槽。
+   - **体积光层**：`light/light_pool.png`（地面暖光池，每个火盆/炉/阵脚下加色平铺）、`light/light_shaft.png`（丁达尔光柱，火源处向下散开的加色 billboard，`_fire_light(shaft=…)`）、`light/mist_band.png`（左右羽化的雾带：`_ground_mist()` 贴地流动雾条 3 条 + `_mist_walls()` 墙外低空雾带 3 片）。
+   - **实时阴影与辉光层**：每个场景的 1 盏主火光开 `OmniLight3D` 实时阴影（Compatibility 只支持 `SHADOW_CUBE`；多开掉帧，故限 1 盏），山门/三战斗场景环境光下调（0.42/0.36/0.36/0.40 → 0.26/0.25/0.30/0.28）、月光主光上调、`Environment` 开 `glow_enabled`（强度 0.45、阈值 1.1、加色），让焰心/符阵/加色特效自然溢出柔光，暗部沉黑；对比度 1.16、饱和 1.04；主角随身灯收紧（范围 9.2→8.2、衰减 1.45、能量 2.15/1.95）以让出火盆光池。
+   - 脚本 `tools/gen_light_layers.py`（纯 Pillow，约 13 秒）输出到 `assets/textures/light/`，总览 `_light_sheet.png`。
 
 ## 工程结构
 
@@ -147,7 +153,7 @@ E:\GODOT\InkImmortal
 │   ├─ main.gd                       主控：状态机（menu/story/hub/playing/draft/paused/dying/ending/result）、45° 镜头、山门面板与成长、妖潮与 Boss、神通、弹道、顿悟、存档、HUD 推送、hitstop/punch/shake
 │   ├─ hero.gd                       Hero：加减速移动、屏幕相对输入、拳脚三连→剑意→拔剑→剑三连、天雷/剑阵/御风步、护盾/荆棘、持久成长、动画速率匹配
 │   ├─ enemy.gd                      Enemy：墨妖狼 / 纸傀儡 / 鬼火 / 墨甲妖将 AI
-│   ├─ arena.gd                      场景：山门 / 八卦玄台 / 血月竹林 / 妖将殿（围墙、壁柱垛口、角楼徽记、火焰、前景框景柱、远山云海月亮、暗色环境光 MOODS）
+│   ├─ arena.gd                      场景：山门 / 八卦玄台 / 血月竹林 / 妖将殿（围墙、壁柱垛口、角楼徽记、火焰、前景框景柱、远山云海月亮、暗色环境光 MOODS、光影分层：光池/光柱/雾带/法线/主火光阴影）
 │   ├─ vfx.gd                        特效：CC0 flipbook、粒子爆散、法阵/预警、闪电带、刀光丝带、墨金书法斩 slash_card / hit_burst、VFX 大包 pack_card、写实加色 add_card、拳脚冲击
 │   ├─ fx_util.gd                    贴图/材质缓存、billboard/贴地 quad
 │   ├─ ui.gd                         菜单、序章、山门 HUD、面板、战斗 HUD（技能槽徽标）、顿悟、暂歇、结算、暗黑后处理
@@ -158,12 +164,12 @@ E:\GODOT\InkImmortal
 │   ├─ compose_hero25d_sheets.py     动作预览拼图
 │   ├─ hero2d_build.py / hero_glb_export.py / hero_build.py   上一代主角脚本（备份）
 │   ├─ world_build.py                妖物与场景 GLB
-│   ├─ gen_textures.py / gen_audio.py / gen_slash_vfx.py（墨金书法斩 6 张）/ gen_vfx_pack.py（VFX 大包 50 张 1024×1024）/ gen_real_vfx.py（Hovl 风格写实加色特效 26 张）
-├─ assets/  models/*.glb · vfx/flip/* · vfx/sprites/* · vfx/slash/*（墨金刀光卡 6 张） · vfx/pack/*（VFX 大包 50 张 + _pack_sheet.png） · vfx/real/*（写实加色 26 张 + _real_sheet.png） · textures/* · audio/*.wav · fonts/*
+│   ├─ gen_textures.py / gen_audio.py / gen_slash_vfx.py（墨金书法斩 6 张）/ gen_vfx_pack.py（VFX 大包 50 张 1024×1024）/ gen_real_vfx.py（Hovl 风格写实加色特效 26 张）/ gen_light_layers.py（法线 2 + 光池/光柱/雾带 3 张）
+├─ assets/  models/*.glb · vfx/flip/* · vfx/sprites/* · vfx/slash/*（墨金刀光卡 6 张） · vfx/pack/*（VFX 大包 50 张 + _pack_sheet.png） · vfx/real/*（写实加色 26 张 + _real_sheet.png） · textures/light/*（光影分层：4 张重打光云海 + _cloud_sheet.png、2 张法线、光池/光柱/雾带 + _light_sheet.png） · textures/* · audio/*.wav · fonts/*
 ├─ docs/design/concept/*.png         设定图（7 张）
 ├─ docs/design/actions/*.png         主角 18 动作多角度拼图（front/side/q45 + 8 向转面）
 ├─ docs/shots/*.png                  实机回归截图（38 张）
-└─ tests/smoke_runner.gd             实机冒烟回归（103 项断言）
+└─ tests/smoke_runner.gd             实机冒烟回归（109 项断言）
 ```
 
 ## UI 设计参考（GamRef MCP）
@@ -180,6 +186,7 @@ E:\GODOT\InkImmortal
 - 光晕贴图：OpenGameArt **“Lens-Flares and Particles” by hackcraft.de**（CC0 1.0）。
 - 字体（SIL OFL 1.1）：Ma Shan Zheng、ZCOOL XiaoWei、ZCOOL KuaiLe、Lilita One。
 - 墨金·书法斩刀光卡（`assets/vfx/slash/`，6 张）、VFX 大包（`assets/vfx/pack/`，50 张）、写实加色特效（`assets/vfx/real/`，26 张）：`tools/gen_slash_vfx.py` / `tools/gen_vfx_pack.py` / `tools/gen_real_vfx.py` 原创程序化绘制（未使用 Mythic Slash VFX、RPG VFX Bundle 等任何付费素材）。
+- 光影分层贴图（`assets/textures/light/`）：法线图、光池、光柱、雾带由 `tools/gen_light_layers.py` 原创程序化绘制；4 张夜景重打光云海绘景由本项目用图像生成模型原创生成（未使用任何第三方素材）。
 - 模型、绑定动画、程序化贴图、音效：本项目脚本原创生成；设定图由图像生成模型按本项目设定绘制。
 
 ## 重新生成资源
@@ -188,7 +195,7 @@ E:\GODOT\InkImmortal
 $env:APPDATA='E:\GODOT\appdata'; $env:LOCALAPPDATA='E:\GODOT\cache'
 $env:TMP='E:\GODOT\temp'; $env:TEMP='E:\GODOT\temp'; $env:PYTHONPATH='E:\GODOT\pylibs'
 
-python 'E:\GODOT\InkImmortal\tools\gen_textures.py'; python 'E:\GODOT\InkImmortal\tools\gen_audio.py'; python 'E:\GODOT\InkImmortal\tools\gen_slash_vfx.py'; python 'E:\GODOT\InkImmortal\tools\gen_vfx_pack.py'; python 'E:\GODOT\InkImmortal\tools\gen_real_vfx.py'
+python 'E:\GODOT\InkImmortal\tools\gen_textures.py'; python 'E:\GODOT\InkImmortal\tools\gen_audio.py'; python 'E:\GODOT\InkImmortal\tools\gen_slash_vfx.py'; python 'E:\GODOT\InkImmortal\tools\gen_vfx_pack.py'; python 'E:\GODOT\InkImmortal\tools\gen_real_vfx.py'; python 'E:\GODOT\InkImmortal\tools\gen_light_layers.py'
 
 $blender = 'E:\GODOT\tools\blender\blender-4.5.2-windows-x64\blender.exe'
 & $blender --background --factory-startup --python 'E:\GODOT\InkImmortal\tools\hero25d_build.py'      # 当前主角 hero.glb（18 动作）
@@ -210,7 +217,7 @@ $env:APPDATA='E:\GODOT\appdata'; $env:LOCALAPPDATA='E:\GODOT\cache'; $env:TMP='E
 
 - 运行前自动清理存档；实机渲染 1280×720，截图写 `docs/shots/`。
 - 覆盖：菜单暗夜环境与后处理 → 序章三页 → 山门闲逛（模型、WASD 实走、Walk 动画、师魂对话、静修台打坐、铸剑炉三件装备、传送阵面板）→ 进战斗（45° 镜头、围墙模型）→ **初始拳脚态（手剑隐藏、背鞘可见）→ 拳脚三连 Punch1/Punch2/Kick3 + 命中扣血 + 不出剑气 + 攒剑意 → 剑意满拔剑 DrawSword → 手剑可见/背鞘隐藏 → 剑三连 Attack1/Attack2/Attack3 + 剑气** → 天雷诀 → 万剑归宗 → 御风步 → 顿悟三选一 → 暂停 → 五重波次（玄台 / 竹林 / 妖将殿）→ Boss 两阶段（<34% 狂怒）→ 胜利结算 → 重开保留山门成长 → 阵亡 → 回山门师魂新台词 → 回主菜单。
-- 最近结果：**103 PASS / 0 FAIL**，38 张实机截图已更新（`docs/shots/01_menu.png … 35_menu_after.png`）。
+- 最近结果：**109 PASS / 0 FAIL**（含新增 6 项光影分层断言：辉光层、光池、光柱、雾带、主火光实时阴影、石地法线），38 张实机截图已更新（`docs/shots/01_menu.png … 35_menu_after.png`）。
 
 ## 导出 Windows 版
 
@@ -224,7 +231,7 @@ $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cac
 - 镜头容器绕 Y 轴**固定在 +45° 方位**，位置 = `cam_focus + (R·0.7071, H, R·0.7071)`：战斗 `R=15.6, H=14.6`（俯角 ≈ 43.1°）；山门/剧情 `R=20.6, H=16.6`（俯角 ≈ 38.9°）。菜单为缓慢环绕机位 `(17+sin·3.4, 16.8, 7+cos·3.4)`。
 - 因为镜头是 45° 斜俯视，**WASD 是屏幕相对**：输入向量投影到镜头右轴 / 前轴后换算成世界方向。
 - 场景为方形围墙院落（`arena.gd::_build_walls`）：四面围墙 + 墙基 + 压顶 + 7 根向场内凸出的壁柱（柱顶垛口、柱础、柱顶火焰）+ 四角楼（基座、塔身、檐口、塔帽、攒尖塔刹、面向场内发光徽记）；另有两根前景框景柱压在镜头近侧角外（可行走半径 13.2 m 之外），强化立体纵深。
-- 主角带一盏暖色随身灯（`hero_light`，战斗 2.25 / 山门 2.45 能量，flicker），让暗色道袍在暗夜地牢里依然清晰可读。
+- 主角带一盏暖色随身灯（`hero_light`，战斗 1.95 / 山门 2.15 能量，flicker），让暗色道袍在暗夜地牢里依然清晰可读，同时收窄范围与衰减、把地面让给火盆光池。
 - 场景色调 MOODS：山门冷蓝紫 / 八卦玄台紫 / 血月竹林青绿 / 妖将殿赤红。
 
 ## 设计取舍与已知说明
