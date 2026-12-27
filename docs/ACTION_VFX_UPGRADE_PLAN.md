@@ -160,6 +160,7 @@
 - P0 ✅：Cosindra 5 条动捕 GLB + `tools/mocap_retarget.py` 重定向（提交 `a55b23a`）。
 - P1a ✅：`Walk / Run / Punch1 / Punch2 / Attack1` 换真人动捕切片 + 三段式命中帧 + 输入缓冲 0.20 s / 取消窗口 0.06 s（提交 `921de73`）；P1b 待做：`Mocap_DodgeRoll` 接御风步、受击 `Hit`、剑 `Attack2/Attack3`、`Kick3` 动捕源。
 - P2 ✅：8 件套全部落地（`main.gd` hitstop/slowmo/trauma/punch(dir)+FOV/impact_frame/hit_was_crit/分层音效；`enemy.gd` 白闪 overlay + 肉感弹缩 + 默认短僵直；`vfx.impact` 方向星爆卡；`ui.gd` `screen_impact` 黑白反相+速度线叠层）。smoke 156/0，exe 已重导出实机到山门，GL 兼容下 impact shader 实拍验证通过。
+- P3 🔄：**P3a 已落地** —— 3D 剑光拖尾 `scripts/sword_trail.gd`（`hand_R` 骨骼驱动的 ImmediateMesh 三角带，剑意 3 档配色，0.17 s 衰减），已在真实渲染探针中确认骨骼采样随挥砍移动（剑尖 y 0.29 → 2.41 → 0.16）并绘制；余下：Blender 烘焙 flipbook 命中序列、命中 5 层配方统一封装、BOSS 大招演出。
 
 ## 5. 需要用户配合的 2 件事
 1. **Mixamo 需要 Adobe 账号登录**（免费）——可让内置浏览器登一次，或用户自己下载 FBX 到我指定目录；

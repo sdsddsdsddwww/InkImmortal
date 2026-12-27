@@ -152,6 +152,7 @@
   6. **分层音效 + 暴击金环**：拳击 `sfx_hit` 降调闷响（重击叠 0.62 低八度 `sfx_slash` 低频层），剑招 `sfx_sword_hit` 多音高；**暴击**叠 1.75 倍 `sfx_sword_ring` 金属泛音 + 1.8 m 金色 `ring_pulse`。
   7. **暴击飘字**：暖金放大 + `!`（既有逻辑，`hit_was_crit` 标记贯通整段判定）。
   8. **Impact Frame 顿帧定格**：`ui.screen_impact(dur)` 用独立 CanvasLayer 30 + `hint_screen_texture` shader 做整屏**黑白反相 + 径向速度线**，仅 1–3 帧（重击暴击 0.05 s + 慢动作 0.08 s；首领伏诛 0.07 s + 0.16 s）；GL 兼容下已实机验证可编译、可见、自动隐藏。
+- **P3a 3D 剑光拖尾（`scripts/sword_trail.gd` + `hero.gd:_tick_trail`）**：不再只靠 2D 贴卡 —— 挥剑（Attack1/2/3/Heavy）时每帧从骨架 `hand_R` 骨骼取剑身内缘与剑尖的世界坐标，用 ImmediateMesh 三角带拼出真实 3D 剑光（内缘淡、剑尖亮，0.17 s 内二次方衰减淡出，加色混合，`top_level` 直接写世界空间），剑意 0 层青白 → 1 层霜白 → ≥2 层鎏金；收剑/移动即停止采样让残影自然消散。静止姿态剑尖/剑柄偏移由 `get_bone_global_rest(hand_R)` 反推（hero_ml.glb 剑尖 y≈0、剑柄 y≈0.80）。
 - 命中反馈其余部分：暖金冲击 `vfx.impact` + 火星 + 墨滴、伤害数字暖白色放大；Punch2 额外 punch(0.14)。拳脚**不产生刀光**，只有拳风；Kick3 才有金色腿风弧。
 - 剑招才有青白月牙刀光 / 突刺残影 / 剑气弹道；`DrawSword` 完成瞬间剑鸣 + 青环 + 14 号 flipbook 爆发 +「剑出鞘！」浮动字。
 

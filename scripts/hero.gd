@@ -140,6 +140,12 @@ var _frozen := false
 # 延迟命中帧（前摇结束才结算伤害与刀光）
 var _hit_t := 0.0
 var _hit_cb := Callable()
+# ---- P3 3D 剑光拖尾：手掌骨骼 hand_R 驱动的剑尖/剑身世界空间采样 ----
+var trail: SwordTrail = null
+var _skel: Skeleton3D = null
+var _hand_bone := -1
+var _tip_local := Vector3.ZERO
+var _hilt_local := Vector3.ZERO
 # 攻击键输入缓冲
 var buffer_atk := 0.0
 
@@ -152,6 +158,20 @@ func setup(m: Node) -> void:
 	anim = model.find_child("AnimationPlayer", true, false)
 	sword_mesh = model.find_child("HeroSword", true, false)
 	sheath_mesh = model.find_child("HeroSheath", true, false)
+	# P3 剑光拖尾：从骨架 hand_R 骨骼反推剑尖/剑柄在手掌局部空间的偏移（hero_ml.glb 静止姿态：剑尖 y≈0.0、剑柄 y≈0.80）
+	_skel = model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if _skel == null:
+		for ch in model.find_children("*", "Skeleton3D", true, false):
+			_skel = ch as Skeleton3D
+			break
+	if _skel != null:
+		_hand_bone = _skel.find_bone("hand_R")
+		if _hand_bone >= 0:
+			var rest_inv: Transform3D = _skel.get_bone_global_rest(_hand_bone).affine_inverse()
+			_tip_local = rest_inv * Vector3(-0.21, 0.0, 0.03)
+			_hilt_local = rest_inv * Vector3(-0.21, 0.80, 0.03)
+		trail = SwordTrail.new()
+		add_child(trail)
 	_set_sword_in_hand(false)
 	if anim != null:
 		for nm in ["Idle", "Walk", "Run", "Meditate"]:
@@ -243,6 +263,8 @@ func reset_run() -> void:
 	_set_sword_in_hand(false)
 	_hit_t = 0.0
 	_hit_cb = Callable()
+	if trail != null:
+		trail.clear_now()
 	buffer_atk = 0.0
 
 	position = Vector3.ZERO
@@ -335,6 +357,8 @@ func reset_hub(pos: Vector3) -> void:
 	_clear_swords(false)
 	_hit_t = 0.0
 	_hit_cb = Callable()
+	if trail != null:
+		trail.clear_now()
 	buffer_atk = 0.0
 	if anim != null:
 		_anim_speed = 1.0
@@ -473,7 +497,29 @@ func tick(dt: float) -> void:
 		if meteor_t <= 0.0:
 			_cast_meteor()
 			meteor_t = meteor_every
+	_tick_trail()
 	_update_anim()
+
+
+## 3D 剑光拖尾：持剑挥砍（Attack1/2/3/Heavy）期间每帧沿 hand_R 骨骼取剑身内缘与剑尖世界坐标，
+## 剑意越满拖尾越金（0 层青白 → 3 层鎏金），不挥砍即停止采样让残影自然淡出
+func _tick_trail() -> void:
+	if trail == null or _skel == null or _hand_bone < 0 or not is_instance_valid(_skel):
+		return
+	var swinging: bool = _sword_in_hand and not dead and (cur_anim == "Attack1" or cur_anim == "Attack2" or cur_anim == "Attack3" or cur_anim == "Heavy")
+	if not swinging:
+		trail.stop()
+		return
+	var g: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_hand_bone)
+	var hilt: Vector3 = g * _hilt_local
+	var tip: Vector3 = g * _tip_local
+	var inner: Vector3 = hilt.lerp(tip, 0.12)
+	var col: Color = Color(0.62, 0.92, 1.0, 1.0)
+	if sword_charge >= 2:
+		col = Color(1.0, 0.84, 0.42, 1.0)
+	elif sword_charge == 1:
+		col = Color(0.82, 0.95, 1.0, 1.0)
+	trail.push_point(inner, tip, col)
 
 
 func _tick_hub(dt: float) -> void:
@@ -934,6 +980,8 @@ func _die() -> void:
 	sword_stance_t = 0.0
 	_hit_t = 0.0
 	_hit_cb = Callable()
+	if trail != null:
+		trail.clear_now()
 	buffer_atk = 0.0
 	_clear_swords(false)
 	if anim != null:
