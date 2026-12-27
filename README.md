@@ -1,6 +1,6 @@
 # 墨仙途 Ink Immortal
 
-中国仙侠版《哈迪斯》：**手绘写实、暗夜地牢色调、45° 斜俯视 2.5D 修仙肉鸽（Roguelike）**。Godot 4.8（Forward+ / Vulkan）制作，Blender 4.5.2 建模与动画，技能特效取自网络 CC0 资源库。
+中国仙侠版《哈迪斯》：**手绘写实、暗夜地牢色调、45° 斜俯视 2.5D 修仙肉鸽（Roguelike）**。Godot 4.8 制作，Blender 4.5.2 建模与动画，技能特效取自网络 CC0 资源库。
 
 十年前血夜，血蚀魔宗宗主墨渊麾下的**墨甲妖将**血洗青云剑宗满门三百一十七口，师父玄清真人燃魂封山、把小徒弟云逸送下山。十年后云逸归来——**先在山门闲逛**（参拜师魂、静修台打坐修炼、铸剑炉淬炼兵刃），准备妥当再踏入古传送阵直入妖渊，五重妖潮一路打到妖将殿，**斩杀墨甲妖将，雪这笔血仇**。
 
@@ -10,10 +10,8 @@
 
 ## 直接运行
 
-- Windows：双击 **`启动墨仙途-独显.bat`**（`build/` 里也放了一份）——用 Forward+ (Vulkan) 在独显 NVIDIA GTX 1650 上跑（实测垂直同步 60 帧锁满）。
-- `build/InkImmortal.exe` 是单文件可执行（已内嵌 pck，~161 MB，无需安装）；直接双击时引擎在本机会默认挑到核显 Intel UHD 630（Forward+ 下只有 15~25 帧），所以建议走上面的独显启动器。换到别的电脑若 0 号设备不是独显，直接双击 `InkImmortal.exe` 让引擎自选即可。
-- 渲染管线：**Forward+（Vulkan 1.x）**，需显卡支持 Vulkan；详见下文「渲染管线（Forward+）」。
-- 从源码运行：`Godot_v4.8-stable_win64_console.exe --gpu-index 0 --path E:\GODOT\InkImmortal`
+- Windows：双击 `build/InkImmortal.exe`（单文件，已内嵌 pck，无需安装）。
+- 从源码运行：`Godot_v4.8-stable_win64_console.exe --path E:\GODOT\InkImmortal`
 
 ## 操作
 
@@ -149,8 +147,7 @@
 
 ```
 E:\GODOT\InkImmortal
-├─ 启动墨仙途-独显.bat             独显启动器：InkImmortal.exe --gpu-index 0（build/ 内有副本）
-├─ build/InkImmortal.exe            导出 Windows 单文件可执行（~161 MB，Forward+ 版）
+├─ build/InkImmortal.exe            导出 Windows 单文件可执行（~130 MB）
 ├─ scenes/main.tscn                  主场景
 ├─ scripts/
 │   ├─ main.gd                       主控：状态机（menu/story/hub/playing/draft/paused/dying/ending/result）、45° 镜头、山门面板与成长、妖潮与 Boss、神通、弹道、顿悟、存档、HUD 推送、hitstop/punch/shake
@@ -215,12 +212,12 @@ python 'E:\GODOT\InkImmortal\tools\compose_hero25d_sheets.py'                   
 
 ```powershell
 $env:APPDATA='E:\GODOT\appdata'; $env:LOCALAPPDATA='E:\GODOT\cache'; $env:TMP='E:\GODOT\temp'; $env:TEMP='E:\GODOT\temp'
-& 'E:\GODOT\Godot_v4.8-stable_win64_console.exe' --gpu-index 0 --path 'E:\GODOT\InkImmortal' --script res://tests/smoke_runner.gd
+& 'E:\GODOT\Godot_v4.8-stable_win64_console.exe' --path 'E:\GODOT\InkImmortal' --script res://tests/smoke_runner.gd
 ```
 
 - 运行前自动清理存档；实机渲染 1280×720，截图写 `docs/shots/`。
 - 覆盖：菜单暗夜环境与后处理 → 序章三页 → 山门闲逛（模型、WASD 实走、Walk 动画、师魂对话、静修台打坐、铸剑炉三件装备、传送阵面板）→ 进战斗（45° 镜头、围墙模型）→ **初始拳脚态（手剑隐藏、背鞘可见）→ 拳脚三连 Punch1/Punch2/Kick3 + 命中扣血 + 不出剑气 + 攒剑意 → 剑意满拔剑 DrawSword → 手剑可见/背鞘隐藏 → 剑三连 Attack1/Attack2/Attack3 + 剑气** → 天雷诀 → 万剑归宗 → 御风步 → 顿悟三选一 → 暂停 → 五重波次（玄台 / 竹林 / 妖将殿）→ Boss 两阶段（<34% 狂怒）→ 胜利结算 → 重开保留山门成长 → 阵亡 → 回山门师魂新台词 → 回主菜单。
-- 最近结果：**109 PASS / 0 FAIL（Forward+ / Vulkan 1.4.357 / NVIDIA GeForce GTX 1650 · Device #0）**，含 6 项光影分层断言（辉光层、光池、光柱、雾带、主火光实时阴影、石地法线）；38 张实机截图已用 Forward+ 重新实拍（`docs/shots/01_menu.png … 35_menu_after.png`）。
+- 最近结果：**109 PASS / 0 FAIL**（含新增 6 项光影分层断言：辉光层、光池、光柱、雾带、主火光实时阴影、石地法线），38 张实机截图已更新（`docs/shots/01_menu.png … 35_menu_after.png`）。
 
 ## 导出 Windows 版
 
@@ -228,16 +225,6 @@ $env:APPDATA='E:\GODOT\appdata'; $env:LOCALAPPDATA='E:\GODOT\cache'; $env:TMP='E
 $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cache'
 & 'E:\GODOT\Godot_v4.8-stable_win64_console.exe' --headless --path 'E:\GODOT\InkImmortal' --export-release "Windows Desktop" 'E:\GODOT\InkImmortal\build\InkImmortal.exe'
 ```
-
-导出后把根目录的 `启动墨仙途-独显.bat` 复制一份进 `build/`；验收：`build\启动墨仙途-独显.bat` 双击即玩（或 `InkImmortal.exe --gpu-index 0 --write-movie <目录>/frame.png --fixed-fps 6 --quit-after 16` 抓帧核对画面）。
-
-## 渲染管线（Forward+）
-
-- `project.godot`：`renderer/rendering_method="forward_plus"`、`config/features=("4.8","Forward Plus")`（mobile 覆盖保留 `gl_compatibility`）。
-- **辉光重调**（`scripts/main.gd::_build_world`）：Forward+ 的 HDR 辉光比 Compatibility 更亮更散，原参数会把竹林红雾、香炉烟团吹成白块；现为 `glow_intensity 0.30 / glow_strength 0.95 / glow_bloom 0.02 / glow_hdr_threshold 1.25`，火盆焰心、符阵、加色刀光溢出柔光而雾气不再过曝。
-- **SSAO 环境光遮蔽**：`ssao_enabled=true、radius 1.4、intensity 1.8、power 1.5`，墙根、柱脚、石缝有接触阴影，立体感更强（Compatibility 下该设置自动忽略）。
-- **帧率**（本机 i5-9300H + GTX 1650 4GB + Intel UHD 630）：Forward+ 初测关 vsync 吞吐 GTX 1650（`--gpu-index 0`）菜单 224 / 山门 181 / 玄台 213 / 竹林 157 / 妖将殿 208 fps，开 vsync 60.0 锁满；本次加 SSAO 后冒烟实拍各场景 40~60 fps。核显 UHD 630 跑 Forward+ 只有 15~25 fps，故提供独显启动器。
-- 需要 Vulkan 显卡；老机器/无独显可把 `renderer/rendering_method` 改回 `gl_compatibility`（旧版核显 24~35 fps）。
 
 ## 镜头与取景（45° 斜俯视）
 
@@ -253,4 +240,4 @@ $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cac
 - **拔剑触发方式**（拳脚命中攒 3 层剑意 → 按 R / 右键出鞘，持续 9 秒）是本作自定的节奏设计：保证「平时只能用拳脚，特定准备（蓄满剑意）才拔剑」，也让拳脚三连有明确的正反馈。
 - 角色为分段刚性蒙皮（每部件一个顶点组）+ 关键姿态插值 + 程序化摆动；在暗色写实低多边形风格下轮廓清晰，便于 Blender 脚本稳定重建与批量烘焙。
 - 顿悟、暂歇、结算期间世界完全冻结（实体由 `main.gd` 手动 `tick(dt)` 驱动）。
-- 渲染器为 **Forward+（Vulkan）**：本机独显 GTX 1650（`--gpu-index 0`）开垂直同步稳定 60 fps；核显 Intel UHD 630 跑 Forward+ 只有 15~25 fps，所以入口是 `启动墨仙途-独显.bat`。命中顿帧时画面会短暂停住属刻意设计。
+- 本机核显 Intel UHD 630 下帧率约 22–42 fps；命中顿帧时画面会短暂停住属刻意设计。

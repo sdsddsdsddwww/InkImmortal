@@ -276,18 +276,12 @@ func _build_world() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.98
 	# 光影分层 · 辉光层：高亮（火盆焰心/符阵/加色特效贴图）溢出柔光，暗部保持沉黑
-	# Forward+ 下辉光按 HDR 计算，比 Compatibility 更亮更散，阈值抬高、强度收小，避免雾带/烟团被吹成白块
 	env.glow_enabled = true
-	env.glow_intensity = 0.30
-	env.glow_strength = 0.95
-	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 1.25
+	env.glow_intensity = 0.45
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.1
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	# Forward+ 专属：SSAO 屏幕空间环境光遮蔽（墙根/柱脚/石缝接触阴影，Compatibility 下自动忽略）
-	env.ssao_enabled = true
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.8
-	env.ssao_power = 1.5
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.055, 0.050, 0.105)
 	env.fog_density = 0.0105
