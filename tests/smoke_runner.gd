@@ -380,7 +380,7 @@ func _run() -> void:
 			walked = true
 			break
 		_steer_to(mp)
-		if main.hero.cur_anim == "Walk":
+		if main.hero.cur_anim == "Walk" or main.hero.cur_anim == "Run":
 			saw_walk_anim = true
 		if not walk_shot and Time.get_ticks_msec() - walk_t0 > 1100:
 			walk_shot = true
@@ -389,7 +389,7 @@ func _run() -> void:
 	_release_moves()
 	await _wait(0.25)
 	_check(walked, "hub: WASD 实走抵达师魂处", "pos=" + str(main.hero.position))
-	_check(saw_walk_anim, "hub: 行走时播放 Walk 帧动作", "anim=" + str(main.hero.cur_anim))
+	_check(saw_walk_anim, "hub: 行走时播放动捕走/跑帧动作（Walk/Run）", "anim=" + str(main.hero.cur_anim))
 	_check(main.nearest_hub == "master", "hub: 交互检测识别到师魂", "nearest=" + str(main.nearest_hub))
 	_check(main.ui.prompt_panel.visible and main.ui.prompt_label.text.begins_with("F"), "hub: 交互提示出现", main.ui.prompt_label.text)
 	await _shot("07_hub_master_prompt")
@@ -687,6 +687,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	_set_action("attack", false)
+	await _wait(0.25)  # 动捕 Attack1 命中帧在 0.248s：等落点再抓刀光
 	await _shot("18c_sword_slash")
 	_check(main.hero.cur_anim == "Attack1" or main.hero.atk_idx == 1, "出鞘后: 左键第一段为剑招 Attack1（斜劈）", "anim=%s idx=%d" % [main.hero.cur_anim, main.hero.atk_idx])
 	await _wait(0.3)
@@ -1035,3 +1036,5 @@ func _upgrades_total() -> int:
 	for k in main.upgrade_levels:
 		n += int(main.upgrade_levels[k])
 	return n
+
+

@@ -57,13 +57,22 @@ SRC_CHILD = {
     "thigh_r": "calf_r", "calf_r": "foot_r", "foot_r": "ball_r",
 }
 
-# (action name, file, loop, in_place, speed)
+# (action name, file, loop, in_place, src_start, src_end)  src_start/end = source frame index (None = whole clip)
+# 切片依据（tools 目录下 analyze 脚本实测的脚速/手速峰值）：
+#   Walk   f94..f124 (30f = 1.25s 一个双步循环, 实测 1.22 m/s)
+#   Run    f65..f86  (21f = 0.875s 一个双步循环, 实测 2.68 m/s)
+#   Punch1 f8..f18   (左刺拳：f14 完全伸展 = 0.25s 命中帧)
+#   Punch2 f16..f30  (右重拳：f22 完全伸展 = 0.25s 命中帧)
+#   Attack1 f10..f32 (动捕挥剑斜劈：f21 挥速峰值 = 0.458s 命中帧, 切片长 0.92s)
+# 同名覆盖 hero.glb 里旧的脚本硬摆 Walk / Run / Punch1 / Punch2
 CLIPS = [
-    ("Mocap_Walk", "walk_forward_take0.glb", True, True),
-    ("Mocap_Jog", "jog_forward_take1.glb", True, True),
-    ("Mocap_PunchCombo", "punch_combo_take9.glb", False, True),
-    ("Mocap_SwordSlash", "sword_slash_take3.glb", False, True),
-    ("Mocap_DodgeRoll", "dodge_roll_take0.glb", False, True),
+    ("Walk", "walk_forward_take0.glb", True, True, 94, 124),
+    ("Run", "jog_forward_take1.glb", True, True, 65, 86),
+    ("Punch1", "punch_combo_take9.glb", False, True, 8, 18),
+    ("Punch2", "punch_combo_take9.glb", False, True, 16, 30),
+    ("Attack1", "sword_slash_take3.glb", False, True, 10, 32),
+    ("Mocap_SwordSlash", "sword_slash_take3.glb", False, True, None, None),
+    ("Mocap_DodgeRoll", "dodge_roll_take0.glb", False, True, None, None),
 ]
 
 
@@ -143,7 +152,8 @@ def main():
     for pb in hero_arm.pose.bones:
         pb.rotation_mode = "QUATERNION"
 
-    for clip_name, fname, loop, in_place in CLIPS:
+    for clip_spec in CLIPS:
+        clip_name, fname, loop, in_place, src_a, src_b = clip_spec
         if only and clip_name not in only:
             continue
         path = os.path.join(MOCAP_DIR, fname)
@@ -156,8 +166,11 @@ def main():
         src_act = src_arm.animation_data.action if src_arm.animation_data else None
         # scene fps was 24 before import; sample by frame range
         f0, f1 = src_act.frame_range
-        n_frames = int(round(f1 - f0))
-        print("SRC", clip_name, fname, "frames", f0, f1, "n", n_frames, flush=True)
+        n_src = int(round(f1 - f0))
+        s0 = 0 if src_a is None else int(src_a)
+        s1 = n_src if src_b is None else int(src_b)
+        n_frames = s1 - s0
+        print("SRC", clip_name, fname, "frames", f0, f1, "n", n_src, "slice", s0, s1, "len", n_frames, flush=True)
 
         # source rest data
         S_REST = {b.name: (src_arm.matrix_world @ b.matrix_local).to_3x3().normalized() for b in src_arm.data.bones}
@@ -186,9 +199,15 @@ def main():
         scale = (world_head(hero_arm, "hips").z - world_head(hero_arm, "root").z) / max(1e-4, hips_world_rest.z - S_REST_POS["root"].z)
         print("  scale %.3f" % scale, flush=True)
 
+        old_act = bpy.data.actions.get(clip_name)
+        if old_act is not None:
+            # 同名旧动作（hero.glb 里脚本硬摆的 Walk/Run/Punch1/Punch2）由动捕切片替换
+            if hero_arm.animation_data and hero_arm.animation_data.action == old_act:
+                hero_arm.animation_data.action = None
+            bpy.data.actions.remove(old_act)
         act = new_action(hero_arm, clip_name)
         for k in range(n_frames + 1):
-            f_src = f0 + k  # both 24 fps
+            f_src = f0 + s0 + k  # both 24 fps
             scene.frame_set(int(math.floor(f_src)), subframe=f_src - math.floor(f_src))
             deps = bpy.context.evaluated_depsgraph_get()
             src_eval = src_arm.evaluated_get(deps)
@@ -235,9 +254,9 @@ def main():
                 w_rot[bname] = R_w
 
             for pb in hero_arm.pose.bones:
-                pb.keyframe_insert("rotation_quaternion", frame=k + 1)
+                pb.keyframe_insert("rotation_quaternion", frame=k)
                 if pb.name == "hips":
-                    pb.keyframe_insert("location", frame=k + 1)
+                    pb.keyframe_insert("location", frame=k)
         # clean up imported source objects
         for o in new_objs:
             bpy.data.objects.remove(o, do_unlink=True)
@@ -280,3 +299,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+

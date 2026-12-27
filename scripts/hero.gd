@@ -8,13 +8,16 @@ class_name Hero
 
 signal died
 
-const HERO_SCENE := preload("res://assets/models/hero.glb")
+const HERO_SCENE := preload("res://assets/models/hero_ml.glb")
 const SWORD_SCENE := preload("res://assets/models/sword.glb")
 const BOUND := 13.2
 const HUB_BOUND := 14.4
-## Blender 实测自然步速：Walk 步幅 0.775m ×2 / 1.0s 周期；Run 步幅 1.162m ×2 / 0.667s 周期
-const NAT_WALK := 1.55
-const NAT_RUN := 3.485
+## 动捕实测自然步速（Cosindra 切片循环，脚速与位移严格匹配 → 不打滑）
+## Walk f94..124：30f/24fps=1.25s 双步循环、前移 1.52m → 1.22 m/s；Run f65..86：21f=0.875s、前移 2.35m → 2.68 m/s
+const NAT_WALK := 1.22
+const NAT_RUN := 2.68
+## 走/跑切换速度阈值（约 Walk 的 1.5 倍）
+const WALK_MAX_SPEED := 1.83
 const HUB_WALK_SPEED := 2.9
 const ACCEL := 34.0
 const DECEL := 42.0
@@ -22,6 +25,14 @@ const SWORD_CHARGE_MAX := 3
 const SWORD_STANCE_TIME := 9.0
 const ONESHOTS := ["Punch1", "Punch2", "Kick3", "DrawSword", "Sheathe", "Attack1", "Attack2", "Attack3", "Cast", "Dash", "Hit", "Victory"]
 const ACTION_SPEED := {"Punch1": 1.95, "Punch2": 1.8, "Kick3": 1.7, "DrawSword": 1.3, "Sheathe": 1.35, "Attack1": 1.55, "Attack2": 1.55, "Attack3": 1.28, "Cast": 1.05, "Dash": 1.0, "Hit": 1.0}
+## 拳脚三段：前摇→命中帧→收招（hit = 从按下到命中帧的秒数，取自动捕手速峰值帧）
+const FIST_HIT_DELAY := [0.128, 0.139, 0.12]
+## 输入缓冲：冷却中按下的攻击键保留 0.2s，冷却结束立刻打出（取消窗口提前 0.06s 接招）
+const INPUT_BUFFER_TIME := 0.20
+const CANCEL_WINDOW := 0.06
+## 剑第一段：动捕 Attack1 切片（0.917s / 命中帧 0.458s）播放倍率与命中延迟
+const SWORD_ATK1_SPEED := 1.85
+const SWORD_ATK1_HIT := 0.248
 const REALMS := ["炼气一层", "炼气二层", "炼气三层", "炼气四层", "炼气五层", "炼气六层", "炼气七层",
 	"炼气八层", "炼气九层", "筑基初期", "筑基中期", "筑基后期", "金丹初期", "金丹中期", "金丹后期",
 	"元婴初期", "元婴中期", "化神初期"]
@@ -126,6 +137,11 @@ var hub_mode := false
 var meditating := false
 var _anim_speed := 1.0
 var _frozen := false
+# 延迟命中帧（前摇结束才结算伤害与刀光）
+var _hit_t := 0.0
+var _hit_cb := Callable()
+# 攻击键输入缓冲
+var buffer_atk := 0.0
 
 
 func setup(m: Node) -> void:
@@ -225,6 +241,9 @@ func reset_run() -> void:
 	sword_stance_t = 0.0
 	sword_draw_pending = 0.0
 	_set_sword_in_hand(false)
+	_hit_t = 0.0
+	_hit_cb = Callable()
+	buffer_atk = 0.0
 
 	position = Vector3.ZERO
 	rotation = Vector3.ZERO
@@ -314,6 +333,9 @@ func reset_hub(pos: Vector3) -> void:
 	sword_draw_pending = 0.0
 	_set_sword_in_hand(false)
 	_clear_swords(false)
+	_hit_t = 0.0
+	_hit_cb = Callable()
+	buffer_atk = 0.0
 	if anim != null:
 		_anim_speed = 1.0
 		anim.speed_scale = 1.0
@@ -365,6 +387,15 @@ func tick(dt: float) -> void:
 	atk_chain_t = maxf(0.0, atk_chain_t - dt)
 	if atk_chain_t <= 0.0:
 		atk_idx = 0
+	# 延迟命中帧：前摇走完才结算（顿帧/冻结期间不推进）
+	if _hit_t > 0.0:
+		_hit_t -= dt
+		if _hit_t <= 0.0:
+			var cb: Callable = _hit_cb
+			_hit_cb = Callable()
+			if cb.is_valid() and not dead:
+				cb.call()
+	buffer_atk = maxf(0.0, buffer_atk - dt)
 	thunder_t = maxf(0.0, thunder_t - dt)
 	swords_t = maxf(0.0, swords_t - dt)
 	dash_t = maxf(0.0, dash_t - dt)
@@ -467,16 +498,22 @@ func _tick_hub(dt: float) -> void:
 	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(1.0 - exp(-11.0 * dt), 0.0, 1.0))
 	if anim == null or action_lock > 0.0:
 		return
+	var spd := _vel.length()
 	var want := "Idle"
 	var sp := 1.0
 	if meditating:
 		want = "Meditate"
 	elif is_moving:
-		want = "Walk"
-		sp = clampf(_vel.length() / NAT_WALK, 0.55, 2.3)
+		# 慢走用动捕 Walk、快走/小跑用动捕 Run；播放速率 = 地面速度 / 动捕实测步速
+		if spd <= WALK_MAX_SPEED:
+			want = "Walk"
+			sp = clampf(spd / NAT_WALK, 0.6, 1.6)
+		else:
+			want = "Run"
+			sp = clampf(spd / NAT_RUN, 0.68, 2.2)
 	if cur_anim != want or not anim.is_playing():
 		play_loop(want, 0.18)
-	if want == "Walk":
+	if want == "Walk" or want == "Run":
 		_anim_speed = sp
 		if not _frozen:
 			anim.speed_scale = sp
@@ -510,7 +547,14 @@ func _move_input_world() -> Vector3:
 
 
 func _try_input(_mv: Vector3) -> void:
-	if Input.is_action_pressed("attack") and atk_t <= 0.0:
+	if Input.is_action_pressed("attack"):
+		if atk_t <= 0.0 and action_lock <= 0.02:
+			_cast_slash()
+		else:
+			# 攻击键按下落在冷却/收招里 → 记入输入缓冲，窗口一开立刻接招
+			buffer_atk = INPUT_BUFFER_TIME
+	elif buffer_atk > 0.0 and atk_t <= CANCEL_WINDOW and action_lock <= 0.03:
+		buffer_atk = 0.0
 		_cast_slash()
 	if Input.is_action_just_pressed("sword_draw"):
 		_try_draw_sword()
@@ -585,19 +629,20 @@ func _add_sword_charge(n: int) -> void:
 # SKILLS — 平时拳脚三连（攒剑意），出鞘后剑三连
 # ===========================================================================
 func _cast_slash() -> void:
+	buffer_atk = 0.0
 	if sword_stance_t > 0.0:
 		_cast_sword_combo()
 	else:
 		_cast_fist_combo()
 
 
-## 拳脚三连：左刺拳 → 右重拳 → 鞭腿侧踹。拳拳到肉：垫步进身 + 顿帧 + 震屏 + 暖金冲击 + 闷响
+## 拳脚三连：左刺拳 → 右重拳 → 鞭腿侧踹。三段式：按下 = 前摇起手 + 垫步，命中帧才出拳风/结算伤害，
+## 收招阶段可被输入缓冲提前取消接下一段。命中帧时刻取自动捕手速峰值（Punch1 f14 / Punch2 f22）。
 func _cast_fist_combo() -> void:
 	var step := atk_idx
 	atk_idx = (atk_idx + 1) % 3
 	atk_chain_t = 0.95
 	var base_dmg: float = atk_dmg * qi_mult * mult()
-	var n := 0
 	if step == 2:
 		# 第三段 · 右鞭腿侧踹：短促暴冲 + 高伤 + 强击退 + 金色腿风
 		atk_t = 0.54
@@ -605,28 +650,44 @@ func _cast_fist_combo() -> void:
 		lunge_t = 0.12
 		lunge_dir = face_dir
 		lunge_speed = 9.5
-		main.sfx("sfx_slash", 0.34, 1.5)
-		main.vfx.slash_arc(position, face_dir, 2.55, 116.0, Color(1.0, 0.84, 0.56), 0.0, 0.2, 14.0)
-		# 墨金书法斩 · 鞭腿重弧
-		main.vfx.slash_card("slash_heavy", position, face_dir, 3.5, false, 0.28, Color(1.0, 0.96, 0.88), 14.0)
-		main.vfx.pack_card("melee_kick_arc", position, face_dir, 3.9, 0.26, Color(1.0, 0.95, 0.86), 0.0, 1.05, 0.45)
-		main.vfx.add_card("real_slash_trail", position, face_dir, 3.8, 0.24, Color(1.0, 0.88, 0.66), 0.0, 1.06, 0.5)
-		n = main.melee_arc(position + face_dir * 1.0, face_dir, 2.6, 60.0, base_dmg * 1.95, {
-			"kind": "fist", "hit_vfx": "fist", "knock": 8.6, "big": true, "fist": true,
-		})
+		_schedule_hit(float(FIST_HIT_DELAY[2]), _fist_hit_kick.bind(base_dmg))
 	else:
 		# 第一段 左刺拳 / 第二段 右重拳：垫步进身，贴身短打
 		atk_t = 0.3 if step == 0 else 0.35
-		play_action("Punch1" if step == 0 else "Punch2", 0.2 if step == 0 else 0.24, float(ACTION_SPEED["Punch1"]) if step == 0 else float(ACTION_SPEED["Punch2"]))
+		var aspd: float = float(ACTION_SPEED["Punch1"]) if step == 0 else float(ACTION_SPEED["Punch2"])
+		play_action("Punch1" if step == 0 else "Punch2", 0.2 if step == 0 else 0.24, aspd)
 		lunge_t = 0.075 if step == 0 else 0.1
 		lunge_dir = face_dir
 		lunge_speed = 6.0 if step == 0 else 7.6
-		main.sfx("sfx_slash", 0.22 if step == 0 else 0.28, 1.9 if step == 0 else 1.72)
-		n = main.melee_arc(position + face_dir * (0.72 if step == 0 else 0.86), face_dir, 2.0 if step == 0 else 2.2, 54.0 if step == 0 else 66.0, base_dmg * (1.08 if step == 0 else 1.34), {
-			"kind": "fist", "hit_vfx": "fist", "knock": 3.0 if step == 0 else 5.2, "big": false, "fist": true,
-		})
-		if step == 1:
-			main.punch(0.14)
+		_schedule_hit(float(FIST_HIT_DELAY[step]), _fist_hit_punch.bind(step, base_dmg))
+
+
+func _schedule_hit(delay: float, cb: Callable) -> void:
+	_hit_t = delay
+	_hit_cb = cb
+
+
+func _fist_hit_punch(step: int, base_dmg: float) -> void:
+	main.sfx("sfx_slash", 0.22 if step == 0 else 0.28, 1.9 if step == 0 else 1.72)
+	var n: int = main.melee_arc(position + face_dir * (0.72 if step == 0 else 0.86), face_dir, 2.0 if step == 0 else 2.2, 54.0 if step == 0 else 66.0, base_dmg * (1.08 if step == 0 else 1.34), {
+		"kind": "fist", "hit_vfx": "fist", "knock": 3.0 if step == 0 else 5.2, "big": false, "fist": true,
+	})
+	if step == 1:
+		main.punch(0.14)
+	if n > 0:
+		_add_sword_charge(2 if n >= 2 else 1)
+
+
+func _fist_hit_kick(base_dmg: float) -> void:
+	main.sfx("sfx_slash", 0.34, 1.5)
+	main.vfx.slash_arc(position, face_dir, 2.55, 116.0, Color(1.0, 0.84, 0.56), 0.0, 0.2, 14.0)
+	# 墨金书法斩 · 鞭腿重弧
+	main.vfx.slash_card("slash_heavy", position, face_dir, 3.5, false, 0.28, Color(1.0, 0.96, 0.88), 14.0)
+	main.vfx.pack_card("melee_kick_arc", position, face_dir, 3.9, 0.26, Color(1.0, 0.95, 0.86), 0.0, 1.05, 0.45)
+	main.vfx.add_card("real_slash_trail", position, face_dir, 3.8, 0.24, Color(1.0, 0.88, 0.66), 0.0, 1.06, 0.5)
+	var n: int = main.melee_arc(position + face_dir * 1.0, face_dir, 2.6, 60.0, base_dmg * 1.95, {
+		"kind": "fist", "hit_vfx": "fist", "knock": 8.6, "big": true, "fist": true,
+	})
 	if n > 0:
 		_add_sword_charge(2 if n >= 2 else 1)
 
@@ -654,17 +715,16 @@ func _cast_sword_combo() -> void:
 		main.vfx.slash_card("slash_thrust", position, face_dir, 5.0, false, 0.24, Color(1.0, 0.97, 0.88), 0.0, 1.0, 0.9)
 		main.sfx("sfx_slash", 0.62, 0.86)
 		main.punch(0.20)
+	elif step == 0:
+		# 第一段 · 斜劈：动捕挥剑（f10..f32 切片，0.458s 落点），命中帧才结算刀光与伤害
+		atk_t = 0.42
+		play_action("Attack1", 0.30, SWORD_ATK1_SPEED)
+		_schedule_hit(SWORD_ATK1_HIT, _sword_slash_hit.bind(0, -20.0, base_dmg))
 	else:
+		# 第二段 · 反撩：旧脚本动作 + 反手翻腕金弧
 		atk_t = atk_cd
-		play_action("Attack1" if step == 0 else "Attack2", 0.24, float(ACTION_SPEED["Attack1"]))
-		var tilt: float = -20.0 if step == 0 else 16.0
-		# 墨金书法斩 · 斜劈（正手金弧）/ 反撩（反手镜像金弧）
-		main.vfx.slash_card("slash_gold", position, face_dir, 3.8, step == 1, 0.30, Color(1.0, 0.97, 0.9), 16.0 if step == 0 else -16.0)
-		main.melee_arc(position + face_dir * 0.35, face_dir, 2.95, 72.0, base_dmg * 1.15, {
-			"kind": "slash", "hit_vfx": "slash", "knock": 4.2, "big": false, "tilt": tilt, "arc_span": 132.0,
-			"yaw_extra": -18.0 if step == 0 else 18.0,
-		})
-		main.sfx("sfx_slash", 0.5, randf_range(0.96, 1.1) if step == 0 else randf_range(1.06, 1.2))
+		play_action("Attack2", 0.24, float(ACTION_SPEED["Attack1"]))
+		_sword_slash_hit(1, 16.0, base_dmg)
 	# 剑气激荡（远程剑罡）
 	var count := 1 + atk_extra
 	var spread_total := deg_to_rad(11.0 * float(count - 1))
@@ -680,6 +740,15 @@ func _cast_sword_combo() -> void:
 		})
 	main.vfx.sword_qi_cast(position, face_dir, step == 2)
 
+
+## 挥剑命中帧：墨金书法斩 · 斜劈（正手金弧）/ 反撩（反手镜像金弧）+ 弧形判定 + 破风声
+func _sword_slash_hit(step: int, tilt: float, base_dmg: float) -> void:
+	main.vfx.slash_card("slash_gold", position, face_dir, 3.8, step == 1, 0.30, Color(1.0, 0.97, 0.9), 16.0 if step == 0 else -16.0)
+	main.melee_arc(position + face_dir * 0.35, face_dir, 2.95, 72.0, base_dmg * 1.15, {
+		"kind": "slash", "hit_vfx": "slash", "knock": 4.2, "big": false, "tilt": tilt, "arc_span": 132.0,
+		"yaw_extra": -18.0 if step == 0 else 18.0,
+	})
+	main.sfx("sfx_slash", 0.5, randf_range(0.96, 1.1) if step == 0 else randf_range(1.06, 1.2))
 
 func _cast_thunder() -> void:
 	thunder_t = thunder_cd
@@ -863,7 +932,9 @@ func _die() -> void:
 	swords_active = 0.0
 	sword_draw_pending = 0.0
 	sword_stance_t = 0.0
-	_vel = Vector3.ZERO
+	_hit_t = 0.0
+	_hit_cb = Callable()
+	buffer_atk = 0.0
 	_clear_swords(false)
 	if anim != null:
 		_anim_speed = 1.0
@@ -978,15 +1049,22 @@ func _update_anim() -> void:
 		return
 	if cur_anim in ONESHOTS and anim.is_playing():
 		return
-	# 奔跑：播放速率 = 实际地面速度 / 自然步速（步幅与位移严格匹配 → 脚下不打滑），起步/收步时平滑变速
+	# 移动：加减速模型 → 慢走播动捕 Walk、快走/奔袭播动捕 Run，播放速率 = 实际地面速度 / 动捕实测步速（脚不打滑）
 	var spd := _vel.length()
-	var want: String = "Run" if is_moving and spd > 0.55 else "Idle"
+	var want := "Idle"
 	var sp := 1.0
-	if want == "Run":
-		sp = clampf(spd / NAT_RUN, 0.55, 2.35)
+	if is_moving and spd > 0.55:
+		if spd <= WALK_MAX_SPEED:
+			want = "Walk"
+			sp = clampf(spd / NAT_WALK, 0.6, 1.6)
+		else:
+			want = "Run"
+			sp = clampf(spd / NAT_RUN, 0.68, 2.6)
 	if cur_anim != want or not anim.is_playing():
 		play_loop(want, 0.14)
-	if want == "Run":
+	if want != "Idle":
 		_anim_speed = sp
 		if not _frozen:
 			anim.speed_scale = sp
+
+

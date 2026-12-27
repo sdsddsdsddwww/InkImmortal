@@ -121,28 +121,32 @@
 
 ## 主角动画与「去滑步」武打系统
 
-模型 `assets/models/hero.glb`（1.88 MB）：主角 `Hero` + 手部剑 `HeroSword` + 背鞘 `HeroSheath` 三个网格共享 20 根骨骼（含马尾摆骨），每网格各自套墨线描边壳；`tools/hero25d_build.py` 程序化建模 + 关键姿态插值烘焙出 **18 段动画**：
+模型 `assets/models/hero.glb`（1.88 MB，脚本硬摆底稿）：主角 `Hero` + 手部剑 `HeroSword` + 背鞘 `HeroSheath` 三个网格共享 20 根骨骼（含马尾摆骨），`tools/hero25d_build.py` 程序化建模 + 关键姿态插值烘焙出 18 段动画。**游戏实际加载 `assets/models/hero_ml.glb`（2.04 MB，20 段动作）**：由 `tools/mocap_retarget.py` 把 Cosindra 真人动捕（UE Manny 骨架）世界空间旋转差重定向到云逸骨架，并按动作峰值帧切成循环/招式；同名覆盖 `Walk / Run / Punch1 / Punch2 / Attack1` 五段，其余沿用脚本动作：
 
 | 类别 | 动作 | 说明 |
 | --- | --- | --- |
-| 移动 | `Idle`(48f 循环) / `Walk`(24f) / `Run`(16f) | 按 8 相位步态表插值（脚跟着地→承重→支撑→提踵→蹬离→屈膝提脚→前摆→伸膝）；叠加骨盆/胸反向扭转、反相摆臂、肘屈曲、马尾披风滞后、髋侧移 |
-| 拳脚 | `Punch1`(12f 左刺拳) / `Punch2`(14f 右重拳) / `Kick3`(20f 右鞭腿侧踹) | 起手式 `GUARD` 侧身双拳护颌 → 拧腰蓄势 → 直出 / 蹬地转胯爆冲 / 提膝拧胯侧踹 → 回架 |
+| 移动 | `Idle`(48f 循环·脚本) / **`Walk`(30f 动捕循环)** / **`Run`(21f 动捕循环)** | Walk = walk_forward f94..f124（1.25s 双步循环）、Run = jog_forward f65..f86（0.875s 双步循环）：真人重心起伏、蹬地、摆臂、腾空相 |
+| 拳脚 | **`Punch1`(10f 动捕左刺拳)** / **`Punch2`(14f 动捕右重拳)** / `Kick3`(20f 脚本鞭腿侧踹) | Punch1 = punch_combo f8..f18、Punch2 = f16..f30（护架→出拳→收拳，第 7 帧 = 0.25s 为完全伸展命中帧）；Kick3 仍为脚本动作 |
 | 拔剑 | `DrawSword`(16f) / `Sheathe`(12f) | 右臂横过胸前探向左肩剑柄 → 抽出 → 向右下挥洒成持剑架势；收剑按入鞘口 |
-| 剑招 | `Attack1`(14f 斜劈) / `Attack2`(14f 反撩) / `Attack3`(20f 突刺) / `Heavy`(26f) | 出鞘后使用 |
+| 剑招 | **`Attack1`(22f 动捕斜劈)** / `Attack2`(14f 反撩·脚本) / `Attack3`(20f 突刺·脚本) / `Heavy`(26f) | Attack1 = sword_slash f10..f32（举剑过顶→侧身斜劈→收势，0.458s 落点），出鞘后使用 |
 | 其他 | `Cast`(22f) / `Dash`(10f) / `Hit`(10f) / `Death`(28f) / `Meditate`(48f 循环) / `Victory`(40f) | |
 
 **自动贴地**：每个姿态设置完骨骼后 `view_layer.update()`，取双脚鞋底 9 个采样点的最低 z，把髋骨沿世界 Z 修正到 0 → 鞋底永远踩在地面（死亡动作除外）。
 
-**实测步幅（Blender 内测量）**：Walk 单步步幅 0.775 m / 周期 1.0 s → 自然步速 **1.55 m/s**（24 帧中 13 帧有脚着地）；Run 步幅 1.162 m / 周期 0.667 s → 自然步速 **3.485 m/s**（16 帧中 9 帧着地）。
+**实测步速（动捕源根位移 ÷ 循环时长）**：Walk 循环 1.25 s 前移 1.52 m → **1.22 m/s**；Run 循环 0.875 s 前移 2.35 m → **2.68 m/s**（`hero.gd` 的 `NAT_WALK / NAT_RUN`）。
 
 **Godot 侧不打滑的做法（`scripts/hero.gd`）**：
 - 移动是速度矢量加减速（加速 34 / 减速 42 m/s²），不是贴图平移：起步蹬地、松键带惯性刹停、出招硬直里刹步，御风步才瞬移。
-- 奔跑播放速率 = **实际地面速度 / 自然步速**（`speed_scale = spd / NAT_RUN`，限幅 0.55–2.35）→ 迈步频率与真实位移严格匹配；山门闲逛（2.9 m/s）同样用 `Walk` 速率对齐，并保留加减速。
-- 战斗移动 6.3 m/s 时 Run 快放约 1.8 倍，脚不打滑。
+- 播放速率 = **实际地面速度 / 动捕实测步速**（`speed_scale = spd / NAT_*`）：地面速度 ≤1.83 m/s 播 `Walk`、以上切 `Run` → 迈步频率与真实位移严格匹配，脚不打滑；山门闲逛 2.9 m/s 播 Run 约 1.08 倍（真人慢跑节奏），战斗 6.3 m/s 播 Run 约 2.35 倍。
+- 循环动捕的关键帧从第 0 帧起写（`mocap_retarget.py`），Godot 里 `Walk = 1.25s / Run = 0.88s`，循环首尾无 1 帧停顿。
 
 **打击感（拳拳到肉）**：
-- 拳脚出招带**垫步进身**（lunge 0.075–0.12 s），命中：顿帧 0.105 s（重击） / 0.062 s、镜头震屏、FOV punch、暖金冲击 `vfx.impact` + 火星 + 墨滴、`sfx_hit` 降调闷响、伤害数字暖白色放大；`Punch2` 额外 punch(0.14)。拳脚**不产生刀光**，只有拳风；`Kick3` 才有金色腿风弧。
+- **三段式出招**：按下 = 前摇起手 + 垫步（lunge 0.075–0.12 s），**命中帧**（Punch1 0.128 s / Punch2 0.139 s / Kick3 0.12 s / Attack1 0.248 s）才生成拳风刀光并结算 melee_arc 伤害，之后收招。
+- **输入缓冲 + 取消窗口**：冷却/收招中按下的左键保留 0.20 s（INPUT_BUFFER_TIME），tk_t 降到 0.06 s 取消窗口内立刻接下一段（连招不吞键）。
+- 命中反馈：顿帧 0.105 s（重击） / 0.062 s、镜头震屏、FOV punch、暖金冲击 fx.impact + 火星 + 墨滴、sfx_hit 降调闷响、伤害数字暖白色放大；Punch2 额外 punch(0.14)。拳脚**不产生刀光**，只有拳风；Kick3 才有金色腿风弧。
 - 剑招才有青白月牙刀光 / 突刺残影 / 剑气弹道；`DrawSword` 完成瞬间剑鸣 + 青环 + 14 号 flipbook 爆发 +「剑出鞘！」浮动字。
+
+**动捕切片联系表**（重定向后逐帧渲染验收）：docs/design/mocap/mocap_walk_cycle.png、mocap_run_cycle.png、mocap_punch1_jab.png、mocap_punch2_cross.png、mocap_attack1_slash.png。
 
 **多角度动作设定图**（Blender 三机位渲染后拼图）：`docs/design/actions/hero25d_actions_front.png`、`hero25d_actions_side.png`、`hero25d_actions_q45.png`（45° 斜俯视机位）、`hero25d_turnaround_8dir.png`（8 方向转面）。
 
