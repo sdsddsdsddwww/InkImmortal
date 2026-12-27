@@ -143,7 +143,16 @@
 **打击感（拳拳到肉）**：
 - **三段式出招**：按下 = 前摇起手 + 垫步（lunge 0.075–0.12 s），**命中帧**（Punch1 0.128 s / Punch2 0.139 s / Kick3 0.12 s / Attack1 0.248 s）才生成拳风刀光并结算 melee_arc 伤害，之后收招。
 - **输入缓冲 + 取消窗口**：冷却/收招中按下的左键保留 0.20 s（INPUT_BUFFER_TIME），tk_t 降到 0.06 s 取消窗口内立刻接下一段（连招不吞键）。
-- 命中反馈：顿帧 0.105 s（重击） / 0.062 s、镜头震屏、FOV punch、暖金冲击 fx.impact + 火星 + 墨滴、sfx_hit 降调闷响、伤害数字暖白色放大；Punch2 额外 punch(0.14)。拳脚**不产生刀光**，只有拳风；Kick3 才有金色腿风弧。
+- **P2 打击感 8 件套（`main.gd / enemy.gd / vfx.gd / ui.gd`）**：
+  1. **分级顿帧（hitstop）+ 慢动作收尾**：拳 0.07 s / 重拳 0.115 s / 剑 0.055 s / 重剑 0.105 s，**暴击额外 +0.028 s**；暴击重击与首领伏诛后再接 0.08 s / 0.16 s 的 0.35× 慢动作尾（`slowmo_t`，真实时间计时）。
+  2. **受击硬直（hitstun）+ 击退**：普通妖物每次被打中至少 `0.085–0.24 s` 僵直（随 knock 加权），僵直中身体后仰、AI 中断；首领不吃短僵直（霸体）。
+  3. **受击白闪材质**：`enemy.setup` 给模型下所有 MeshInstance3D 挂加色半透明白色 `material_overlay`，0.15 s 内由 0.92 衰减到 0；同时纵向压扁、横向微胀的「肉感」弹缩取代单纯放大。
+  4. **方向性冲击粒子**：`vfx.impact` 沿击打方向额外叠一张 `real_spark_burst` 星爆卡 + 定向火星（被拳头“打飞”出去）。
+  5. **trauma² 震屏 + 方向 punch + FOV 收缩**：轻/重/暴击分别叠 `trauma` 0.34/0.52/+0.16，幅度按 `trauma²` 衰减（1.35/s），三轴多频正弦 + 滚转；`punch(amount, dir)` 沿出拳方向压近镜头，并带 `fov_kick`（BASEFOV 38 → 瞬收约 1.5–2.3° 回弹）。
+  6. **分层音效 + 暴击金环**：拳击 `sfx_hit` 降调闷响（重击叠 0.62 低八度 `sfx_slash` 低频层），剑招 `sfx_sword_hit` 多音高；**暴击**叠 1.75 倍 `sfx_sword_ring` 金属泛音 + 1.8 m 金色 `ring_pulse`。
+  7. **暴击飘字**：暖金放大 + `!`（既有逻辑，`hit_was_crit` 标记贯通整段判定）。
+  8. **Impact Frame 顿帧定格**：`ui.screen_impact(dur)` 用独立 CanvasLayer 30 + `hint_screen_texture` shader 做整屏**黑白反相 + 径向速度线**，仅 1–3 帧（重击暴击 0.05 s + 慢动作 0.08 s；首领伏诛 0.07 s + 0.16 s）；GL 兼容下已实机验证可编译、可见、自动隐藏。
+- 命中反馈其余部分：暖金冲击 `vfx.impact` + 火星 + 墨滴、伤害数字暖白色放大；Punch2 额外 punch(0.14)。拳脚**不产生刀光**，只有拳风；Kick3 才有金色腿风弧。
 - 剑招才有青白月牙刀光 / 突刺残影 / 剑气弹道；`DrawSword` 完成瞬间剑鸣 + 青环 + 14 号 flipbook 爆发 +「剑出鞘！」浮动字。
 
 **动捕切片联系表**（重定向后逐帧渲染验收）：docs/design/mocap/mocap_walk_cycle.png、mocap_run_cycle.png、mocap_punch1_jab.png、mocap_punch2_cross.png、mocap_attack1_slash.png。

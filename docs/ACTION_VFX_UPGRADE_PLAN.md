@@ -149,12 +149,17 @@
 
 | 阶段 | 内容 | 产出 | 预估 |
 |---|---|---|---|
-| **P0 管线** | 装 Cascadeur（免费档）；下 Cosindra GLB + Rokoko 格斗包 + Mixamo；Blender 里把云逸骨架的重定向模板搭好并验证一条 | 1 条 Mixamo 动捕在游戏里能播 | 0.5–1 天 |
-| **P1 主角动作** | 拳 6 招连段（直/摆/勾/正蹬/鞭腿/膝撞）、闪避翻滚、受击、剑 5 段（劈/撩/横/突刺/回旋）；三段拆分 + root motion + 取消窗口 | 一套真人动捕打底的动作库 | 2–3 天 |
-| **P2 打击感 8 件套** | Hitstop 分级、Hitstun+击退、白闪、方向粒子、trauma+punch+zoom、分层音效、impact frame、连招缓冲 | 手感质变 | 1–2 天 |
+| **P0 管线** ✅ | 装 Cascadeur（免费档）；下 Cosindra GLB + Rokoko 格斗包 + Mixamo；Blender 里把云逸骨架的重定向模板搭好并验证一条 | 1 条 Mixamo 动捕在游戏里能播 | 0.5–1 天 |
+| **P1 主角动作** 🔄 | 拳 6 招连段（直/摆/勾/正蹬/鞭腿/膝撞）、闪避翻滚、受击、剑 5 段（劈/撩/横/突刺/回旋）；三段拆分 + root motion + 取消窗口 | 一套真人动捕打底的动作库 | 2–3 天 |
+| **P2 打击感 8 件套** ✅ | Hitstop 分级、Hitstun+击退、白闪、方向粒子、trauma+punch+zoom、分层音效、impact frame、连招缓冲 | 手感质变 | 1–2 天 |
 | **P3 特效** | Trail3D 剑光、Blender 烘焙 flipbook、命中 5 层配方、BOSS 大招演出 | 视觉质变 | 2–3 天 |
 | **P4 敌人 & BOSS** | 妖狼/傀儡/巫祝/BOSS 各配 2–4 条动捕（受击/攻击/硬直/死亡）+ BOSS 阶段演出 | 整套战斗质感统一 | 2 天 |
 | **P5 验收** | 每阶段实机对比截图/GIF、smoke 回归、导出 exe | 交付 | 每阶段 0.5 天 |
+
+**进度记录**
+- P0 ✅：Cosindra 5 条动捕 GLB + `tools/mocap_retarget.py` 重定向（提交 `a55b23a`）。
+- P1a ✅：`Walk / Run / Punch1 / Punch2 / Attack1` 换真人动捕切片 + 三段式命中帧 + 输入缓冲 0.20 s / 取消窗口 0.06 s（提交 `921de73`）；P1b 待做：`Mocap_DodgeRoll` 接御风步、受击 `Hit`、剑 `Attack2/Attack3`、`Kick3` 动捕源。
+- P2 ✅：8 件套全部落地（`main.gd` hitstop/slowmo/trauma/punch(dir)+FOV/impact_frame/hit_was_crit/分层音效；`enemy.gd` 白闪 overlay + 肉感弹缩 + 默认短僵直；`vfx.impact` 方向星爆卡；`ui.gd` `screen_impact` 黑白反相+速度线叠层）。smoke 156/0，exe 已重导出实机到山门，GL 兼容下 impact shader 实拍验证通过。
 
 ## 5. 需要用户配合的 2 件事
 1. **Mixamo 需要 Adobe 账号登录**（免费）——可让内置浏览器登一次，或用户自己下载 FBX 到我指定目录；

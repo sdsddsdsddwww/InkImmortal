@@ -196,6 +196,13 @@ var shake_t := 0.0
 var shake_dur := 0.32
 var punch_amt := 0.0
 var hitstop_t := 0.0
+# ---- P2 打击感：trauma 震屏 / 方向 punch / FOV kick / 慢动作收尾 / impact frame / 暴击标记 ----
+var trauma := 0.0
+var punch_dir := Vector3.ZERO
+var fov_kick := 0.0
+var slowmo_t := 0.0
+var hit_was_crit := false
+const BASE_FOV := 38.0
 
 # ---- rng / audio / save ----
 var rng := RandomNumberGenerator.new()
@@ -423,6 +430,10 @@ func _process(delta: float) -> void:
 	if hitstop_t > 0.0:
 		hitstop_t = maxf(0.0, hitstop_t - rdelta)
 		dt = 0.0
+	elif slowmo_t > 0.0:
+		# 暴击/斩杀后的 0.1s 左右慢动作收尾（真实时间计时，不受自身减速影响）
+		slowmo_t = maxf(0.0, slowmo_t - rdelta)
+		dt *= 0.35
 	if hero != null:
 		hero.set_frozen(hitstop_t > 0.0)
 	_update_aim()
@@ -603,15 +614,28 @@ func _update_camera(dt: float) -> void:
 	else:
 		cam.position = cam_focus + Vector3(CAM_BATTLE_R * 0.7071, CAM_BATTLE_H, CAM_BATTLE_R * 0.7071)
 		cam.look_at(cam_focus + Vector3(0.0, 0.6, 0.0), Vector3.UP)
-	# 顿挫推拉：命中瞬间镜头沿视线方向压近落点
+	# 顿挫推拉：命中瞬间镜头沿击打方向压近落点 + FOV 收缩回弹
 	punch_amt = lerpf(punch_amt, 0.0, clampf(1.0 - exp(-9.5 * dt), 0.0, 1.0))
+	fov_kick = lerpf(fov_kick, 0.0, clampf(1.0 - exp(-14.0 * dt), 0.0, 1.0))
 	if punch_amt > 0.002:
-		cam.position += Vector3(-0.5, -0.72, -0.5) * punch_amt
-	if shake_t > 0.0:
-		shake_t -= dt
-		var k: float = clampf(shake_t / maxf(0.01, shake_dur), 0.0, 1.0) * shake_amt
-		cam.position += Vector3(sin(shake_t * 63.0) * 0.75, cos(shake_t * 51.0) * 0.6, sin(shake_t * 39.0) * 0.75) * k * 0.62
-		if shake_t <= 0.0:
+		var pd := Vector3(-0.5, -0.72, -0.5)
+		if punch_dir != Vector3.ZERO:
+			pd = Vector3(-0.5, -0.72, -0.5) + punch_dir * 0.55
+		pd = pd.normalized()
+		cam.position += pd * punch_amt * 1.05
+	cam.fov = BASE_FOV - fov_kick
+	# trauma 模型震屏：幅度 = trauma²，多频叠加 + 轻微滚转（Squirrel Eiserloh）
+	if trauma > 0.0:
+		trauma = maxf(0.0, trauma - 1.35 * dt)
+		var k: float = trauma * trauma
+		var ts := game_time
+		cam.position += Vector3(
+			sin(ts * 67.0) + 0.5 * sin(ts * 113.0),
+			cos(ts * 59.0) + 0.5 * sin(ts * 97.0),
+			sin(ts * 73.0) + 0.5 * cos(ts * 127.0)) * k * 0.62
+		cam.rotate_object_local(Vector3(0.0, 0.0, 1.0), sin(ts * 83.0) * 0.035 * k)
+		shake_amt = trauma
+		if trauma <= 0.0:
 			shake_amt = 0.0
 
 
@@ -1886,6 +1910,7 @@ func melee_arc(center: Vector3, dir: Vector3, radius: float, arc_deg: float, dmg
 	var big: bool = bool(opts.get("big", false))
 	var fist: bool = bool(opts.get("fist", false))
 	var span: float = float(opts.get("arc_span", arc_deg * 2.0))
+	hit_was_crit = false
 	# 刀光：以主角为圆心沿出手方向甩出弧形（拳脚不出刀光，改由 hero 播拳风 / 尘土爆点）
 	if not fist:
 		var src: Vector3 = hero.position if hero != null else center
@@ -1909,19 +1934,27 @@ func melee_arc(center: Vector3, dir: Vector3, radius: float, arc_deg: float, dmg
 		damage_enemy(e, dmg, o)
 		n += 1
 	if n > 0:
+		var crit_bonus: float = 0.028 if hit_was_crit else 0.0
 		if fist:
-			# 拳拳到肉：重顿帧 + 强震屏 + 镜头猛压 + 低沉闷响
-			hitstop(0.105 if big else 0.062)
-			shake(0.46 if big else 0.3)
-			punch(0.5 if big else 0.3)
+			# 拳拳到肉：分级顿帧（轻 0.07s / 重 0.115s / 暴击 +0.028s）+ trauma 震屏 + 方向 punch + FOV 收缩 + 低沉闷响
+			hitstop((0.115 if big else 0.07) + crit_bonus)
+			shake(0.52 if big else 0.34)
+			punch(0.52 if big else 0.32, d)
 			sfx("sfx_hit", 0.85 if big else 0.62, rng.randf_range(0.82, 0.95) if big else rng.randf_range(0.92, 1.05))
 			if big:
 				sfx("sfx_slash", 0.34, 0.62)
 		else:
-			hitstop(0.095 if big else 0.05)
-			shake(0.36 if big else 0.2)
-			punch(0.32 if big else 0.16)
+			hitstop((0.105 if big else 0.055) + crit_bonus)
+			shake(0.42 if big else 0.24)
+			punch(0.36 if big else 0.2, d)
 			sfx("sfx_sword_hit", 0.62 if big else 0.48, rng.randf_range(0.92, 1.06))
+		if hit_was_crit:
+			# 暴击：叠一层金属泛音（剑鸣）+ 重击暴击触发 impact frame 与 0.08s 慢动作收尾
+			sfx("sfx_sword_ring", 0.26, 1.75)
+			shake(0.16)
+			if big:
+				impact_frame(0.05)
+				hitstop(0.0, 0.08)
 	return n
 
 
@@ -2165,6 +2198,10 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 	# ---- 墨宝被动：命中触发（朱雀点燃 / 玄冥减速）----
 	if kind != "thorns":
 		_apply_hit_passives(e)
+	if crit:
+		hit_was_crit = true
+		# 暴击：金色冲击环 + 额外顿帧/震屏由 melee_arc 统一叠加
+		vfx.ring_pulse(e.position, 1.8, Color(1.0, 0.82, 0.36, 0.9), 0.2)
 	# hit feedback
 	var hv: String = str(opts.get("hit_vfx", "qi"))
 	var big: bool = bool(opts.get("big", false))
@@ -2299,6 +2336,9 @@ func on_enemy_killed(e: Enemy) -> void:
 		sfx("sfx_boss_slam", 0.9, 0.78)
 		hitstop(0.16)
 		punch(0.6)
+		# 首领伏诛：impact frame 定格 + 0.16s 慢动作收尾
+		impact_frame(0.07)
+		hitstop(0.0, 0.16)
 		_begin_victory()
 		return
 	hitstop(0.03)
@@ -2355,18 +2395,32 @@ func _on_hero_died() -> void:
 	vfx.ink_drops(hero.position + Vector3(0.0, 0.8, 0.0), 18, 0.4, 7.0)
 
 
-func shake(amount: float, dur: float = 0.32) -> void:
-	shake_amt = minf(1.4, maxf(shake_amt, amount))
-	shake_dur = dur
-	shake_t = dur
+func shake(amount: float, _dur: float = 0.32) -> void:
+	# trauma 累加模型：幅度按 trauma² 增长、线性衰减（轻击 0.15 / 重击 0.35 / 暴击 0.5）
+	trauma = minf(1.0, trauma + amount * 0.6)
+	shake_amt = trauma
+	shake_t = 0.32
 
 
-func punch(amount: float) -> void:
+func punch(amount: float, dir: Vector3 = Vector3.ZERO) -> void:
 	punch_amt = minf(0.7, maxf(punch_amt, amount))
+	# 命中瞬间 FOV 收缩回弹（punch 0.3 → 约 1.35° ≈ 3.5%）
+	fov_kick = maxf(fov_kick, amount * 4.5)
+	if dir.length() > 0.05:
+		punch_dir = Vector3(dir.x, 0.0, dir.z).normalized()
 
 
-func hitstop(t: float) -> void:
+func hitstop(t: float, slow: float = 0.0) -> void:
 	hitstop_t = maxf(hitstop_t, t)
+	if slow > 0.0:
+		slowmo_t = maxf(slowmo_t, slow)
+
+
+## 顿帧定格（Impact Frame）：暴击/重击/斩杀瞬间全屏 1–2 帧黑白反色 + 径向速度线
+func impact_frame(dur: float = 0.05) -> void:
+	if ui == null:
+		return
+	ui.screen_impact(dur)
 
 
 func sfx(sfx_name: String, vol: float = 1.0, pitch: float = 1.0) -> void:

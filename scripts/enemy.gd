@@ -37,6 +37,7 @@ var state_t := 0.0
 var state_dur := 0.0
 var attack_cd := 0.0
 var hit_flash := 0.0
+var flash_mat: StandardMaterial3D = null
 var stun_t := 0.0
 var knock := Vector3.ZERO
 var face_dir := Vector3(0, 0, 1)
@@ -108,6 +109,15 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 	hp = hp_max
 	model.scale = Vector3.ONE * base_scale
 	model.position.y = model_y
+	# 受击白闪材质：给模型下所有 MeshInstance3D 挂一层不受光、半透明白色 overlay，受伤瞬间瞬间变白
+	flash_mat = StandardMaterial3D.new()
+	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	flash_mat.no_depth_test = false
+	flash_mat.albedo_color = Color(1.0, 0.96, 0.9, 0.0)
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = flash_mat
 	attack_cd = 1.3 if is_boss else randf_range(0.5, 1.4)
 	face_dir = Vector3(0, 0, 1)
 
@@ -200,16 +210,22 @@ func tick(dt: float) -> void:
 		return
 	attack_cd = maxf(0.0, attack_cd - dt)
 	hit_flash = maxf(0.0, hit_flash - dt)
+	if flash_mat != null:
+		# 受击白闪：0.15s 内从 0.92 衰减到 0，受击瞬间整只妖物过曝发白
+		flash_mat.albedo_color.a = clampf(hit_flash / 0.15, 0.0, 1.0) * 0.92
 	if knock.length_squared() > 0.01:
 		position += knock * dt
 		knock = knock.lerp(Vector3.ZERO, clampf(dt * 8.0, 0.0, 1.0))
-	model.scale = Vector3.ONE * base_scale * (1.0 + hit_flash * 0.7)
+	# 受击弹缩：命中瞬间被压扁（横向略胀、纵向压低），比单纯放大更有肉感
+	var hf: float = hit_flash / 0.15
+	model.scale = Vector3(base_scale * (1.0 + hit_flash * 0.45), base_scale * (1.0 - hf * 0.10 + hit_flash * 0.2), base_scale * (1.0 + hit_flash * 0.45))
 	if stun_t > 0.0:
 		stun_t -= dt
-		model.rotation.x = 0.0
-		model.rotation.z = sin(t * 38.0) * 0.06 * clampf(stun_t * 3.0, 0.0, 1.0)
+		model.rotation.x = -0.12 * clampf(stun_t * 4.0, 0.0, 1.0)
+		model.rotation.z = sin(t * 46.0) * 0.07 * clampf(stun_t * 3.0, 0.0, 1.0)
 		_apply_float(dt)
 		return
+	model.rotation.x = 0.0
 	model.rotation.z = 0.0
 	match kind:
 		"wisp":
@@ -432,11 +448,14 @@ func take_damage(amount: float, opts: Dictionary = {}) -> void:
 	hp -= amount
 	hit_flash = 0.15
 	var stun_amt: float = float(opts.get("stun", 0.0))
+	var kb: float = float(opts.get("knock", 0.0))
 	if stun_amt > 0.0 and not is_boss:
 		stun_t = maxf(stun_t, stun_amt)
 	elif stun_amt > 0.3 and is_boss:
 		stun_t = maxf(stun_t, stun_amt * 0.35)
-	var kb: float = float(opts.get("knock", 0.0))
+	elif not is_boss and hp > 0.0:
+		# 拳拳到肉的受击硬直：无专门硬直的普通招式也至少打出 0.085–0.24s 僵直，越重（knock 越大）僵直越久
+		stun_t = maxf(stun_t, clampf(0.085 + kb * 0.012, 0.085, 0.24))
 	if kb > 0.0 and not is_boss:
 		var kd: Vector3 = opts.get("dir", Vector3.ZERO)
 		kd.y = 0.0

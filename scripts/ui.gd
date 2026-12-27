@@ -70,6 +70,32 @@ var flash_rect: ColorRect
 var danger_target := 0.0
 var danger_now := 0.0
 var pulse_t := 0.0
+# ---- P2 impact frame（顿帧定格：全屏黑白反相 + 径向速度线，持续 1–3 帧）----
+const IMPACT_SHADER := """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform float strength : hint_range(0.0, 1.0) = 0.0;
+
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec3 c = texture(screen_tex, uv).rgb;
+	float l = dot(c, vec3(0.299, 0.587, 0.114));
+	float inv = clamp(1.0 - smoothstep(0.35, 0.72, l), 0.0, 1.0);
+	vec3 mono = vec3(inv);
+	vec2 p = uv - vec2(0.5);
+	float r = length(p * vec2(1.0, 0.78));
+	float a = atan(p.y, p.x);
+	float lines = smoothstep(0.55, 1.0, sin(a * 46.0 + sin(r * 9.0) * 2.0)) * smoothstep(0.16, 0.62, r);
+	vec3 col = mix(c, mono, 0.85 * strength);
+	col += vec3(0.9, 0.82, 0.65) * lines * 0.45 * strength;
+	COLOR = vec4(col, 1.0);
+}
+"""
+var impact_layer: CanvasLayer
+var impact_rect: ColorRect
+var impact_mat: ShaderMaterial
+var impact_t := 0.0
+var impact_dur := 0.05
 
 # ---- menu ----
 var menu_root: Control
@@ -173,6 +199,12 @@ func _process(dt: float) -> void:
 		post_mat.set_shader_parameter("danger", clampf(danger_now * (0.78 + 0.22 * pulse), 0.0, 1.0))
 	if prompt_panel != null and prompt_panel.visible:
 		prompt_panel.modulate.a = 0.82 + 0.18 * sin(pulse_t * 6.0)
+	if impact_t > 0.0:
+		impact_t = maxf(0.0, impact_t - dt)
+		var s: float = clampf(impact_t / maxf(0.01, impact_dur), 0.0, 1.0)
+		impact_mat.set_shader_parameter("strength", s)
+		if impact_t <= 0.0:
+			impact_rect.visible = false
 
 
 # ===========================================================================
@@ -1208,6 +1240,30 @@ func _build_flash() -> void:
 	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(flash_rect)
 	_full(flash_rect)
+	# impact frame 叠层：独立 CanvasLayer 30，盖在全部 UI 之上，仅暴击/斩杀瞬间可见
+	impact_layer = CanvasLayer.new()
+	impact_layer.layer = 30
+	add_child(impact_layer)
+	impact_rect = ColorRect.new()
+	impact_rect.color = Color(1, 1, 1, 1)
+	impact_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	impact_rect.visible = false
+	impact_mat = ShaderMaterial.new()
+	var ish := Shader.new()
+	ish.code = IMPACT_SHADER
+	impact_mat.shader = ish
+	impact_mat.set_shader_parameter("strength", 0.0)
+	impact_rect.material = impact_mat
+	impact_layer.add_child(impact_rect)
+	_full(impact_rect)
+
+
+## 顿帧定格（Impact Frame）：整屏 1–3 帧黑白反相 + 径向速度线，strength 在 dur 秒内线性衰减
+func screen_impact(dur: float = 0.05) -> void:
+	impact_dur = maxf(0.02, dur)
+	impact_t = impact_dur
+	impact_mat.set_shader_parameter("strength", 1.0)
+	impact_rect.visible = true
 
 
 func flash(color: Color = Color(1, 1, 1), peak: float = 0.5, dur: float = 0.3) -> void:

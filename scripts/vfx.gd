@@ -392,6 +392,8 @@ func impact(pos: Vector3, dir: Vector3 = Vector3.ZERO, color: Color = Color(1.0,
 	if dir.length() > 0.01:
 		var d := Vector3(dir.x, 0.0, dir.z).normalized()
 		spark(pos + Vector3(0.0, 1.0, 0.0) + d * 0.4, Color(color.r, color.g, color.b, 0.95), 8, 11.0, 0.3, 0.24, spr("star"), true, -3.0, 34.0, d)
+		# 方向性冲击星爆卡：沿击打方向被“打飞”出去的闪光，强化拳脚的方向感与爆发力
+		add_card("real_spark_burst", pos + Vector3(0.0, 1.0, 0.0) + d * 0.5, d, 2.3 * s, 0.14, Color(color.r, color.g, color.b, 0.95), 0.0, 0.0, 0.28)
 
 
 ## 旋风斩：360° 大弧 + 双环 + 余烬
