@@ -42,6 +42,14 @@ var xp := 0.0
 var xp_next := 8.0
 var move_speed := 6.3
 var dmg_mult := 1.0
+# 《墨境》式乘区：暴击 / 最终 / 墨灵 / 减伤
+var crit_rate := 0.12
+var crit_dmg := 1.65
+var final_mult := 1.0
+var pet_mult := 1.0
+var pet_cd_mult := 1.0
+var pet_rate_mult := 1.0
+var dmg_taken_mult := 1.0
 
 var atk_cd := 0.36
 var atk_t := 0.0
@@ -164,6 +172,13 @@ func reset_run() -> void:
 	xp_next = 8.0
 	move_speed = 6.3
 	dmg_mult = 1.0
+	crit_rate = 0.12
+	crit_dmg = 1.65
+	final_mult = 1.0
+	pet_mult = 1.0
+	pet_cd_mult = 1.0
+	pet_rate_mult = 1.0
+	dmg_taken_mult = 1.0
 	atk_cd = 0.36
 	atk_t = 0.0
 	atk_extra = 0
@@ -815,7 +830,7 @@ func _cast_meteor() -> void:
 func take_damage(amount: float, _from_pos: Vector3 = Vector3.ZERO) -> void:
 	if dead:
 		return
-	var total := amount
+	var total := amount * dmg_taken_mult
 	if shield > 0.0:
 		var s := minf(shield, total)
 		shield -= s
@@ -825,7 +840,7 @@ func take_damage(amount: float, _from_pos: Vector3 = Vector3.ZERO) -> void:
 			shield_t = shield_cd
 	if total > 0.0:
 		hp -= total
-	main.vfx.float_text(position + Vector3(0, 1.2, 0), "-%d" % int(round(amount)), Color("ff7a6a"), 0.95, true)
+	main.vfx.float_text(position + Vector3(0, 1.2, 0), "-%d" % int(round(total)), Color("ff7a6a"), 0.95, true)
 	main.vfx.spark(position + Vector3(0, 1.1, 0), Color(1.0, 0.45, 0.35, 0.95), 10, 5.5, 0.35, 0.24, main.vfx.spr("star"))
 	main.vfx.ember_burst(position + Vector3(0, 0.6, 0), Color(1.0, 0.35, 0.3), 6, 3.0)
 	if thorns > 0.0:

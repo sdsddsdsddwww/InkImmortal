@@ -47,6 +47,18 @@ var summon_flags: Array = [false, false]
 var phase := 1
 var speed_mult := 1.0
 
+# ---- 异常状态（《墨境》式异常乘区：灼烧 / 剧毒 / 易伤 / 减速）----
+var burn := 0
+var burn_t := 0.0
+var poison_dps := 0.0
+var poison_t := 0.0
+var vuln_t := 0.0
+var slow_t := 0.0
+var slow_amt := 0.0
+var burn_acc := 0.0
+var poison_acc := 0.0
+var _dot_flush_t := 0.5
+
 
 func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 	main = m
@@ -106,10 +118,86 @@ func dist_to_hero() -> float:
 	return v.length()
 
 
+## 实际移速（含减速异常）
+func eff_speed() -> float:
+	var s: float = speed * speed_mult
+	if slow_t > 0.0:
+		s *= 1.0 - clampf(slow_amt, 0.0, 0.75)
+	if stun_t > 0.0:
+		s = 0.0
+	return s
+
+
+## 点燃：叠层（由 main 控制层数上限），持续 dur 秒，每秒每层 6 点
+func add_burn(stacks: int, dur: float = 4.0) -> void:
+	if dead or stacks <= 0:
+		return
+	burn += stacks
+	burn_t = maxf(burn_t, dur)
+
+
+## 剧毒：每秒 dps 点，持续 dur 秒
+func add_poison(dps: float, dur: float) -> void:
+	if dead:
+		return
+	poison_dps = maxf(poison_dps, dps)
+	poison_t = maxf(poison_t, dur)
+
+
+## 易伤：受到伤害 +25%
+func add_vuln(dur: float) -> void:
+	if dead:
+		return
+	vuln_t = maxf(vuln_t, dur)
+
+
+## 减速：移速 -amt（0~0.75）
+func add_slow(amt: float, dur: float) -> void:
+	if dead:
+		return
+	slow_amt = maxf(slow_amt, clampf(amt, 0.0, 0.75))
+	slow_t = maxf(slow_t, dur)
+
+
+func _tick_status(dt: float) -> void:
+	if vuln_t > 0.0:
+		vuln_t = maxf(0.0, vuln_t - dt)
+	if slow_t > 0.0:
+		slow_t = maxf(0.0, slow_t - dt)
+		if slow_t <= 0.0:
+			slow_amt = 0.0
+	if burn_t > 0.0:
+		var bmult: float = 1.0
+		if main != null and "burn_mult" in main:
+			bmult = float(main.burn_mult)
+		burn_acc += 6.0 * float(burn) * bmult * dt
+		burn_t -= dt
+		if burn_t <= 0.0:
+			burn = 0
+			burn_t = 0.0
+	if poison_t > 0.0:
+		poison_acc += poison_dps * dt
+		poison_t -= dt
+		if poison_t <= 0.0:
+			poison_dps = 0.0
+	_dot_flush_t -= dt
+	if _dot_flush_t <= 0.0:
+		_dot_flush_t = 0.5
+		if burn_acc >= 0.8:
+			main.apply_dot(self, "burn", burn_acc)
+			burn_acc = 0.0
+		if poison_acc >= 0.8:
+			main.apply_dot(self, "poison", poison_acc)
+			poison_acc = 0.0
+
+
 func tick(dt: float) -> void:
 	if dead:
 		return
 	t += dt
+	_tick_status(dt)
+	if dead:
+		return
 	attack_cd = maxf(0.0, attack_cd - dt)
 	hit_flash = maxf(0.0, hit_flash - dt)
 	if knock.length_squared() > 0.01:
@@ -156,7 +244,7 @@ func _tick_melee(dt: float) -> void:
 	match state:
 		"chase":
 			face_dir = face_dir.lerp(dir, clampf(dt * 7.0, 0.0, 1.0))
-			var spd: float = speed * speed_mult * (1.12 if is_elite else 1.0)
+			var spd: float = eff_speed() * (1.12 if is_elite else 1.0)
 			var stop: float = (1.6 if kind == "wolf" else 1.9) + radius * 0.35
 			if d > stop:
 				position += dir * spd * dt
@@ -197,12 +285,12 @@ func _tick_wisp(dt: float) -> void:
 		"chase":
 			var mv := Vector3.ZERO
 			if d < 5.6:
-				mv = -dir * speed
+				mv = -dir * eff_speed()
 			elif d > 9.2:
-				mv = dir * speed * 0.85
+				mv = dir * eff_speed() * 0.85
 			else:
 				var side := dir.cross(Vector3.UP)
-				mv = side * speed * 0.55 * (1.0 if int(wobble * 10.0) % 2 == 0 else -1.0)
+				mv = side * eff_speed() * 0.55 * (1.0 if int(wobble * 10.0) % 2 == 0 else -1.0)
 			position += mv * dt
 			if attack_cd <= 0.0:
 				state = "windup"
@@ -232,7 +320,7 @@ func _tick_boss(dt: float) -> void:
 	match state:
 		"chase":
 			face_dir = face_dir.lerp(dir, clampf(dt * 4.5, 0.0, 1.0))
-			var spd := speed * (1.18 if phase == 2 else 1.0)
+			var spd := eff_speed() * (1.18 if phase == 2 else 1.0)
 			if d > 3.3:
 				position += dir * spd * dt
 			model.rotation.x = lerp_angle(model.rotation.x, 0.0, clampf(dt * 10.0, 0.0, 1.0))

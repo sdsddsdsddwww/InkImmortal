@@ -84,6 +84,7 @@ var hub_root: Control
 var hub_cult_label: Label
 var hub_lingshi_label: Label
 var hub_stats_label: Label
+var hub_relic_label: Label
 var hub_goal_label: Label
 var hub_equip_labels: Array = []
 var hub_hp_fill: ColorRect
@@ -121,6 +122,7 @@ var hud_kills: Label
 var hud_combo: Label
 var skill_slots: Array = []
 var hint_label: Label
+var hud_pet_label: Label
 
 # ---- banner ----
 var banner_box: VBoxContainer
@@ -131,6 +133,8 @@ var _banner_tween: Tween
 # ---- draft ----
 var draft_root: Control
 var draft_row: HBoxContainer
+var draft_title: Label
+var draft_sub: Label
 
 # ---- pause ----
 var pause_root: Control
@@ -515,22 +519,26 @@ func _build_hub_hud() -> void:
 	hub_stats_label = _lbl("", 17, C_TEXT_DIM, FONT_BODY)
 	hub_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tlv.add_child(hub_stats_label)
+	hub_relic_label = _lbl("墨宝 · —", 16, Color("d8c08a"), FONT_BODY)
+	hub_relic_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tlv.add_child(hub_relic_label)
 
-	# top-center: 场景名 + 当前目标
+	# top-center: 场景名 + 当前目标（避开左上 / 右上两块面板，居中于中间空带）
 	var tc := VBoxContainer.new()
-	tc.anchor_left = 0.5
-	tc.anchor_right = 0.5
-	tc.offset_left = -360.0
-	tc.offset_right = 360.0
-	tc.offset_top = 16.0
-	tc.add_theme_constant_override("separation", 2)
+	tc.anchor_left = 0.0
+	tc.anchor_right = 1.0
+	tc.offset_left = 466.0
+	tc.offset_right = -356.0
+	tc.offset_top = 12.0
+	tc.add_theme_constant_override("separation", 0)
 	tc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hub_root.add_child(tc)
-	var tt := _lbl("青云剑宗 · 山门", 44, C_TEXT, FONT_BRUSH, 10, Color(0.04, 0.03, 0.07, 0.92))
+	var tt := _lbl("青云剑宗 · 山门", 42, C_TEXT, FONT_BRUSH, 10, Color(0.04, 0.03, 0.07, 0.92))
 	tt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc.add_child(tt)
-	hub_goal_label = _lbl("", 21, C_GOLD, FONT_BODY, 8, Color(0.04, 0.03, 0.07, 0.92))
+	hub_goal_label = _lbl("", 19, C_GOLD, FONT_BODY, 8, Color(0.04, 0.03, 0.07, 0.92))
 	hub_goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hub_goal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tc.add_child(hub_goal_label)
 
 	# top-right: 装备
@@ -557,7 +565,7 @@ func _build_hub_hud() -> void:
 		row.add_child(l)
 		hub_equip_labels.append(l)
 
-	var hint2 := _lbl("WASD 闲逛　·　靠近静修台 / 铸剑炉 / 师魂 / 传送阵后按 F 交互　·　Esc 暂歇", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.86))
+	var hint2 := _lbl("WASD 闲逛　·　靠近静修台 / 铸剑炉 / 墨宝阁 / 师魂 / 传送阵后按 F 交互　·　Esc 暂歇", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.86))
 	hint2.anchor_left = 0.0
 	hint2.anchor_top = 1.0
 	hint2.anchor_right = 1.0
@@ -589,6 +597,8 @@ func update_hub_hud(d: Dictionary) -> void:
 	hub_hp_label.text = "气血 %d / %d" % [int(round(float(d.get("hp_max", 100.0)))), int(round(float(d.get("hp_max", 100.0))))]
 	hub_stats_label.text = "剑罡 %d　天雷 %d　护盾 %d　调息 %.2f/秒　移速 %.1f" % [int(round(float(d.get("atk", 0.0)))), int(round(float(d.get("thunder", 0.0)))), int(round(float(d.get("shield", 0.0)))), float(d.get("regen", 0.0)), float(d.get("speed", 6.3))]
 	hub_goal_label.text = str(d.get("goal", ""))
+	if hub_relic_label != null:
+		hub_relic_label.text = "墨宝 · " + str(d.get("relic_text", "—"))
 	var names := ["青锋剑", "玄墨道袍", "护心玉"]
 	var keys := ["sword_lv", "robe_lv", "pendant_lv"]
 	for i in 3:
@@ -637,6 +647,7 @@ func hide_prompt() -> void:
 func _build_dialog() -> void:
 	dialog_root = Control.new()
 	dialog_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	dialog_root.z_index = 80
 	add_child(dialog_root)
 	_full(dialog_root)
 	dialog_root.visible = false
@@ -681,27 +692,32 @@ func _build_dialog() -> void:
 
 ## cfg: {title, sub, lines:[String], buttons:[{id,text,primary?,disabled?}], accent?:Color}
 func show_dialog(cfg: Dictionary) -> void:
+	var btns: Array = cfg.get("buttons", [])
+	var tight: bool = btns.size() >= 5 or (cfg.get("lines", []) as Array).size() >= 5
 	dialog_title.text = str(cfg.get("title", ""))
 	dialog_title.add_theme_color_override("font_color", cfg.get("accent", C_GOLD))
+	dialog_title.add_theme_font_size_override("font_size", 46 if tight else 60)
 	var sb_txt: String = str(cfg.get("sub", ""))
 	dialog_sub.text = sb_txt
 	dialog_sub.visible = sb_txt != ""
+	dialog_sub.add_theme_font_size_override("font_size", 21 if tight else 23)
+	dialog_lines.add_theme_constant_override("separation", 4 if tight else 8)
 	for ch in dialog_lines.get_children():
 		dialog_lines.remove_child(ch)
 		ch.queue_free()
 	for line in cfg.get("lines", []):
-		var l := _lbl(str(line), 25, Color(0.93, 0.89, 0.80), FONT_BODY)
+		var l := _lbl(str(line), 20 if tight else 25, Color(0.93, 0.89, 0.80), FONT_BODY)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.custom_minimum_size = Vector2(900, 0)
+		l.custom_minimum_size = Vector2(920 if tight else 900, 0)
 		dialog_lines.add_child(l)
 	for ch in dialog_buttons.get_children():
 		dialog_buttons.remove_child(ch)
 		ch.queue_free()
-	var btns: Array = cfg.get("buttons", [])
+	dialog_buttons.add_theme_constant_override("separation", 4 if tight else 10)
 	for bcfg in btns:
 		var primary: bool = bool(bcfg.get("primary", false))
-		var b := _make_button(str(bcfg.get("text", "确定")), primary, Vector2(680, 62), 31)
+		var b := _make_button(str(bcfg.get("text", "确定")), primary, Vector2(820, 46) if tight else Vector2(680, 62), 23 if tight else 31)
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var disabled: bool = bool(bcfg.get("disabled", false))
 		b.disabled = disabled
@@ -924,12 +940,12 @@ func _build_hud() -> void:
 	sb.anchor_right = 0.5
 	sb.anchor_top = 1.0
 	sb.anchor_bottom = 1.0
-	sb.offset_left = -320.0
-	sb.offset_right = 320.0
+	sb.offset_left = -410.0
+	sb.offset_right = 410.0
 	sb.offset_top = -138.0
 	sb.offset_bottom = -20.0
 	sb.alignment = BoxContainer.ALIGNMENT_CENTER
-	sb.add_theme_constant_override("separation", 18)
+	sb.add_theme_constant_override("separation", 14)
 	sb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(sb)
 	var defs := [
@@ -937,6 +953,8 @@ func _build_hud() -> void:
 		["雷", "Q · 天雷诀", Color("f4c56c")],
 		["阵", "E · 万剑归宗", Color("82e3cd")],
 		["风", "空格 · 御风步", Color("8fd6ff")],
+		["墨", "1 · 墨宝", Color("f0a45a")],
+		["灵", "2 · 墨宝", Color("b6a6ff")],
 	]
 	for df in defs:
 		var slot := Control.new()
@@ -989,15 +1007,27 @@ func _build_hud() -> void:
 		pnl.add_child(badge)
 		skill_slots.append({"cd_rect": cd_rect, "cd_label": cd_label, "panel": pnl, "glyph": glyph, "key": key, "badge": badge})
 
-	hint_label = _lbl("Esc 暂歇　·　鼠标指向决定天雷落点", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.88))
+	hint_label = _lbl("Esc 暂歇　·　鼠标指向决定天雷与镇岳印落点　·　1 / 2 释放墨宝主动技", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.88))
+	hud_pet_label = _lbl("墨灵", 18, Color("e8d6b0"), FONT_BRUSH, 8, Color(0.04, 0.03, 0.07, 0.92))
+	hud_pet_label.anchor_left = 0.5
+	hud_pet_label.anchor_right = 0.5
+	hud_pet_label.anchor_top = 1.0
+	hud_pet_label.anchor_bottom = 1.0
+	hud_pet_label.offset_left = -360.0
+	hud_pet_label.offset_right = 360.0
+	hud_pet_label.offset_top = -172.0
+	hud_pet_label.offset_bottom = -142.0
+	hud_pet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud_pet_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(hud_pet_label)
 	hint_label.anchor_left = 0.0
 	hint_label.anchor_top = 1.0
-	hint_label.anchor_right = 0.7
+	hint_label.anchor_right = 0.6
 	hint_label.anchor_bottom = 1.0
 	hint_label.offset_left = 24.0
-	hint_label.offset_top = -38.0
-	hint_label.offset_right = 700.0
-	hint_label.offset_bottom = -12.0
+	hint_label.offset_top = -208.0
+	hint_label.offset_right = 420.0
+	hint_label.offset_bottom = -182.0
 	hud_root.add_child(hint_label)
 
 
@@ -1074,6 +1104,53 @@ func update_hud(d: Dictionary) -> void:
 			k0.add_theme_color_override("font_color", C_TEXT_DIM)
 			b0.text = "剑意 %d/3" % charge
 			b0.add_theme_color_override("font_color", Color("cfd6e6"))
+	# 墨宝 2 槽（索引 4、5）：五行字 + 名称 + 冷却遮罩 / 就绪徽标
+	var rcards: Array = d.get("relics", [])
+	for si in 2:
+		var ri: int = 4 + si
+		if ri >= skill_slots.size():
+			break
+		var rc: Dictionary = rcards[si] if si < rcards.size() else {}
+		var sl: Dictionary = skill_slots[ri]
+		var rg: Label = sl["glyph"]
+		var rk: Label = sl["key"]
+		var rb: Label = sl["badge"]
+		var rrect: ColorRect = sl["cd_rect"]
+		var rlbl: Label = sl["cd_label"]
+		if rc.is_empty() or bool(rc.get("empty", true)):
+			rg.text = "空"
+			rg.add_theme_color_override("font_color", Color("6f6a63"))
+			rk.text = "%d · 空墨槽" % (si + 1)
+			rk.add_theme_color_override("font_color", C_TEXT_DIM)
+			rb.text = ""
+			rrect.visible = false
+			rlbl.visible = false
+			continue
+		var rcol: Color = rc.get("color", C_GOLD)
+		rg.text = str(rc.get("glyph", "墨"))
+		rg.add_theme_color_override("font_color", rcol)
+		rk.text = "%d · %s" % [si + 1, str(rc.get("name", ""))]
+		rk.add_theme_color_override("font_color", rcol)
+		rb.text = ("就绪" if bool(rc.get("ready", false)) else str(rc.get("text", "")))
+		rb.add_theme_color_override("font_color", Color("fff0c8") if bool(rc.get("ready", false)) else Color("a9b2c4"))
+		var rr: float = clampf(float(rc.get("ratio", 0.0)), 0.0, 1.0)
+		if rr > 0.02 or not bool(rc.get("ready", false)):
+			rrect.visible = true
+			rrect.anchor_top = 1.0 - rr
+			rlbl.visible = true
+			rlbl.text = str(rc.get("text", ""))
+		else:
+			rrect.visible = false
+			rlbl.visible = false
+	# 墨灵条
+	if hud_pet_label != null:
+		if bool(d.get("pet_on", false)):
+			hud_pet_label.visible = true
+			hud_pet_label.text = "墨灵 · %s〔%s〕　灵技「%s」%s" % [str(d.get("pet_name", "")), str(d.get("pet_tier", "")), str(d.get("pet_ult", "")), (" · " + str(d.get("pet_ult_text", ""))) if str(d.get("pet_ult_text", "")) != "" else ""]
+			var pc: Color = d.get("pet_color", Color("b6a6ff"))
+			hud_pet_label.add_theme_color_override("font_color", Color(minf(1.0, pc.r * 0.55 + 0.52), minf(1.0, pc.g * 0.55 + 0.52), minf(1.0, pc.b * 0.55 + 0.52)))
+		else:
+			hud_pet_label.visible = false
 
 
 func show_hud() -> void:
@@ -1163,12 +1240,14 @@ func _build_draft() -> void:
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 8)
 	center.add_child(dv)
-	var t := _lbl("顿 悟", 88, C_GOLD, FONT_BRUSH, 18, Color(0.10, 0.04, 0.04, 0.96))
+	var t := _lbl("顿 悟", 80, C_GOLD, FONT_BRUSH, 18, Color(0.10, 0.04, 0.04, 0.96))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dv.add_child(t)
-	var sub := _lbl("择一神通，以证长生", 28, C_TEXT, FONT_BRUSH, 8, Color(0.05, 0.04, 0.07, 0.92))
+	draft_title = t
+	var sub := _lbl("择一神通，以证长生", 26, C_TEXT, FONT_BRUSH, 8, Color(0.05, 0.04, 0.07, 0.92))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dv.add_child(sub)
+	draft_sub = sub
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 10)
 	dv.add_child(gap)
@@ -1184,9 +1263,12 @@ func _build_draft() -> void:
 func _build_draft_card(i: int, card: Dictionary) -> Button:
 	var rcol: Color = card.get("color", C_TEXT_DIM)
 	rcol = Color(minf(1.0, rcol.r * 1.35 + 0.06), minf(1.0, rcol.g * 1.35 + 0.06), minf(1.0, rcol.b * 1.35 + 0.06))
+	var desc_txt: String = str(card.get("desc", ""))
+	var long_desc: bool = desc_txt.length() > 46 or desc_txt.contains("\n")
+	var card_h: float = 446.0 if long_desc else 420.0
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(332, 420)
+	b.custom_minimum_size = Vector2(332, card_h)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_stylebox_override("normal", _sb(C_CARD, rcol, 2, 14, true, 0))
 	b.add_theme_stylebox_override("hover", _sb(Color(0.14, 0.12, 0.185, 0.99), rcol, 3, 14, true, 0))
@@ -1221,10 +1303,12 @@ func _build_draft_card(i: int, card: Dictionary) -> Button:
 	rl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(rl)
 
-	var glyph := _lbl(str(card.get("glyph", "道")), 92, rcol, FONT_BRUSH)
+	var card_name: String = str(card.get("name", ""))
+	var long_name: bool = card_name.length() >= 7
+	var glyph := _lbl(str(card.get("glyph", "道")), 60 if long_desc else (78 if long_name else 92), rcol, FONT_BRUSH)
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(glyph)
-	var nm := _lbl(str(card.get("name", "")), 46, C_TEXT, FONT_BRUSH)
+	var nm := _lbl(card_name, 38 if (long_desc or long_name) else 46, C_TEXT, FONT_BRUSH)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(nm)
 	var div := ColorRect.new()
@@ -1232,17 +1316,18 @@ func _build_draft_card(i: int, card: Dictionary) -> Button:
 	div.custom_minimum_size = Vector2(0, 2)
 	div.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(div)
-	var desc := _lbl(str(card.get("desc", "")), 22, Color(0.82, 0.77, 0.67), FONT_BODY)
+	var desc := _lbl(desc_txt, 19 if long_desc else 22, Color(0.82, 0.77, 0.67), FONT_BODY)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.custom_minimum_size = Vector2(280, 92)
+	desc.custom_minimum_size = Vector2(284, 112 if long_desc else 92)
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(desc)
-	var hint := _lbl("〔 %d 〕 领悟" % (i + 1), 21, rcol, FONT_BRUSH)
+	var hint_txt: String = str(card.get("hint", "〔 %d 〕 领悟" % (i + 1)))
+	var hint := _lbl(hint_txt, 21, rcol, FONT_BRUSH)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 
-	b.pivot_offset = Vector2(166, 210)
+	b.pivot_offset = Vector2(166, card_h * 0.5)
 	b.mouse_entered.connect(func() -> void:
 		var tw := b.create_tween()
 		tw.tween_property(b, "scale", Vector2(1.045, 1.045), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
@@ -1255,7 +1340,12 @@ func _build_draft_card(i: int, card: Dictionary) -> Button:
 	return b
 
 
-func show_draft(cards: Array) -> void:
+func show_draft(cards: Array, title: String = "顿 悟", sub: String = "择一神通，以证长生") -> void:
+	if draft_title != null:
+		draft_title.text = title
+		draft_title.add_theme_font_size_override("font_size", 64 if title.length() <= 3 else 80)
+	if draft_sub != null:
+		draft_sub.text = sub
 	for ch in draft_row.get_children():
 		draft_row.remove_child(ch)
 		ch.queue_free()

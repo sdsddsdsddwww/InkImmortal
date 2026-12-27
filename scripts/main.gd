@@ -17,13 +17,20 @@ const CULT_BASE := 40
 const CULT_STEP := 30
 const CULT_NAMES := ["初入山门", "引气入体", "炼气小成", "炼气大成", "筑基初期", "筑基大成", "金丹初成", "金丹圆满", "元婴初现", "元婴圆满", "化神一线"]
 
-const HUB_RADIUS := {"master": 2.7, "cultivate": 2.6, "forge": 3.0, "portal": 3.0}
+const HUB_RADIUS := {"master": 2.7, "cultivate": 2.6, "forge": 3.0, "portal": 3.0, "relics": 2.7}
 const HUB_PROMPTS := {
 	"master": "F · 参拜师魂 · 玄清真人",
 	"cultivate": "F · 静修台 · 打坐修炼",
 	"forge": "F · 铸剑炉 · 炼器升级",
 	"portal": "F · 古传送阵 · 入妖渊",
+	"relics": "F · 墨宝阁 · 装配墨宝 / 墨灵化形",
 }
+## 《墨境》式构筑常量
+const RELIC_SLOTS := 2
+const RELIC_MAX_LV := 3
+const SHOP_REFRESH_COST := 15
+const TRIB_TOTAL := 7.0
+const WAVE_ELITE_BONUS := [{"k": "wolf", "elite": true}, {"k": "puppet", "elite": true}]
 
 const EQUIP := {
 	"sword": {"name": "青锋剑", "glyph": "剑", "max": 5, "base": 60, "step": 45},
@@ -96,6 +103,7 @@ class Shot:
 	var hit: Dictionary = {}
 	var node: Node3D = null
 	var size := 1.0
+	var color := Color(1.0, 0.9, 0.8)
 
 
 class Pickup:
@@ -140,12 +148,33 @@ var boss: Enemy = null
 var current_biome := ""
 
 # ---- hub / story / meta ----
-var hub_state: Dictionary = {"lingshi": 0, "cult": 0, "sword_lv": 0, "robe_lv": 0, "pendant_lv": 0, "story": 0, "boss_slain": 0, "runs": 0}
+var hub_state: Dictionary = {"lingshi": 0, "cult": 0, "sword_lv": 0, "robe_lv": 0, "pendant_lv": 0, "story": 0, "boss_slain": 0, "runs": 0, "relic_eq": "zhuque,baihu", "relic_unlocked": "zhuque,baihu"}
 var run_lingshi := 0
 var dialog_open := false
 var dialog_mode := ""
 var story_page := 0
 var nearest_hub := ""
+
+# ---- 《墨境》式构筑：墨宝 / 墨灵 / 奇珍 / 丹药 / 择路 / 渡劫 ----
+var relics: Array = []              # 局内已装配墨宝 id（≤ 2）
+var relic_lv: Dictionary = {}       # 墨宝 id -> 1..3 重
+var relic_cd: Array = [0.0, 0.0]    # 两槽主动技冷却
+var curio_lv: Dictionary = {}       # 奇珍 id -> 数量
+var pet: InkPet = null
+var burn_mult := 1.0
+var relic_cd_mult := 1.0
+var abnormal_hits: Dictionary = {}  # 织光梭：妖物 eid -> 累计异常次数
+var route_cards: Array = []
+var route_next: Array = []
+var shop_wares: Array = []
+var shop_heal_bought := false
+var next_wave_elite := false
+var wave_elite := false
+var wave_spawns: Array = []
+var trib_active := false
+var trib_t := 0.0
+var trib_bolt_t := 0.0
+var trib_wave := 0
 
 # ---- entities ----
 var enemies: Array = []
@@ -209,6 +238,8 @@ func _setup_input() -> void:
 		"skill_swords": [KEY_E],
 		"dash": [KEY_SPACE],
 		"interact": [KEY_F],
+		"relic_1": [KEY_1],
+		"relic_2": [KEY_2],
 	}
 	for action in keys:
 		if not InputMap.has_action(action):
@@ -250,6 +281,8 @@ func _load_save() -> void:
 	best["runs"] = int(cf.get_value("best", "runs", 0))
 	for k in ["lingshi", "cult", "sword_lv", "robe_lv", "pendant_lv", "story", "boss_slain", "runs"]:
 		hub_state[k] = int(cf.get_value("hub", k, int(hub_state.get(k, 0))))
+	hub_state["relic_eq"] = str(cf.get_value("hub", "relic_eq", str(hub_state.get("relic_eq", "zhuque,baihu"))))
+	hub_state["relic_unlocked"] = str(cf.get_value("hub", "relic_unlocked", str(hub_state.get("relic_unlocked", "zhuque,baihu"))))
 
 
 func _save() -> void:
@@ -260,6 +293,8 @@ func _save() -> void:
 	cf.set_value("best", "runs", int(best.get("runs", 0)))
 	for k in ["lingshi", "cult", "sword_lv", "robe_lv", "pendant_lv", "story", "boss_slain", "runs"]:
 		cf.set_value("hub", k, int(hub_state.get(k, 0)))
+	cf.set_value("hub", "relic_eq", str(hub_state.get("relic_eq", "zhuque,baihu")))
+	cf.set_value("hub", "relic_unlocked", str(hub_state.get("relic_unlocked", "zhuque,baihu")))
 	cf.save(save_path)
 
 
@@ -337,6 +372,13 @@ func _build_world() -> void:
 	add_child(hero)
 	hero.setup(self)
 	hero.died.connect(_on_hero_died)
+
+	# 墨灵（《墨境》式墨宠）：跟随主角、自动吐墨弹、按墨宝五行化形、自动放灵技
+	pet = InkPet.new()
+	pet.name = "InkPet"
+	add_child(pet)
+	pet.setup(self)
+	pet.position = Vector3(1.8, 1.1, 0.6)
 
 	# 主角随身暖光（夜色里读清人物与刀光）
 	hero_light = OmniLight3D.new()
@@ -432,10 +474,18 @@ func _update_aim() -> void:
 
 func _tick_playing(dt: float) -> void:
 	run_time += dt
+	if hero != null and not hero.dead:
+		if Input.is_action_just_pressed("relic_1"):
+			try_cast_relic(0)
+		if Input.is_action_just_pressed("relic_2"):
+			try_cast_relic(1)
 	_tick_entities(dt)
 	if state != "playing":
 		return
-	_tick_wave(dt)
+	if trib_active:
+		_tick_tribulation(dt)
+	else:
+		_tick_wave(dt)
 	if combo > 0:
 		combo_t -= dt
 		if combo_t <= 0.0:
@@ -450,6 +500,8 @@ func _tick_playing(dt: float) -> void:
 func _tick_hub(dt: float) -> void:
 	if hero != null and not hero.dead:
 		hero.tick(dt)
+	if pet != null and pet.visible:
+		pet.tick(dt, hero.position)
 	if dialog_open:
 		hero.input_enabled = false
 		ui.hide_prompt()
@@ -474,6 +526,10 @@ func _tick_hub(dt: float) -> void:
 func _tick_entities(dt: float) -> void:
 	if hero != null and not hero.dead:
 		hero.tick(dt)
+	if pet != null and pet.visible:
+		pet.tick(dt, hero.position)
+	for i in relic_cd.size():
+		relic_cd[i] = maxf(0.0, float(relic_cd[i]) - dt)
 	for e in enemies.duplicate():
 		if is_instance_valid(e) and not e.dead:
 			e.tick(dt)
@@ -559,18 +615,49 @@ func _update_camera(dt: float) -> void:
 			shake_amt = 0.0
 
 
+func _relic_cd(id: String) -> float:
+	var lv: int = int(relic_lv.get(id, 1))
+	return float(MoJing.RELICS[id]["cd"]) * (1.0 - 0.08 * float(lv - 1)) * relic_cd_mult
+
+
+func _relics_text() -> String:
+	if relics.is_empty():
+		return "未装配"
+	var parts: Array = []
+	for rid in relics:
+		parts.append("%s·%s重" % [str(MoJing.RELICS[rid]["name"]), _cn_num(int(relic_lv.get(rid, 1)))])
+	return " / ".join(parts)
+
+
+func _curios_text() -> String:
+	if curio_lv.is_empty():
+		return "无"
+	var parts: Array = []
+	for cid in curio_lv:
+		if MoJing.CURIOS.has(cid):
+			parts.append(str(MoJing.CURIOS[cid]["name"]))
+	return "、".join(parts)
+
+
 func _push_hud() -> void:
 	var w: Dictionary = WAVES[clampi(wave_index, 0, WAVES.size() - 1)]
 	var sub := ""
-	if wave_clearing:
-		sub = "妖潮暂退 · 下一重将至 %.1f" % maxf(0.0, between_t)
+	if trib_active:
+		sub = "天劫 · 撑过天雷 %.1f 秒　·　灵石 +%d" % [maxf(0.0, trib_t), run_lingshi]
+	elif state == "route":
+		sub = "择路 · 按 1 / 2 选择前路　·　灵石 +%d" % run_lingshi
+	elif state == "shop":
+		sub = "墨铺 · 荒墟集市　·　灵石 %d" % run_lingshi
+	elif state == "elixir":
+		sub = "丹房 · 五行丹炉　·　择一丹药"
+	elif wave_clearing:
+		sub = "妖潮暂退 · 吉凶自择"
 	else:
 		var left: int = 0
 		for e in enemies:
 			if is_instance_valid(e) and not e.dead:
 				left += 1
-		var spawns: Array = w["spawns"]
-		left += maxi(0, spawns.size() - wave_spawn_idx)
+		left += maxi(0, wave_spawns.size() - wave_spawn_idx)
 		sub = "余妖 %d　·　灵石 +%d" % [left, run_lingshi]
 	var boss_on: bool = boss != null and is_instance_valid(boss) and not boss.dead
 	var cds: Array = [
@@ -579,6 +666,27 @@ func _push_hud() -> void:
 		{"ratio": clampf(hero.swords_t / maxf(0.01, hero.swords_cd), 0.0, 1.0), "text": "%.1f" % maxf(0.0, hero.swords_t)},
 		{"ratio": clampf(hero.dash_t / maxf(0.01, hero.dash_cd), 0.0, 1.0), "text": "%.1f" % maxf(0.0, hero.dash_t)},
 	]
+	var rcards: Array = []
+	for si in RELIC_SLOTS:
+		if si < relics.size():
+			var rid: String = str(relics[si])
+			var cdl: float = float(relic_cd[si]) if si < relic_cd.size() else 0.0
+			var tot: float = _relic_cd(rid)
+			rcards.append({
+				"empty": false,
+				"glyph": str(MoJing.RELICS[rid]["glyph"]),
+				"name": str(MoJing.RELICS[rid]["name"]),
+				"active": str(MoJing.RELICS[rid]["active"]),
+				"color": MoJing.relic_color(rid),
+				"ratio": clampf(cdl / maxf(0.01, tot), 0.0, 1.0),
+				"text": ("%.1f" % maxf(0.0, cdl)) if cdl > 0.05 else "",
+				"ready": cdl <= 0.05,
+			})
+		else:
+			rcards.append({"empty": true, "glyph": "", "name": "空槽", "active": "墨宝未装配", "color": Color("8a7f70"), "ratio": 0.0, "text": "", "ready": false})
+	var pet_on: bool = pet != null
+	var pet_col: Color = pet.form_color() if pet_on else Color("8fa0c0")
+	var pet_ult_tot: float = 13.0 * hero.pet_cd_mult
 	var d := {
 		"realm": hero.realm(),
 		"level": hero.level,
@@ -588,7 +696,7 @@ func _push_hud() -> void:
 		"hp_max": hero.hp_max,
 		"shield": hero.shield,
 		"shield_max": hero.shield_max,
-		"wave_title": str(w["title"]),
+		"wave_title": ("渡劫 · 天雷试炼" if trib_active else str(w["title"])),
 		"wave_sub": sub,
 		"boss_on": boss_on,
 		"boss_name": boss.display_name if boss_on else "",
@@ -601,6 +709,14 @@ func _push_hud() -> void:
 		"cds": cds,
 		"sword_charge": hero.sword_charge,
 		"sword_stance": hero.sword_stance_t,
+		"relics": rcards,
+		"pet_on": pet_on,
+		"pet_name": str(pet.form.get("name", "墨灵·初形")) if pet_on else "墨灵",
+		"pet_tier": str(pet.form.get("tier", "")) if pet_on else "",
+		"pet_ult": str(pet.form.get("ult", "")) if pet_on else "",
+		"pet_color": pet_col,
+		"pet_ult_ratio": (1.0 - clampf(pet.ult_t / maxf(0.01, pet_ult_tot), 0.0, 1.0)) if pet_on else 0.0,
+		"pet_ult_text": ("就绪" if (pet_on and pet.ult_t <= 0.05) else ("%.1f 秒" % (pet.ult_t if pet_on else 0.0))),
 	}
 	ui.update_hud(d)
 
@@ -614,11 +730,70 @@ func _hub_goal_text() -> String:
 		return "目标：往东侧【铸剑炉】淬炼青锋剑"
 	if cult <= 0:
 		return "目标：往西侧【静修台】打坐修炼（先拜见师魂）"
-	return "目标：踏南侧【古传送阵】入妖渊，斩墨甲妖将"
+	return "目标：先到西南【墨宝阁】装配墨宝，再踏南侧【古传送阵】入妖渊"
+
+
+# ---- 山门墨宝阁：墨宝装配 / 墨灵化形（持久化）----
+func _parse_csv(s: String) -> Array:
+	var out: Array = []
+	if s == "" or s == "none":
+		return out
+	for p in s.split(","):
+		var t: String = p.strip_edges()
+		if t != "":
+			out.append(t)
+	return out
+
+
+func _hub_relic_eq() -> Array:
+	var out: Array = []
+	for rid in _parse_csv(str(hub_state.get("relic_eq", "zhuque,baihu"))):
+		if MoJing.RELICS.has(rid) and out.size() < RELIC_SLOTS and not out.has(rid):
+			out.append(rid)
+	return out
+
+
+func _hub_relic_unlocked() -> Array:
+	var out: Array = _parse_csv(str(hub_state.get("relic_unlocked", "zhuque,baihu")))
+	for rid in ["zhuque", "baihu"]:
+		if not out.has(rid):
+			out.append(rid)
+	return out
+
+
+func _hub_relic_text(eq: Array) -> String:
+	if eq.is_empty():
+		return "未装配"
+	var parts: Array = []
+	for rid in eq:
+		parts.append("%s（%s）" % [str(MoJing.RELICS[rid]["name"]), MoJing.element_name(MoJing.relic_element(rid))])
+	return " + ".join(parts)
+
+
+func _hub_pet_form(eq: Array) -> Dictionary:
+	var e1 := MoJing.relic_element(str(eq[0])) if eq.size() > 0 else ""
+	var e2 := MoJing.relic_element(str(eq[1])) if eq.size() > 1 else ""
+	return MoJing.pet_form(e1, e2)
+
+
+func _sync_hub_pet() -> void:
+	if pet == null or hero == null:
+		return
+	pet.reset_at(hero.position + Vector3(1.8, 1.1, 0.6), _hub_pet_form(_hub_relic_eq()))
+
+
+func _sync_run_pet() -> void:
+	if pet == null or hero == null:
+		return
+	var e1 := MoJing.relic_element(str(relics[0])) if relics.size() > 0 else ""
+	var e2 := MoJing.relic_element(str(relics[1])) if relics.size() > 1 else ""
+	pet.reset_at(hero.position + Vector3(1.8, 1.1, 0.6), MoJing.pet_form(e1, e2))
 
 
 func _push_hub_hud() -> void:
 	var st: Dictionary = Hero.preview_persistent(hub_state)
+	var eq := _hub_relic_eq()
+	var hf := _hub_pet_form(eq)
 	ui.update_hub_hud({
 		"hp": hero.hp, "hp_max": float(st["hp_max"]),
 		"lingshi": int(hub_state.get("lingshi", 0)),
@@ -630,6 +805,7 @@ func _push_hub_hud() -> void:
 		"atk": float(st["atk"]), "thunder": float(st["thunder"]), "shield": float(st["shield"]),
 		"regen": float(st["regen"]), "speed": float(st["speed"]),
 		"goal": _hub_goal_text(),
+		"relic_text": "%s　·　墨灵：%s（%s）" % [_hub_relic_text(eq), str(hf.get("name", "墨灵·初形")), str(hf.get("tier", "初形"))],
 	})
 
 
@@ -775,6 +951,7 @@ func _enter_hub() -> void:
 	state = "hub"
 	dialog_open = false
 	hero.input_enabled = true
+	_sync_hub_pet()
 	ui.hide_menu()
 	ui.hide_pause()
 	ui.hide_result()
@@ -814,6 +991,8 @@ func _to_title() -> void:
 	ui.set_danger(0.0)
 	state = "menu"
 	hero.visible = false
+	if pet != null:
+		pet.visible = false
 	if master != null:
 		master.visible = false
 	arena.build_hub()
@@ -851,6 +1030,25 @@ func _on_dialog_choice(id: String) -> void:
 			ui.hide_dialog()
 			_save()
 			_start_run()
+		_:
+			if id.begins_with("relic_unlock_"):
+				_hub_unlock_relic(id.substr(13))
+			elif id.begins_with("relic_equip_"):
+				_hub_equip_relic(id.substr(12))
+			elif id.begins_with("relic_unequip_"):
+				_hub_unequip_relic(id.substr(14))
+			elif id.begins_with("shop_buy_"):
+				_shop_buy(int(id.substr(9)))
+			elif id == "shop_heal":
+				_shop_heal()
+			elif id == "shop_reroll":
+				_shop_reroll()
+			elif id == "shop_leave":
+				_leave_room_to_wave()
+			elif id.begins_with("elixir_pick_"):
+				_elixir_room_pick(id.substr(12))
+			elif id == "elixir_skip":
+				_leave_room_to_wave()
 
 
 # ---------------------------------------------------------------------------
@@ -866,6 +1064,8 @@ func _hub_interact(id: String) -> void:
 			_open_forge()
 		"portal":
 			_open_portal()
+		"relics":
+			_open_relics()
 
 
 func _hub_interact_nearest() -> void:
@@ -948,7 +1148,7 @@ func _open_forge() -> void:
 		var status := "已淬至极致" if maxed else ("下一重需 %d 灵石" % cost)
 		lines.append("「%s」%s · 第 %d / %d 重 —— %s" % [str(e["glyph"]), str(e["name"]), lv, int(e["max"]), status])
 		btns.append({"id": "forge_" + str(key), "text": ("%s 已臻圆满" % str(e["name"])) if maxed else ("淬炼%s（-%d 灵石）" % [str(e["name"]), cost]), "primary": lv == 0, "disabled": maxed or lingshi < cost})
-	lines.append("剑：剑罡 +4/重，剑气 +5%%/重（三重后穿透 +1）　袍：气血 +16/重，护盾 +6/重")
+	lines.append("剑：剑罡 +4/重，剑气 +5%/重（三重后穿透 +1）　袍：气血 +16/重，护盾 +6/重")
 	lines.append("玉：天雷 +5/重，调息 +0.25/秒·重，修为获取 +6%%/重　　库中灵石 %d" % lingshi)
 	btns.append({"id": "close", "text": "离开铸剑炉"})
 	ui.show_dialog({
@@ -978,6 +1178,88 @@ func _open_portal() -> void:
 	})
 	dialog_open = true
 	dialog_mode = "hub"
+
+
+func _open_relics() -> void:
+	var unlocked := _hub_relic_unlocked()
+	var eq := _hub_relic_eq()
+	var hf := _hub_pet_form(eq)
+	var lingshi: int = int(hub_state.get("lingshi", 0))
+	var lines: Array = []
+	lines.append("已装配：%s" % _hub_relic_text(eq))
+	lines.append("墨灵形态：%s · %s —— %s" % [str(hf.get("name", "")), str(hf.get("tier", "")), str(hf.get("desc", ""))])
+	lines.append("墨宝二槽：每件皆有〔被动〕与〔主动 · 局内按 1 / 2 释放〕，顿悟或墨铺可升至三重。")
+	lines.append("两件墨宝的五行组合决定墨灵化形：单系 5 · 同系真形 5 · 相生 5 · 相克 5 · 初形 1，共 %d 种。" % MoJing.pet_form_count())
+	lines.append("库中灵石：%d　（已装两件时，装入新墨宝会替换第一槽）" % lingshi)
+	var btns: Array = []
+	for rid in MoJing.RELIC_ORDER:
+		var r: Dictionary = MoJing.RELICS[rid]
+		var nm := "%s（%s系）" % [str(r["name"]), MoJing.element_name(MoJing.relic_element(rid))]
+		if not unlocked.has(rid):
+			btns.append({"id": "relic_unlock_" + rid, "text": "开光解锁 %s · 被动 %s（-%d 灵石）" % [nm, MoJing.relic_passive(rid, 1), int(r["unlock"])], "disabled": lingshi < int(r["unlock"])})
+		elif eq.has(rid):
+			btns.append({"id": "relic_unequip_" + rid, "text": "卸下 %s" % nm})
+		else:
+			btns.append({"id": "relic_equip_" + rid, "text": "装配 %s" % nm, "primary": eq.size() < RELIC_SLOTS})
+	btns.append({"id": "close", "text": "离开墨宝阁"})
+	ui.show_dialog({
+		"title": "墨宝阁 · 墨灵化形", "sub": "装配墨宝 / 开光解锁（入妖渊时生效）", "accent": Color("f0c469"),
+		"lines": lines, "buttons": btns,
+	})
+	dialog_open = true
+	dialog_mode = "hub"
+
+
+func _hub_unlock_relic(rid: String) -> void:
+	if not MoJing.RELICS.has(rid):
+		return
+	var unlocked := _hub_relic_unlocked()
+	if unlocked.has(rid):
+		return
+	var cost: int = int(MoJing.RELICS[rid]["unlock"])
+	if int(hub_state.get("lingshi", 0)) < cost:
+		return
+	hub_state["lingshi"] = int(hub_state.get("lingshi", 0)) - cost
+	unlocked.append(rid)
+	hub_state["relic_unlocked"] = ",".join(unlocked)
+	_save()
+	sfx("sfx_levelup", 0.7)
+	var rp: Vector3 = arena.HUB_POINTS["relics"]
+	ui.flash(Color(0.95, 0.75, 0.4), 0.2, 0.5)
+	vfx.ring_pulse(rp, 3.0, Color(MoJing.relic_color(rid).r, MoJing.relic_color(rid).g, MoJing.relic_color(rid).b, 0.95), 0.6)
+	vfx.float_text(rp + Vector3(0.0, 1.6, 0.0), "开光 · " + str(MoJing.RELICS[rid]["name"]), MoJing.relic_color(rid), 1.05)
+	_open_relics()
+
+
+func _hub_equip_relic(rid: String) -> void:
+	if not MoJing.RELICS.has(rid) or not _hub_relic_unlocked().has(rid):
+		return
+	var eq := _hub_relic_eq()
+	if eq.has(rid):
+		return
+	if eq.size() >= RELIC_SLOTS:
+		eq.remove_at(0)
+	eq.append(rid)
+	hub_state["relic_eq"] = ",".join(eq) if not eq.is_empty() else "none"
+	_save()
+	sfx("sfx_card", 0.7)
+	_sync_hub_pet()
+	var rp2: Vector3 = arena.HUB_POINTS["relics"]
+	vfx.ring_pulse(rp2, 2.6, Color(MoJing.relic_color(rid).r, MoJing.relic_color(rid).g, MoJing.relic_color(rid).b, 0.95), 0.5)
+	vfx.float_text(hero.position + Vector3(0.0, 1.9, 0.0), "装配 · " + str(MoJing.RELICS[rid]["name"]), MoJing.relic_color(rid), 0.95)
+	_open_relics()
+
+
+func _hub_unequip_relic(rid: String) -> void:
+	var eq := _hub_relic_eq()
+	if not eq.has(rid):
+		return
+	eq.erase(rid)
+	hub_state["relic_eq"] = ",".join(eq) if not eq.is_empty() else "none"
+	_save()
+	sfx("sfx_card", 0.5, 0.9)
+	_sync_hub_pet()
+	_open_relics()
 
 
 func _do_cultivate() -> void:
@@ -1040,6 +1322,29 @@ func _start_run() -> void:
 	hero.input_enabled = true
 	hero.position = Vector3.ZERO
 	hero.rotation = Vector3.ZERO
+	# ---- 《墨境》式构筑初始化：墨宝（带山门装配的 2 件入场） / 墨灵 / 奇珍 / 丹药 ----
+	relics.clear()
+	for rid in _hub_relic_eq():
+		if relics.size() < RELIC_SLOTS:
+			relics.append(rid)
+	relic_lv.clear()
+	for rid in relics:
+		relic_lv[rid] = 1
+	relic_cd = [0.0, 0.0]
+	curio_lv.clear()
+	abnormal_hits.clear()
+	burn_mult = 1.0
+	relic_cd_mult = 1.0
+	trib_active = false
+	trib_t = 0.0
+	trib_wave = 0
+	next_wave_elite = false
+	wave_elite = false
+	route_cards.clear()
+	route_next.clear()
+	for rid in relics:
+		_relic_passive_add(str(rid), 1, 1.0)
+	_sync_run_pet()
 	cam_focus = Vector3.ZERO
 	run_time = 0.0
 	run_lingshi = 0
@@ -1090,6 +1395,17 @@ func _clear_run() -> void:
 	punch_amt = 0.0
 	hitstop_t = 0.0
 	nearest_hub = ""
+	trib_active = false
+	trib_t = 0.0
+	trib_bolt_t = 0.0
+	trib_wave = 0
+	wave_elite = false
+	next_wave_elite = false
+	relic_cd = [0.0, 0.0]
+	route_cards.clear()
+	route_next.clear()
+	if pet != null:
+		pet.visible = false
 	ui.hide_draft()
 	ui.hide_prompt()
 	ui.set_danger(0.0)
@@ -1131,6 +1447,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if state == "hub":
 				_on_dialog_choice("close")
 			get_viewport().set_input_as_handled()
+		elif (state == "shop" or state == "elixir") and dialog_open:
+			_leave_room_to_wave()
+			get_viewport().set_input_as_handled()
 		return
 	if state == "story" and dialog_open and (kc == KEY_SPACE or kc == KEY_ENTER or kc == KEY_F):
 		_on_dialog_choice("story_done" if story_page >= STORY_INTRO.size() - 1 else "story_next")
@@ -1141,7 +1460,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_hub_interact(nearest_hub)
 			get_viewport().set_input_as_handled()
 		return
-	if state == "draft":
+	if state == "draft" or state == "route":
 		if kc == KEY_1 or kc == KEY_KP_1:
 			_choose_card(0)
 			get_viewport().set_input_as_handled()
@@ -1160,6 +1479,12 @@ func _wave_prepare(idx: int) -> void:
 	wave_index = clampi(idx, 0, WAVES.size() - 1)
 	var w: Dictionary = WAVES[wave_index]
 	_set_biome(str(w.get("biome", "bagua")))
+	wave_spawns = (w["spawns"] as Array).duplicate()
+	wave_elite = next_wave_elite
+	if next_wave_elite:
+		for bonus in WAVE_ELITE_BONUS:
+			wave_spawns.append((bonus as Dictionary).duplicate())
+		next_wave_elite = false
 	wave_active = true
 	wave_clearing = false
 	wave_spawn_idx = 0
@@ -1173,20 +1498,15 @@ func _tick_wave(dt: float) -> void:
 	if state != "playing":
 		return
 	if wave_clearing:
-		between_t -= dt
-		if between_t <= 0.0:
-			wave_clearing = false
-			_wave_prepare(wave_index + 1)
 		return
 	if not wave_active:
 		return
 	var w: Dictionary = WAVES[wave_index]
-	var spawns: Array = w["spawns"]
-	if wave_spawn_idx < spawns.size():
+	if wave_spawn_idx < wave_spawns.size():
 		wave_spawn_t -= dt
 		if wave_spawn_t <= 0.0:
 			wave_spawn_t = float(w["time"])
-			var entry = spawns[wave_spawn_idx]
+			var entry = wave_spawns[wave_spawn_idx]
 			wave_spawn_idx += 1
 			_spawn_from_entry(entry)
 	elif enemies.is_empty():
@@ -1242,13 +1562,314 @@ func _wave_cleared() -> void:
 	if wave_index >= WAVES.size() - 1:
 		return
 	wave_clearing = true
-	between_t = 2.2
-	run_lingshi += 12
+	var gain: int = 12
+	if wave_elite:
+		gain = 26
+	run_lingshi += gain
 	hero.heal(18.0)
 	vfx.ring_pulse(hero.position, 2.3, Color(0.55, 0.95, 0.75, 0.9), 0.6)
 	vfx.spark(hero.position + Vector3(0, 0.9, 0), Color(0.6, 1.0, 0.78, 0.9), 10, 4.5, 0.6, 0.24, vfx.spr("sparkle"), true, 2.0)
 	sfx("sfx_pickup", 0.55, 1.15)
-	ui.banner("妖潮暂退", "调息凝气 · 气血 +18 · 灵石 +12", 1.1)
+	if wave_elite:
+		ui.banner("精英妖潮尽退", "调息凝气 · 气血 +18 · 灵石 +26", 1.0)
+	else:
+		ui.banner("妖潮暂退", "调息凝气 · 气血 +18 · 灵石 +12", 1.0)
+	schedule(1.05, _open_route)
+
+
+# ===========================================================================
+# 《墨境》式局内流转：择路 → 精英 / 墨铺 / 丹房 / 渡劫 / 深入
+# ===========================================================================
+func _add_route(glyph: String, card_name: String, sub: String, desc: String, tag: String, next_id: String, color: Color) -> void:
+	var idx: int = route_next.size()
+	route_next.append(next_id)
+	route_cards.append({
+		"id": "route_%d" % idx, "kind": "route", "name": card_name, "glyph": glyph, "desc": desc,
+		"rarity": 2, "rarity_char": tag, "rarity_name": sub, "color": color,
+		"level_text": "按 %s 择此路" % _cn_num(idx + 1),
+		"hint": "〔 %s 〕 择此路" % _cn_num(idx + 1),
+	})
+
+
+func _open_route() -> void:
+	if state != "playing" or hero == null or hero.dead or wave_index >= WAVES.size() - 1:
+		return
+	wave_clearing = false
+	wave_active = false
+	state = "route"
+	hero.input_enabled = false
+	route_cards.clear()
+	route_next.clear()
+	var nx: int = wave_index + 1
+	var nw: Dictionary = WAVES[nx]
+	match wave_index:
+		0:
+			_add_route("战", "深入 · 第二重", "直入下一重妖潮", "稳扎稳打，无额外风险：" + str(nw["title"]) + " · " + str(nw["sub"]), "稳妥", "normal", Color("7a9be8"))
+			_add_route("险", "险途 · 精英妖潮", "下一重多出两只妖将级精英", "风险与机缘并存：清场灵石 +26，修为更丰。", "风险", "elite", Color("e05545"))
+		1:
+			_add_route("战", "深入 · 第三重", "直入下一重妖潮", str(nw["title"]) + " · " + str(nw["sub"]), "稳妥", "normal", Color("7a9be8"))
+			_add_route("铺", "墨铺 · 荒墟集市", "以灵石换墨宝 / 奇珍 / 丹药", "清场后就地开市，离店再入下一重。", "墨铺", "shop", Color("e4b763"))
+		2:
+			_add_route("劫", "渡劫 · 天雷试炼", "原地撑过 7 秒天雷劫", "天雷追身落地，红圈之内不可久立；功成得 30 灵石并赐奇珍一件。", "渡劫", "tribulation", Color("f0b44a"))
+			_add_route("战", "稳妥 · 直入第四重", "不渡劫，径往下一重", str(nw["title"]) + " · " + str(nw["sub"]), "稳妥", "normal", Color("7a9be8"))
+		_:
+			_add_route("铺", "墨铺 · 荒墟集市", "决战之前最后的补给", "以灵石换墨宝、奇珍与丹药；离店即入妖将殿。", "墨铺", "shop", Color("e4b763"))
+			_add_route("丹", "丹房 · 五行丹炉", "免费三选一丹药", "服一枚丹药强化本局（伤害 / 暴击 / 墨灵 / 气血），再入妖将殿。", "丹房", "elixir", Color("7de06a"))
+	sfx("sfx_card", 0.55, 0.95)
+	ui.show_draft(route_cards, "择 路", "前路凶吉 · 按 1 / 2 自择")
+
+
+func _choose_route(index: int) -> void:
+	if state != "route" or index < 0 or index >= route_next.size():
+		return
+	var nx: String = str(route_next[index])
+	ui.hide_draft()
+	sfx("sfx_card", 0.75)
+	route_cards.clear()
+	route_next.clear()
+	match nx:
+		"normal":
+			state = "playing"
+			hero.input_enabled = true
+			_wave_prepare(wave_index + 1)
+		"elite":
+			next_wave_elite = true
+			state = "playing"
+			hero.input_enabled = true
+			_wave_prepare(wave_index + 1)
+		"shop":
+			_open_shop()
+		"elixir":
+			_open_elixir_room()
+		"tribulation":
+			_start_tribulation()
+		_:
+			state = "playing"
+			hero.input_enabled = true
+			_wave_prepare(wave_index + 1)
+
+
+# ---- 墨铺 · 荒墟集市 ----
+func _open_shop() -> void:
+	state = "shop"
+	hero.input_enabled = false
+	shop_heal_bought = false
+	_roll_shop()
+	_render_shop()
+
+
+func _roll_shop() -> void:
+	shop_wares.clear()
+	var relic_cands: Array = []
+	for rid in MoJing.RELIC_ORDER:
+		if relics.has(rid):
+			if int(relic_lv.get(rid, 1)) < RELIC_MAX_LV:
+				relic_cands.append({"sub": "relic_lv", "id": rid})
+		elif relics.size() < RELIC_SLOTS:
+			relic_cands.append({"sub": "relic_new", "id": rid})
+	if not relic_cands.is_empty():
+		var pick: Dictionary = relic_cands[rng.randi_range(0, relic_cands.size() - 1)]
+		var rid2: String = str(pick["id"])
+		var price: int = 42
+		if str(pick["sub"]) == "relic_lv":
+			price = 42 + 12 * int(relic_lv.get(rid2, 1))
+		shop_wares.append({"kind": "relic", "sub": str(pick["sub"]), "id": rid2, "price": price, "sold": false})
+	var cur_cands: Array = []
+	for cid in MoJing.CURIO_ORDER:
+		if not curio_lv.has(cid):
+			cur_cands.append(cid)
+	if not cur_cands.is_empty():
+		shop_wares.append({"kind": "curio", "id": str(cur_cands[rng.randi_range(0, cur_cands.size() - 1)]), "price": 32, "sold": false})
+	var el: Dictionary = MoJing.ELIXIRS[rng.randi_range(0, MoJing.ELIXIRS.size() - 1)]
+	shop_wares.append({"kind": "elixir", "id": str(el["id"]), "price": 22, "sold": false})
+
+
+func _ware_name(w: Dictionary) -> String:
+	match str(w["kind"]):
+		"relic":
+			var rid: String = str(w["id"])
+			var lv: int = int(relic_lv.get(rid, 1))
+			var nm: String = str(MoJing.RELICS[rid]["name"])
+			if str(w["sub"]) == "relic_new":
+				return "墨宝·%s（%s系）" % [nm, MoJing.element_name(MoJing.relic_element(rid))]
+			return "墨宝·%s 升至第%s重" % [nm, _cn_num(mini(RELIC_MAX_LV, lv + 1))]
+		"curio":
+			return "奇珍·%s" % str(MoJing.CURIOS[str(w["id"])]["name"])
+		"elixir":
+			return "丹药·%s" % str(MoJing.elixir_by_id(str(w["id"])).get("name", ""))
+	return ""
+
+
+func _render_shop() -> void:
+	var lines: Array = []
+	lines.append("灵石 %d　·　墨宝二槽：%s" % [run_lingshi, _relics_text()])
+	lines.append("墨灵：%s（%s）　·　奇珍：%s" % [str(pet.form.get("name", "墨灵")), str(pet.form.get("tier", "")), _curios_text()])
+	lines.append("荒墟集市只收灵石，离店即入下一重。")
+	var btns: Array = []
+	for wi in shop_wares.size():
+		var w: Dictionary = shop_wares[wi]
+		var sold: bool = bool(w.get("sold", false))
+		var price: int = int(w["price"])
+		btns.append({"id": "shop_buy_%d" % wi, "text": ("已售罄 · " if sold else "") + "%s（%d 灵石）" % [_ware_name(w), price], "primary": wi == 0 and not sold, "disabled": sold or run_lingshi < price})
+	btns.append({"id": "shop_heal", "text": ("调息回春 · 已用" if shop_heal_bought else "调息回春（气血 +30% · 18 灵石）"), "disabled": shop_heal_bought or run_lingshi < 18})
+	btns.append({"id": "shop_reroll", "text": "换一批货（-%d 灵石）" % SHOP_REFRESH_COST, "disabled": run_lingshi < SHOP_REFRESH_COST})
+	btns.append({"id": "shop_leave", "text": "离开墨铺 · 入下一重", "primary": true})
+	ui.show_dialog({"title": "墨铺 · 荒墟集市", "sub": "以灵石换机缘 · 离店即入下一重", "accent": Color("f0c469"), "lines": lines, "buttons": btns})
+	dialog_open = true
+	dialog_mode = "shop"
+
+
+func _shop_buy(idx: int) -> void:
+	if state != "shop" or idx < 0 or idx >= shop_wares.size():
+		return
+	var w: Dictionary = shop_wares[idx]
+	if bool(w.get("sold", false)):
+		return
+	var price: int = int(w["price"])
+	if run_lingshi < price:
+		return
+	run_lingshi -= price
+	w["sold"] = true
+	sfx("sfx_card", 0.8)
+	match str(w["kind"]):
+		"relic":
+			if str(w["sub"]) == "relic_new":
+				_equip_relic(str(w["id"]), 1)
+			else:
+				_upgrade_relic(str(w["id"]))
+		"curio":
+			add_curio(str(w["id"]))
+		"elixir":
+			_apply_elixir(str(w["id"]))
+	_render_shop()
+
+
+func _shop_heal() -> void:
+	if state != "shop" or shop_heal_bought or run_lingshi < 18:
+		return
+	run_lingshi -= 18
+	shop_heal_bought = true
+	hero.heal(hero.hp_max * 0.3)
+	sfx("sfx_pickup", 0.7, 1.1)
+	vfx.float_text(hero.position + Vector3(0.0, 1.6, 0.0), "调息回春", Color(0.7, 1.0, 0.8), 1.0)
+	_render_shop()
+
+
+func _shop_reroll() -> void:
+	if state != "shop" or run_lingshi < SHOP_REFRESH_COST:
+		return
+	run_lingshi -= SHOP_REFRESH_COST
+	sfx("sfx_card", 0.6, 1.1)
+	_roll_shop()
+	_render_shop()
+
+
+# ---- 丹房 · 五行丹炉 ----
+func _open_elixir_room() -> void:
+	state = "elixir"
+	hero.input_enabled = false
+	var pool: Array = MoJing.ELIXIRS.duplicate()
+	var lines: Array = ["丹炉余温尚存，炉中三枚丹药任择其一（本局有效）。"]
+	var btns: Array = []
+	var shown := 0
+	for k in 3:
+		if pool.is_empty():
+			break
+		var e: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
+		pool.erase(e)
+		lines.append("「%s」%s" % [str(e["glyph"]), str(e["desc"])])
+		btns.append({"id": "elixir_pick_" + str(e["id"]), "text": "服下 %s" % str(e["name"]), "primary": shown == 0})
+		shown += 1
+	btns.append({"id": "elixir_skip", "text": "不取丹药 · 直接入下一重"})
+	ui.show_dialog({"title": "丹房 · 五行丹炉", "sub": "三枚丹药择一服下（本局有效）", "accent": Color("7de06a"), "lines": lines, "buttons": btns})
+	dialog_open = true
+	dialog_mode = "elixir"
+
+
+func _elixir_room_pick(id: String) -> void:
+	if state != "elixir":
+		return
+	_apply_elixir(id)
+	_leave_room_to_wave()
+
+
+func _leave_room_to_wave() -> void:
+	dialog_open = false
+	ui.hide_dialog()
+	dialog_mode = ""
+	state = "playing"
+	hero.input_enabled = true
+	_wave_prepare(wave_index + 1)
+
+
+# ---- 渡劫 · 天雷试炼 ----
+func _start_tribulation() -> void:
+	state = "playing"
+	hero.input_enabled = true
+	wave_active = false
+	wave_clearing = false
+	trib_active = true
+	trib_t = TRIB_TOTAL
+	trib_bolt_t = 0.3
+	trib_wave = 0
+	ui.banner("渡劫 · 天雷试炼", "撑过 7 秒 · 落雷之处勿立", 1.15)
+	sfx("sfx_boss_roar", 0.5, 1.15)
+
+
+func _trib_target() -> Vector3:
+	if rng.randf() < 0.62:
+		var off := Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0))
+		if off.length() < 0.2:
+			off = Vector3(0.5, 0.0, 0.3)
+		off = off.normalized() * rng.randf_range(0.9, 1.5)
+		return hero.position + off
+	var a := rng.randf() * TAU
+	var rad := rng.randf_range(2.2, 9.8)
+	return Vector3(cos(a) * rad, 0.0, sin(a) * rad)
+
+
+func _tick_tribulation(dt: float) -> void:
+	trib_t -= dt
+	trib_bolt_t -= dt
+	if trib_bolt_t <= 0.0:
+		trib_bolt_t = maxf(0.24, 0.56 - float(trib_wave) * 0.045)
+		var tp := _trib_target()
+		var warn: float = 0.85
+		trib_wave += 1
+		vfx.telegraph(tp, 2.5, warn, Color(0.72, 0.86, 1.0))
+		sfx("sfx_thunder_ready", 0.42, 1.15)
+		schedule(warn, func() -> void: _trib_strike(tp))
+	if trib_t <= 0.0:
+		_end_tribulation()
+
+
+func _trib_strike(pos: Vector3) -> void:
+	if not trib_active or state != "playing":
+		return
+	vfx.thunder_strike(pos, 2.5, Color(0.80, 0.90, 1.0))
+	sfx("sfx_thunder", 0.6, 1.05)
+	shake(0.26)
+	punch(0.2)
+	if hero != null and not hero.dead and Vector2(hero.position.x - pos.x, hero.position.z - pos.z).length() <= 2.3:
+		hurt_hero(16.0, pos)
+
+
+func _end_tribulation() -> void:
+	if not trib_active:
+		return
+	trib_active = false
+	run_lingshi += 30
+	ui.flash(Color(0.78, 0.9, 1.0), 0.3, 0.6)
+	sfx("sfx_levelup", 0.85)
+	vfx.level_up(hero.position)
+	vfx.ring_pulse(hero.position, 5.0, Color(0.82, 0.92, 1.0, 0.95), 0.8)
+	var cid := _grant_random_curio()
+	hero.heal(15.0)
+	var cname: String = str(MoJing.CURIOS.get(cid, {}).get("name", ""))
+	ui.banner("渡劫功成", "雷劫淬体 · 灵石 +30" + (" · 赐奇珍「%s」" % cname if cname != "" else ""), 1.3)
+	schedule(1.25, func() -> void:
+		if state == "playing" and not hero.dead:
+			_wave_prepare(wave_index + 1))
 
 
 # ===========================================================================
@@ -1354,6 +1975,18 @@ func spawn_shot(kind: String, pos: Vector3, dir: Vector3, opts: Dictionary = {})
 		var tip: MeshInstance3D = FxUtil.billboard(FxUtil.SPR_DIR + "star_a.png", Color(0.86, 1.0, 1.0, 0.9), 0.88, true)
 		root2.add_child(tip)
 		s.node = root2
+	elif kind == "pet_shot":
+		var pcol: Color = opts.get("color", Color(1.0, 0.9, 0.8))
+		s.color = pcol
+		var root3 := Node3D.new()
+		root3.name = "PetShot"
+		add_child(root3)
+		root3.position = s.pos + Vector3(0.0, 1.05, 0.0)
+		var phalo: MeshInstance3D = FxUtil.billboard(FxUtil.TEX_DIR + "soft_circle.png", Color(pcol.r, pcol.g, pcol.b, 0.55), 1.5, true)
+		root3.add_child(phalo)
+		var pcore: MeshInstance3D = FxUtil.billboard(FxUtil.SPR_DIR + "star_a.png", Color(1.0, 0.96, 0.9, 0.95), 0.62, true)
+		root3.add_child(pcore)
+		s.node = root3
 	shots.append(s)
 
 
@@ -1399,6 +2032,35 @@ func _tick_shots(dt: float) -> void:
 			if s.life <= 0.0 or Vector2(s.pos.x, s.pos.z).length() > ARENA_LIMIT + 2.0:
 				if s.life <= 0.0:
 					vfx.flip(7, s.pos + Vector3(0.0, 1.0, 0.0), 1.6, true, Color(0.5, 0.9, 1.0, 0.85))
+				gone = true
+		elif s.kind == "pet_shot":
+			# 墨灵墨弹：自动追踪最近妖物，命中附带所化形五行的异常
+			s.pos += s.dir * s.speed * dt
+			if s.node != null and is_instance_valid(s.node):
+				s.node.position = Vector3(s.pos.x, 1.05 + 0.06 * sin(game_time * 12.0 + float(i)), s.pos.z)
+				if state == "playing":
+					var tgt: Enemy = _nearest_enemy_to(s.pos, 4.2)
+					if tgt != null:
+						var td: Vector3 = tgt.position - s.pos
+						td.y = 0.0
+						if td.length() > 0.05:
+							s.dir = s.dir.lerp(td.normalized(), clampf(dt * 6.0, 0.0, 1.0)).normalized()
+			for e in enemies.duplicate():
+				if not is_instance_valid(e) or e.dead:
+					continue
+				if s.hit.has(e.get_instance_id()):
+					continue
+				var pdx: float = e.position.x - s.pos.x
+				var pdz: float = e.position.z - s.pos.z
+				var prr: float = s.radius + e.radius * 0.7
+				if pdx * pdx + pdz * pdz <= prr * prr:
+					s.hit[e.get_instance_id()] = true
+					damage_enemy(e, s.dmg, {"kind": "pet", "hit_vfx": "spark", "color": s.color, "dir": s.dir})
+					_apply_pet_status(e)
+					vfx.flip(7, e.position + Vector3(0.0, 0.9, 0.0), 1.6, true, Color(s.color.r, s.color.g, s.color.b, 0.9), 46.0)
+					gone = true
+					break
+			if s.life <= 0.0 or Vector2(s.pos.x, s.pos.z).length() > ARENA_LIMIT + 2.0:
 				gone = true
 		if gone:
 			if s.node != null and is_instance_valid(s.node):
@@ -1491,13 +2153,18 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 	if state != "playing":
 		return
 	var kind: String = str(opts.get("kind", "hit"))
-	var crit: bool = rng.randf() < 0.12 and kind != "thorns"
-	var amt: float = maxf(1.0, amount * (1.65 if crit else 1.0))
+	var crit: bool = kind != "thorns" and rng.randf() < hero.crit_rate
+	var amt: float = maxf(1.0, amount * (hero.crit_dmg if crit else 1.0) * hero.final_mult)
+	if e.vuln_t > 0.0:
+		amt *= 1.25
 	e.take_damage(amt, opts)
 	if not is_instance_valid(e) or e.dead:
 		if crit:
 			vfx.float_text(e.position + Vector3(0.0, 1.3, 0.0), str(int(round(amt))) + "!", Color("ffd24a"), 1.25, true)
 		return
+	# ---- 墨宝被动：命中触发（朱雀点燃 / 玄冥减速）----
+	if kind != "thorns":
+		_apply_hit_passives(e)
 	# hit feedback
 	var hv: String = str(opts.get("hit_vfx", "qi"))
 	var big: bool = bool(opts.get("big", false))
@@ -1614,7 +2281,17 @@ func on_enemy_killed(e: Enemy) -> void:
 		gain = 80
 	if is_elite:
 		gain *= 2
+	if has_curio("tongqian"):
+		gain = int(ceil(float(gain) * 1.25))
 	run_lingshi += gain
+	abnormal_hits.erase(e.get_instance_id())
+	# 青木墨被动：击杀回复气血
+	if hero != null and not hero.dead:
+		for rid in relics:
+			if str(rid) == "qingmu":
+				var qlv: int = int(relic_lv.get("qingmu", 1))
+				hero.heal(hero.hp_max * (0.02 + 0.01 * float(qlv - 1)))
+				vfx.spark(hero.position + Vector3(0.0, 1.0, 0.0), Color(0.55, 0.95, 0.62, 0.9), 4, 3.0, 0.5, 0.2, vfx.spr("sparkle"), true, 2.0)
 	if hero != null and hero.kill_max > 0 and not hero.dead:
 		hero.kill_stacks = mini(hero.kill_max, hero.kill_stacks + 1)
 	if is_boss:
@@ -1817,39 +2494,79 @@ func _roll_cards(n: int) -> Array:
 	var pool: Array = []
 	for up in UPGRADES:
 		var id: String = str(up["id"])
-		var lv: int = int(upgrade_levels.get(id, 0))
-		if lv < int(up["max"]):
-			pool.append(up)
+		if int(upgrade_levels.get(id, 0)) < int(up["max"]):
+			pool.append({"kind": "upgrade", "id": id, "w": float(RARITY[int(up["rarity"])]["weight"])})
+	# 墨宝：空槽可纳新墨宝（权重高）；已装配的墨宝可升重
+	for rid in MoJing.RELIC_ORDER:
+		if relics.has(rid):
+			if int(relic_lv.get(rid, 1)) < RELIC_MAX_LV:
+				pool.append({"kind": "relic_lv", "id": rid, "w": 6.0})
+		elif relics.size() < RELIC_SLOTS:
+			pool.append({"kind": "relic_new", "id": rid, "w": 9.0})
+	# 奇珍：与墨宝 / 墨灵联动的被动
+	for cid in MoJing.CURIO_ORDER:
+		if not curio_lv.has(cid):
+			pool.append({"kind": "curio", "id": cid, "w": 4.5})
 	var out: Array = []
 	for k in n:
 		if pool.is_empty():
 			break
 		var total := 0.0
-		for up in pool:
-			total += float(RARITY[int(up["rarity"])]["weight"])
+		for p in pool:
+			total += float(p["w"])
 		var r := rng.randf() * total
 		var pick: Dictionary = pool[0]
-		for up in pool:
-			r -= float(RARITY[int(up["rarity"])]["weight"])
+		for p in pool:
+			r -= float(p["w"])
 			if r <= 0.0:
-				pick = up
+				pick = p
 				break
 		pool.erase(pick)
-		var id2: String = str(pick["id"])
-		var lv2: int = int(upgrade_levels.get(id2, 0))
-		var rar: Dictionary = RARITY[int(pick["rarity"])]
-		out.append({
-			"id": id2,
-			"name": str(pick["name"]),
-			"glyph": str(pick["glyph"]),
-			"desc": str(pick["desc"]),
-			"rarity": int(pick["rarity"]),
-			"rarity_char": str(rar["char"]),
-			"rarity_name": str(rar["name"]),
-			"color": rar["color"],
-			"level_text": "初悟" if lv2 <= 0 else "第%s重" % _cn_num(lv2 + 1),
-		})
+		var card := _make_card(pick)
+		if not card.is_empty():
+			out.append(card)
 	return out
+
+
+func _make_card(pick: Dictionary) -> Dictionary:
+	var kind: String = str(pick["kind"])
+	var id: String = str(pick["id"])
+	match kind:
+		"upgrade":
+			for up in UPGRADES:
+				if str(up["id"]) == id:
+					var lv: int = int(upgrade_levels.get(id, 0))
+					var rar: Dictionary = RARITY[int(up["rarity"])]
+					return {
+						"id": id, "kind": "upgrade", "name": str(up["name"]), "glyph": str(up["glyph"]),
+						"desc": str(up["desc"]), "rarity": int(up["rarity"]),
+						"rarity_char": str(rar["char"]), "rarity_name": str(rar["name"]), "color": rar["color"],
+						"level_text": "初悟" if lv <= 0 else "第%s重" % _cn_num(lv + 1),
+					}
+		"relic_new", "relic_lv":
+			var rl: Dictionary = MoJing.RELICS[id]
+			var el: String = MoJing.relic_element(id)
+			var slot: int = relics.find(id) if kind == "relic_lv" else relics.size()
+			var lv2: int = mini(RELIC_MAX_LV, int(relic_lv.get(id, 1)) + 1) if kind == "relic_lv" else 1
+			var key_num: int = clampi(slot + 1, 1, RELIC_SLOTS)
+			return {
+				"id": ("relic_new:" if kind == "relic_new" else "relic_lv:") + id, "kind": kind, "relic_id": id,
+				"name": str(rl["name"]), "glyph": str(rl["glyph"]),
+				"desc": "〔被动〕%s\n〔主动 · %d 键〕%s" % [MoJing.relic_passive(id, lv2), key_num, MoJing.relic_active(id, lv2)],
+				"rarity": 2, "rarity_char": MoJing.element_name(el),
+				"rarity_name": "墨宝 · %s系" % MoJing.element_name(el), "color": MoJing.element_color(el),
+				"level_text": ("初得 · 入第 %d 槽" % (slot + 1)) if kind == "relic_new" else ("升至第%s重" % _cn_num(lv2)),
+			}
+		"curio":
+			if MoJing.CURIOS.has(id):
+				var c: Dictionary = MoJing.CURIOS[id]
+				return {
+					"id": "curio:" + id, "kind": "curio", "curio_id": id,
+					"name": str(c["name"]), "glyph": str(c["glyph"]), "desc": "〔奇珍〕" + str(c["desc"]),
+					"rarity": 2, "rarity_char": "珍", "rarity_name": "奇珍", "color": Color("d8b46a"),
+					"level_text": "初得",
+				}
+	return {}
 
 
 func _cn_num(n: int) -> String:
@@ -1859,14 +2576,26 @@ func _cn_num(n: int) -> String:
 
 
 func _choose_card(index: int) -> void:
+	if state == "route":
+		_choose_route(index)
+		return
 	if state != "draft":
 		return
 	if index < 0 or index >= draft_cards.size():
 		return
 	var card: Dictionary = draft_cards[index]
-	var id: String = str(card["id"])
-	upgrade_levels[id] = int(upgrade_levels.get(id, 0)) + 1
-	hero.apply_upgrade(id)
+	var kind: String = str(card.get("kind", "upgrade"))
+	match kind:
+		"relic_new":
+			_equip_relic(str(card["relic_id"]), 1)
+		"relic_lv":
+			_upgrade_relic(str(card["relic_id"]))
+		"curio":
+			add_curio(str(card["curio_id"]))
+		_:
+			var id: String = str(card["id"])
+			upgrade_levels[id] = int(upgrade_levels.get(id, 0)) + 1
+			hero.apply_upgrade(id)
 	ui.hide_draft()
 	sfx("sfx_card", 0.8)
 	var col: Color = card["color"]
@@ -1883,6 +2612,430 @@ func _choose_card(index: int) -> void:
 
 
 # ===========================================================================
+# 《墨境》式构筑：墨宝（被动 + 1/2 键主动） / 墨灵（21 形态·自动攻击·灵技） / 奇珍 / 丹药
+# ===========================================================================
+func has_curio(id: String) -> bool:
+	return int(curio_lv.get(id, 0)) > 0
+
+
+func _relic_passive_add(id: String, lv: int, sign: float) -> void:
+	if hero == null:
+		return
+	match id:
+		"baihu":
+			hero.crit_rate = maxf(0.0, hero.crit_rate + sign * (0.10 + 0.05 * float(lv - 1)))
+			hero.crit_dmg = maxf(1.0, hero.crit_dmg + sign * (0.20 + 0.10 * float(lv - 1)))
+		"qingmu":
+			hero.regen = maxf(0.0, hero.regen + sign * 0.5 * float(lv))
+		"zhenyue":
+			var sh: float = sign * (20.0 + 10.0 * float(lv - 1))
+			hero.shield_max = maxf(0.0, hero.shield_max + sh)
+			if sign > 0.0:
+				hero.shield = hero.shield_max
+				hero.shield_t = hero.shield_cd
+			else:
+				hero.shield = minf(hero.shield, hero.shield_max)
+
+
+func _equip_relic(rid: String, lv: int) -> void:
+	if not MoJing.RELICS.has(rid):
+		return
+	if relics.has(rid):
+		_upgrade_relic(rid)
+		return
+	if relics.size() >= RELIC_SLOTS:
+		# 满槽：替换第一槽，第二槽保留
+		var old: String = str(relics[0])
+		_relic_passive_add(old, int(relic_lv.get(old, 1)), -1.0)
+		relic_lv.erase(old)
+		relics.remove_at(0)
+		relic_cd[0] = 0.0
+	relics.append(rid)
+	relic_lv[rid] = clampi(lv, 1, RELIC_MAX_LV)
+	_relic_passive_add(rid, int(relic_lv[rid]), 1.0)
+	_sync_run_pet()
+	vfx.float_text(hero.position + Vector3(0.0, 2.0, 0.0), "墨宝 · %s（墨灵化形：%s）" % [str(MoJing.RELICS[rid]["name"]), str(pet.form.get("name", ""))], MoJing.relic_color(rid), 1.0)
+
+
+func _upgrade_relic(rid: String) -> void:
+	if not relics.has(rid):
+		_equip_relic(rid, 1)
+		return
+	var lv: int = int(relic_lv.get(rid, 1))
+	if lv >= RELIC_MAX_LV:
+		return
+	_relic_passive_add(rid, lv, -1.0)
+	relic_lv[rid] = lv + 1
+	_relic_passive_add(rid, lv + 1, 1.0)
+	_sync_run_pet()
+	vfx.float_text(hero.position + Vector3(0.0, 2.0, 0.0), "%s · 第%s重" % [str(MoJing.RELICS[rid]["name"]), _cn_num(lv + 1)], MoJing.relic_color(rid), 1.0)
+
+
+func add_curio(id: String) -> void:
+	if not MoJing.CURIOS.has(id):
+		return
+	curio_lv[id] = int(curio_lv.get(id, 0)) + 1
+	match id:
+		"tongxin":
+			hero.pet_mult += 0.4
+		"bolang":
+			hero.pet_rate_mult *= 0.72
+		"shuangyu":
+			hero.pet_cd_mult *= 0.75
+		"zhusha":
+			burn_mult += 0.5
+		"zhenzhi":
+			hero.shield_max += 25.0
+			hero.shield = hero.shield_max
+			hero.shield_t = hero.shield_cd
+			hero.thorns += 12.0
+		"guijia":
+			hero.dmg_taken_mult *= 0.88
+
+
+func _grant_random_curio() -> String:
+	var cands: Array = []
+	for cid in MoJing.CURIO_ORDER:
+		if not curio_lv.has(cid):
+			cands.append(cid)
+	if cands.is_empty():
+		return ""
+	var pick: String = str(cands[rng.randi_range(0, cands.size() - 1)])
+	add_curio(pick)
+	return pick
+
+
+func _apply_elixir(id: String) -> void:
+	var e: Dictionary = MoJing.elixir_by_id(id)
+	if e.is_empty():
+		return
+	match id:
+		"hugu":
+			hero.dmg_mult += 0.15
+		"longyan":
+			hero.crit_rate += 0.10
+			hero.crit_dmg += 0.25
+		"tongling":
+			hero.pet_mult += 0.30
+			hero.pet_cd_mult *= 0.85
+		"guixi":
+			hero.hp_max += 25.0
+			hero.heal(25.0)
+		"juling":
+			hero.thunder_cd *= 0.8
+			hero.swords_cd *= 0.8
+	sfx("sfx_levelup", 0.6, 1.15)
+	vfx.ring_pulse(hero.position, 2.2, Color(0.55, 0.95, 0.65, 0.9), 0.5)
+	vfx.float_text(hero.position + Vector3(0.0, 1.9, 0.0), "服丹 · " + str(e.get("name", "")), Color(0.78, 0.95, 0.8), 1.0)
+
+
+func _apply_hit_passives(e: Enemy) -> void:
+	if e == null or not is_instance_valid(e) or e.dead:
+		return
+	for rid in relics:
+		var id: String = str(rid)
+		var lv: int = int(relic_lv.get(id, 1))
+		match id:
+			"zhuque":
+				if rng.randf() < 0.30 + 0.10 * float(lv - 1):
+					var max_st: int = 5 + (3 if has_curio("zhusha") else 0)
+					if e.burn < max_st:
+						e.add_burn(1, 4.0)
+						_note_abnormal(e)
+			"xuanming":
+				e.add_slow(0.25 + 0.08 * float(lv - 1), 1.8)
+
+
+func _apply_pet_status(e: Enemy) -> void:
+	if e == null or not is_instance_valid(e) or e.dead or pet == null:
+		return
+	if rng.randf() > 0.45:
+		return
+	var els: Array = pet.form.get("elements", [])
+	if els.is_empty():
+		return
+	var el: String = str(els[rng.randi_range(0, els.size() - 1)])
+	match el:
+		"huo":
+			var max_st: int = 5 + (3 if has_curio("zhusha") else 0)
+			if e.burn < max_st:
+				e.add_burn(1, 4.0)
+				_note_abnormal(e)
+		"mu":
+			e.add_poison(maxf(3.0, hero.atk_dmg * 0.22 * _pet_scale()), 3.0)
+			_note_abnormal(e)
+		"shui":
+			e.add_slow(0.30, 2.0)
+		"jin":
+			e.add_vuln(2.5)
+			_note_abnormal(e)
+		"tu":
+			e.add_vuln(2.0)
+
+
+## 织光梭：对同一妖物每累计 3 次异常，追加 30 真伤
+func _note_abnormal(e: Enemy) -> void:
+	_note_abnormal_n(e, 1)
+
+
+func _note_abnormal_n(e: Enemy, times: int) -> void:
+	if not has_curio("zhiguang") or e == null or not is_instance_valid(e) or e.dead:
+		return
+	var eid: int = e.get_instance_id()
+	var n: int = int(abnormal_hits.get(eid, 0)) + times
+	if n >= 3:
+		abnormal_hits[eid] = 0
+		var dmg: float = 30.0
+		if is_instance_valid(e) and not e.dead:
+			e.take_damage(dmg, {})
+			vfx.float_text(e.position + Vector3(0.0, 1.05, 0.0), "梭 · %d" % int(dmg), Color("ffe08a"), 0.95, true)
+			vfx.spark(e.position + Vector3(0.0, 0.9, 0.0), Color(1.0, 0.9, 0.6, 0.95), 6, 5.0, 0.3, 0.2, vfx.spr("sparkle"), true, -2.0)
+	else:
+		abnormal_hits[eid] = n
+
+
+## 异常伤害结算（由 Enemy._tick_status 每 0.5 秒汇总调用；不暴击、不再触发被动）
+func apply_dot(e: Enemy, kind: String, amt: float) -> void:
+	if e == null or not is_instance_valid(e) or e.dead or state != "playing":
+		return
+	var col: Color = MoJing.STATUS_COLORS.get(kind, Color(1.0, 0.8, 0.5))
+	var dmg: float = amt * hero.final_mult
+	e.take_damage(dmg, {})
+	if is_instance_valid(e) and not e.dead:
+		vfx.float_text(e.position + Vector3(0.0, 0.95 + 0.14 * sin(game_time * 9.0), 0.0), str(int(round(dmg))), col, 0.72)
+		if kind == "burn":
+			vfx.spark(e.position + Vector3(0.0, 0.8, 0.0), Color(1.0, 0.55, 0.25, 0.85), 2, 2.4, 0.3, 0.16, vfx.spr("sparkle"), true, 1.5)
+		else:
+			vfx.spark(e.position + Vector3(0.0, 0.8, 0.0), Color(0.5, 0.9, 0.45, 0.85), 2, 2.0, 0.34, 0.16, vfx.spr("sparkle"), true, 1.0)
+
+
+# ---- 墨灵 ----
+func _pet_scale() -> float:
+	var m: float = float(pet.form.get("mult", 1.0)) if pet != null else 1.0
+	return hero.pet_mult * m
+
+
+func _pet_dmg(pct: float) -> float:
+	return hero.atk_dmg * pct * 0.01 * _pet_scale() * hero.mult()
+
+
+func _nearest_enemy_to(pos: Vector3, max_d: float) -> Enemy:
+	var best: Enemy = null
+	var bd: float = max_d * max_d
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var dx: float = e.position.x - pos.x
+		var dz: float = e.position.z - pos.z
+		var d2: float = dx * dx + dz * dz
+		if d2 < bd:
+			bd = d2
+			best = e
+	return best
+
+
+func pet_auto_attack(p: InkPet) -> bool:
+	if state != "playing" or p == null or hero == null or hero.dead:
+		return false
+	var target: Enemy = _nearest_enemy_to(p.position, 11.0)
+	if target == null:
+		return false
+	var dir: Vector3 = target.position - p.position
+	dir.y = 0.0
+	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	spawn_shot("pet_shot", p.position, dir, {"speed": 17.0, "life": 0.85, "radius": 0.8, "dmg": _pet_dmg(90.0), "pierce": 1, "size": 1.0, "color": p.form_color()})
+	sfx("sfx_pickup", 0.26, 1.3)
+	return true
+
+
+func pet_cast_ult(p: InkPet) -> bool:
+	if state != "playing" or p == null or hero == null or hero.dead:
+		return false
+	var has_target := false
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and Vector2(e.position.x - hero.position.x, e.position.z - hero.position.z).length() <= 7.0:
+			has_target = true
+			break
+	if not has_target:
+		return false
+	var col: Color = p.form_color()
+	var radius: float = 4.8 * (1.25 if str(p.form.get("tier", "")) == "相生形态" else 1.0)
+	var dmg: float = _pet_dmg(240.0)
+	vfx.ring_pulse(p.position, 3.0, Color(col.r, col.g, col.b, 0.95), 0.5)
+	vfx.ring_pulse(hero.position, radius, Color(col.r, col.g, col.b, 0.9), 0.6)
+	vfx.add_card("real_star_flare", p.position + Vector3(0.0, 0.3, 0.0), Vector3.ZERO, radius * 1.5, 0.42, Color(minf(1.0, col.r + 0.2), minf(1.0, col.g + 0.2), minf(1.0, col.b + 0.2)), 40.0, 0.5, 0.0)
+	vfx.flip(7, p.position + Vector3(0.0, 0.4, 0.0), radius * 0.9, true, Color(col.r, col.g, col.b, 0.9), 40.0)
+	area_damage(hero.position, radius, dmg, {"kind": "pet", "hit_vfx": "spark", "color": col, "big": true})
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		if Vector2(e.position.x - hero.position.x, e.position.z - hero.position.z).length() <= radius + e.radius:
+			_apply_pet_status(e)
+			_apply_pet_status(e)
+	sfx("sfx_levelup", 0.55, 1.12)
+	shake(0.3)
+	punch(0.22)
+	vfx.float_text(p.position + Vector3(0.0, 1.25, 0.0), "灵技 · " + str(p.form.get("ult", "墨灵弹")), Color(minf(1.0, col.r + 0.2), minf(1.0, col.g + 0.2), minf(1.0, col.b + 0.2)), 1.05, true)
+	return true
+
+
+# ---- 墨宝主动技（1 / 2 键）----
+func try_cast_relic(slot: int) -> bool:
+	if state != "playing" or hero == null or hero.dead:
+		return false
+	if slot < 0 or slot >= RELIC_SLOTS:
+		return false
+	if slot >= relics.size():
+		vfx.float_text(hero.position + Vector3(0.0, 2.05, 0.0), "第 %d 槽未装配墨宝" % (slot + 1), Color("cfd6e6"), 0.78)
+		return false
+	if float(relic_cd[slot]) > 0.0:
+		return false
+	var id: String = str(relics[slot])
+	var lv: int = int(relic_lv.get(id, 1))
+	relic_cd[slot] = _relic_cd(id)
+	var col: Color = MoJing.relic_color(id)
+	sfx("sfx_card", 0.55, 1.1)
+	vfx.ring_pulse(hero.position, 2.2, Color(col.r, col.g, col.b, 0.9), 0.4)
+	vfx.float_text(hero.position + Vector3(0.0, 2.05, 0.0), str(MoJing.RELICS[id]["active"]), col, 0.95, true)
+	match id:
+		"zhuque":
+			_cast_zhuque(lv)
+		"baihu":
+			_cast_baihu(lv)
+		"qingmu":
+			_cast_qingmu(lv)
+		"xuanming":
+			_cast_xuanming(lv)
+		"zhenyue":
+			_cast_zhenyue(lv)
+	return true
+
+
+func _relic_dmg(pct: float) -> float:
+	return hero.atk_dmg * hero.qi_mult * hero.mult() * pct * 0.01
+
+
+func _cast_zhuque(lv: int) -> void:
+	var radius := 6.0
+	var per: float = _relic_dmg(150.0 + 60.0 * float(lv - 1))
+	var col: Color = MoJing.relic_color("zhuque")
+	var hit_any := 0
+	var stacks_total := 0
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var dd: float = Vector2(e.position.x - hero.position.x, e.position.z - hero.position.z).length()
+		if dd > radius + e.radius:
+			continue
+		var stacks: int = e.burn
+		var dm: float = per * float(maxi(1, stacks))
+		e.burn = 0
+		e.burn_t = 0.0
+		damage_enemy(e, dm, {"kind": "relic", "hit_vfx": "spark", "color": col, "big": stacks >= 2, "dir": (e.position - hero.position)})
+		hit_any += 1
+		stacks_total += stacks
+	vfx.add_card("real_star_flare", hero.position + Vector3(0.0, 0.8, 0.0), Vector3.ZERO, 5.4, 0.4, Color(1.0, 0.62, 0.32), 30.0, 0.9, 0.0)
+	vfx.pack_card("magic_flame_swirl", hero.position, Vector3.ZERO, 5.6, 0.5, Color(1.0, 0.6, 0.3), 40.0, 0.25, 0.0)
+	vfx.ring_pulse(hero.position, radius, Color(col.r, col.g, col.b, 0.9), 0.5)
+	sfx("sfx_boss_slam", 0.5, 1.25)
+	shake(0.34)
+	punch(0.3)
+	vfx.float_text(hero.position + Vector3(0.0, 2.2, 0.0), "雀火燎原 · 引爆 %d 层" % stacks_total, col, 0.95)
+
+
+func _cast_baihu(lv: int) -> void:
+	var dmg: float = _relic_dmg(100.0 + 25.0 * float(lv - 1))
+	for i in 3:
+		var idx := i
+		schedule(0.1 * float(idx), func() -> void:
+			if state != "playing" or hero == null or hero.dead:
+				return
+			var dd: Vector3 = hero.face_dir
+			dd.y = 0.0
+			dd = dd.normalized() if dd.length() > 0.1 else Vector3.FORWARD
+			melee_arc(hero.position, dd, 5.6, 86.0, dmg, {"kind": "relic", "hit_vfx": "slash", "big": idx == 2, "dir": dd})
+			vfx.slash_card("slash_gold", hero.position, dd, 4.8 + 0.5 * float(idx), idx % 2 == 0, 0.3, Color(1.0, 0.88, 0.55), -18.0 + 18.0 * float(idx), 1.05, 0.6)
+			sfx("sfx_slash", 0.5, 1.05 + 0.06 * float(idx)))
+
+
+func _cast_qingmu(lv: int) -> void:
+	var col: Color = MoJing.relic_color("qingmu")
+	var dps: float = _relic_dmg(15.0 + 8.0 * float(lv - 1)) * 0.33
+	var n := 0
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var dd: float = Vector2(e.position.x - hero.position.x, e.position.z - hero.position.z).length()
+		if dd > 6.5 + e.radius:
+			continue
+		e.add_poison(dps, 3.5)
+		e.stun_t = maxf(e.stun_t, 2.2 if not e.is_boss else 0.8)
+		_note_abnormal_n(e, 2)
+		vfx.ring_pulse(e.position, 1.5, Color(col.r, col.g, col.b, 0.85), 0.4)
+		n += 1
+	vfx.pack_card("magic_poison_cloud", hero.position, Vector3.ZERO, 6.4, 0.6, Color(0.55, 0.92, 0.6), 20.0, 0.22, 0.0)
+	vfx.ring_pulse(hero.position, 6.5, Color(col.r, col.g, col.b, 0.85), 0.55)
+	sfx("sfx_wave", 0.5, 1.2)
+	punch(0.18)
+	vfx.float_text(hero.position + Vector3(0.0, 2.2, 0.0), "青藤缚 · 缚 %d" % n, col, 0.95)
+
+
+func _cast_xuanming(lv: int) -> void:
+	var col: Color = MoJing.relic_color("xuanming")
+	var dmg: float = _relic_dmg(110.0 + 30.0 * float(lv - 1))
+	var radius := 5.2
+	vfx.pack_card("magic_ice_lotus", hero.position, Vector3.ZERO, 6.0, 0.6, Color(0.55, 0.80, 1.0), 60.0, 0.22, 0.0)
+	vfx.ring_pulse(hero.position, radius, Color(col.r, col.g, col.b, 0.9), 0.55)
+	sfx("sfx_dash", 0.6, 0.8)
+	shake(0.3)
+	punch(0.22)
+	var n := 0
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var dd: float = Vector2(e.position.x - hero.position.x, e.position.z - hero.position.z).length()
+		if dd > radius + e.radius:
+			continue
+		e.add_vuln(6.0)
+		e.add_slow(0.35, 3.0)
+		_note_abnormal_n(e, 2)
+		damage_enemy(e, dmg, {"kind": "relic", "hit_vfx": "spark", "color": col, "big": true, "knock": 4.0, "dir": (e.position - hero.position)})
+		n += 1
+	vfx.float_text(hero.position + Vector3(0.0, 2.2, 0.0), "玄冥潮 · 易伤 %d" % n, col, 0.95)
+
+
+func _cast_zhenyue(lv: int) -> void:
+	var col: Color = MoJing.relic_color("zhenyue")
+	var dmg: float = _relic_dmg(140.0 + 35.0 * float(lv - 1))
+	var tp: Vector3 = aim_point
+	var off: Vector3 = tp - hero.position
+	off.y = 0.0
+	if off.length() > 9.0:
+		off = off.normalized() * 9.0
+	if off.length() < 0.5:
+		off = Vector3(0.0, 0.0, 3.5)
+	tp = hero.position + off
+	vfx.telegraph(tp, 3.3, 0.35, Color(0.85, 0.7, 0.4))
+	schedule(0.35, func() -> void:
+		if state != "playing":
+			return
+		vfx.pack_card("melee_ground_crack", tp, Vector3.ZERO, 4.8, 0.5, Color(1.0, 0.85, 0.55), 12.0, 0.25, 0.0)
+		vfx.ring_pulse(tp, 3.3, Color(col.r, col.g, col.b, 0.9), 0.5)
+		sfx("sfx_boss_slam", 0.55, 1.15)
+		shake(0.4)
+		punch(0.34)
+		hitstop(0.05)
+		for e in enemies.duplicate():
+			if not is_instance_valid(e) or e.dead:
+				continue
+			var dd: float = Vector2(e.position.x - tp.x, e.position.z - tp.z).length()
+			if dd <= 3.3 + e.radius:
+				damage_enemy(e, dmg, {"kind": "relic", "hit_vfx": "slash", "big": true, "dir": Vector3.ZERO})
+				if is_instance_valid(e) and not e.dead:
+					e.stun_t = maxf(e.stun_t, 1.2 if not e.is_boss else 0.4))
+
+
+# ===========================================================================
 # RESULT
 # ===========================================================================
 func _fmt_time(sec: float) -> String:
@@ -1894,6 +3047,16 @@ func _total_upgrades() -> int:
 	var n := 0
 	for k in upgrade_levels:
 		n += int(upgrade_levels[k])
+	return n
+
+
+## 本局总成长（神通 + 墨宝重数 + 奇珍），供回归测试统计「选择是否生效」
+func _run_power_total() -> int:
+	var n: int = _total_upgrades()
+	for rid in relics:
+		n += int(relic_lv.get(rid, 1)) - 1
+	for cid in curio_lv:
+		n += int(curio_lv[cid])
 	return n
 
 
@@ -1957,6 +3120,7 @@ func _show_result(win: bool) -> void:
 		["最高连斩", "×%d" % max_combo],
 		["抵达", str(WAVES[clampi(wave_index, 0, WAVES.size() - 1)]["title"])],
 		["领悟神通", "%d 重" % _total_upgrades()],
+		["墨宝墨灵", "%s ｜ %s" % [_relics_text(), str(pet.form.get("name", "墨灵"))]],
 		["所获灵石", "+%d（已归山门库房）" % run_lingshi, "gold"],
 	]
 	ui.show_result({

@@ -157,6 +157,16 @@ func _nearest_enemy():
 	return best
 
 
+## 取最近的妖物；若场上暂时清净（刷新间隔 / 已被墨灵清掉），就在主角身旁补一只小妖
+func _ensure_enemy():
+	var e = _nearest_enemy()
+	if e == null:
+		e = main.spawn_enemy("wolf", main.hero.position + Vector3(2.6, 0.0, 0.0), {})
+		await process_frame
+		await process_frame
+	return e
+
+
 func _count_kind(kind: String) -> int:
 	var n := 0
 	for e in main.enemies:
@@ -235,8 +245,8 @@ func _vacuum_pickups() -> void:
 
 
 func _clear_wave_fast() -> void:
-	# harness helper: 立刻把当前波的剩余妖物清掉（含尚未生成的），推动到下一重
-	main.wave_spawn_idx = main.WAVES[main.wave_index]["spawns"].size()
+	# harness helper: 立刻把当前波的剩余妖物清掉（含尚未生成的），推动到清场
+	main.wave_spawn_idx = main.wave_spawns.size()
 	main.wave_spawn_t = 99.0
 	await process_frame
 	for e in main.enemies.duplicate():
@@ -247,18 +257,40 @@ func _clear_wave_fast() -> void:
 	await _clear_drafts()
 
 
-func _wait_wave(idx: int, timeout: float) -> bool:
-	# 等待切换到第 idx 重（途中若顿悟三选一弹出则自动选掉）
+## 清场后等 1.05 秒进入「择路」（途中若顿悟三选一弹出则自动选掉）
+func _await_route(timeout: float = 6.0) -> bool:
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < int(timeout * 1000.0):
-		if main.wave_index == idx:
+		if main.state == "route":
+			return true
+		if main.state == "draft":
+			await _clear_drafts(0.5)
+			_vacuum_pickups()
+			continue
+		await process_frame
+	return main.state == "route"
+
+
+func _wait_wave(idx: int, timeout: float) -> bool:
+	# 等待切换到第 idx 重（途中若顿悟三选一弹出则自动选掉；遇择路默认按 1 选第一路；墨铺/丹房直接离开）
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(timeout * 1000.0):
+		if main.wave_index == idx and main.state == "playing":
 			return true
 		if main.state == "draft":
 			await _clear_drafts()
 			_vacuum_pickups()
 			continue
+		if main.state == "route":
+			await _send_key(KEY_1)
+			await _wait(0.15)
+			continue
+		if main.state == "shop" or main.state == "elixir":
+			main._leave_room_to_wave()
+			await _wait(0.15)
+			continue
 		await process_frame
-	return main.wave_index == idx
+	return main.wave_index == idx and main.state == "playing"
 
 
 # ===========================================================================
@@ -421,6 +453,39 @@ func _run() -> void:
 	_check(not main.dialog_open, "hub: 铸剑炉面板可关闭")
 	_check(int(main.hub_state.get("lingshi", 0)) == 145, "hub: 炼器扣灵石正确（260-60-55）", str(main.hub_state.get("lingshi", 0)))
 
+	# ---- 墨宝阁：装配墨宝 / 墨灵化形（山门持久构筑）----
+	var rp: Vector3 = main.arena.HUB_POINTS["relics"]
+	_check(await _walk_to(rp, 2.3, 12.0), "hub: 走到墨宝阁", "pos=" + str(main.hero.position))
+	await _wait(0.25)
+	_check(main.nearest_hub == "relics", "hub: 识别墨宝阁", str(main.nearest_hub))
+	_check(main.pet != null and main.pet.visible and str(main.pet.form.get("name", "")) == "毕方墨灵", "hub: 山门墨灵化形（朱雀墨火 + 白虎墨金 相克 → 毕方墨灵）", str(main.pet.form.get("name", "")) if main.pet != null else "no pet")
+	await _shot("12b_hub_relics")
+	await _send_key(KEY_F)
+	await _wait(0.3)
+	_check(main.dialog_open and main.ui.dialog_title.text.find("墨宝阁") >= 0, "hub: 打开墨宝阁面板", main.ui.dialog_title.text)
+	_check(_dialog_btn_count() == 6, "hub: 墨宝阁 5 件墨宝 + 离开 共 6 键", str(_dialog_btn_count()))
+	_check(main.ui.hub_relic_label != null and main.ui.hub_relic_label.text.find("朱雀墨") >= 0, "hub: 山门 HUD 显示随身墨宝", main.ui.hub_relic_label.text if main.ui.hub_relic_label != null else "null")
+	await _shot("12c_relics_panel")
+	# 开光解锁青木墨（80 灵石）
+	await _press_dialog(2)
+	await _wait(0.3)
+	_check(main._hub_relic_unlocked().has("qingmu") and int(main.hub_state.get("lingshi", 0)) == 65, "hub: 墨宝阁开光解锁青木墨（-80 灵石）", str(main.hub_state.get("lingshi", 0)))
+	# 装配青木墨（已装两件 → 替换第一槽：朱雀墨被换下，得 白虎墨金 + 青木墨木 → 金克木 → 穷奇墨灵）
+	await _press_dialog(2)
+	await _wait(0.3)
+	_check(main._hub_relic_eq() == ["baihu", "qingmu"] and str(main._hub_pet_form(main._hub_relic_eq()).get("name", "")) == "穷奇墨灵", "hub: 装配青木墨（替换第一槽）→ 墨灵化形 穷奇墨灵（相克）", "%s / %s" % [str(main._hub_relic_eq()), str(main._hub_pet_form(main._hub_relic_eq()).get("name", ""))])
+	await _shot("12d_relics_qingmu")
+	# 还原为 朱雀墨 + 白虎墨
+	main._hub_unequip_relic("qingmu")
+	main._hub_unequip_relic("baihu")
+	main._hub_equip_relic("zhuque")
+	main._hub_equip_relic("baihu")
+	await _wait(0.2)
+	_check(main._hub_relic_eq() == ["zhuque", "baihu"] and str(main.pet.form.get("name", "")) == "毕方墨灵", "hub: 墨宝装配还原（朱雀墨 + 白虎墨 → 毕方墨灵）", str(main._hub_relic_eq()))
+	await _press_dialog(5)  # 离开墨宝阁
+	await _wait(0.25)
+	_check(not main.dialog_open, "hub: 墨宝阁面板可关闭")
+
 	# ---- 古传送阵 → 入妖渊 ----
 	var pp: Vector3 = main.arena.HUB_POINTS["portal"]
 	_check(await _walk_to(pp, 2.2, 9.0), "hub: 走到古传送阵", "pos=" + str(main.hero.position))
@@ -443,11 +508,104 @@ func _run() -> void:
 	var got_enemy: bool = await _wait_until(func() -> bool: return _nearest_enemy() != null, 6.0)
 	_check(got_enemy, "battle: 妖物刷新")
 
-	# ---- 平时只用拳脚：拳脚三连（真实按键）左刺拳 → 右重拳 → 鞭腿侧踹 ----
+	# ---- 《墨境》式构筑：墨宝（2 槽·五行·被动+主动）/ 墨灵（21 形态）/ 奇珍 / 异常 ----
+	_check(main.relics == ["zhuque", "baihu"], "mojing: 入渊带入山门装配的墨宝（朱雀墨 + 白虎墨）", str(main.relics))
+	_check(MoJing.pet_form_count() == 21, "mojing: 墨灵形态共 21 种（1+5+5+5+5）", str(MoJing.pet_form_count()))
+	_check(MoJing.relation("huo", "huo") == "same" and MoJing.relation("mu", "huo") == "sheng" and MoJing.relation("huo", "jin") == "ke" and MoJing.relation("jin", "") == "single" and MoJing.relation("", "") == "none", "mojing: 五行相生相克关系判定（同/生/克/单/无）")
+	_check(main.pet != null and main.pet.visible and str(main.pet.form.get("name", "")) == "毕方墨灵" and str(main.pet.form.get("tier", "")) == "相克形态", "mojing: 墨灵化形 毕方墨灵（相克形态）", str(main.pet.form.get("name", "")) if main.pet != null else "no pet")
+	_check(absf(main.hero.crit_rate - 0.22) < 0.001 and absf(main.hero.crit_dmg - 1.85) < 0.001, "mojing: 白虎墨被动（暴击率 +10% / 暴伤 +20%）已计入", "crit=%.2f cd=%.2f" % [main.hero.crit_rate, main.hero.crit_dmg])
+	# 墨宝主动技：按 1 雀火燎原（朱雀墨）、按 2 白虎啸风（白虎墨）
+	main.hero.hp = main.hero.hp_max
+	main.hero.invuln_t = 8.0
+	await _clear_drafts(0.4)
+	_vacuum_pickups()
+	await _send_key(KEY_1)
+	await _wait(0.12)
+	_check(float(main.relic_cd[0]) > 0.0, "relic: 按 1 释放朱雀墨「雀火燎原」并进入冷却", "cd=%.1f" % float(main.relic_cd[0]))
+	await _shot("15b_relic_zhuque")
+	await _send_key(KEY_2)
+	await _wait(0.12)
+	_check(float(main.relic_cd[1]) > 0.0, "relic: 按 2 释放白虎墨「白虎啸风」并进入冷却", "cd=%.1f" % float(main.relic_cd[1]))
+	await _shot("15c_relic_baihu")
+	# 墨灵：自动墨弹
+	var shot_t0 := Time.get_ticks_msec()
+	var pet_shot_seen := false
+	while Time.get_ticks_msec() - shot_t0 < 4000:
+		if main.state == "draft":
+			await _clear_drafts(0.3)
+			_vacuum_pickups()
+			continue
+		for s in main.shots:
+			if s.kind == "pet_shot":
+				pet_shot_seen = true
+				break
+		if pet_shot_seen:
+			break
+		await process_frame
+	_check(pet_shot_seen, "pet: 墨灵自动吐墨弹攻击妖物", "atk_t=%.2f" % float(main.pet.atk_t))
+	# 墨灵：灵技「毕方灼金」（靠近妖物后冷却归零自动释放）
+	main.hero.invuln_t = 8.0
+	var e_pet = await _ensure_enemy()
+	if e_pet != null:
+		main.hero.position = Vector3(e_pet.position.x - 2.4, 0.0, e_pet.position.z)
+		main.pet.position = main.hero.position + Vector3(1.0, 1.1, 0.0)
+		main.pet.ult_t = 0.06
+		await _wait(0.5)
+		_check(float(main.pet.ult_t) > 5.0, "pet: 墨灵灵技「毕方灼金」自动释放并重置冷却", "ult_t=%.1f" % float(main.pet.ult_t))
+		await _shot("15d_pet_ult")
+	else:
+		_check(false, "pet: 附近无妖物可测灵技")
+	# 异常状态：灼烧 / 中毒 / 易伤 / 减速（挂载 + 持续伤害结算；测期间暂停墨灵攻击，确保扣血只来自异常）
+	await _clear_drafts(0.4)
+	_vacuum_pickups()
+	main.hero.invuln_t = 8.0
+	main.pet.atk_t = 99.0
+	main.pet.ult_t = 99.0
+	var e_st = await _ensure_enemy()
+	if e_st != null:
+		e_st.hp = e_st.hp_max
+		var hp_st: float = e_st.hp
+		e_st.add_burn(2, 4.0)
+		e_st.add_poison(6.0, 3.0)
+		e_st.add_vuln(2.5)
+		e_st.add_slow(0.4, 2.0)
+		_check(e_st.burn == 2 and e_st.poison_dps >= 5.99 and e_st.vuln_t > 2.0 and e_st.slow_t > 1.5 and e_st.eff_speed() < e_st.speed * 0.75, "status: 灼烧/中毒/易伤/减速挂载成功且减速生效", "eff=%.2f base=%.2f" % [e_st.eff_speed(), e_st.speed])
+		var st_t0 := Time.get_ticks_msec()
+		var dot_hit := false
+		while Time.get_ticks_msec() - st_t0 < 2800:
+			if main.state == "draft":
+				# 灵韵拾取触发顿悟会冻结世界，清掉继续等异常跳字
+				await _clear_drafts(0.3)
+				_vacuum_pickups()
+				continue
+			if not is_instance_valid(e_st) or e_st.dead or e_st.hp < hp_st - 0.5:
+				dot_hit = true
+				break
+			await process_frame
+		_check(dot_hit, "status: 异常持续伤害（apply_dot）结算扣血", "hp %.1f -> %.1f" % [hp_st, e_st.hp if is_instance_valid(e_st) else -1.0])
+		await _shot("15e_status_dots")
+	else:
+		_check(false, "status: 附近无妖物可挂异常")
+	await _clear_drafts(0.5)
 	_vacuum_pickups()
 	main.hero.hp = main.hero.hp_max
+	main.hero.invuln_t = 0.0
+	main.pet.atk_t = 1.2
+	main.pet.ult_t = 5.0
+
+	# ---- 平时只用拳脚：拳脚三连（真实按键）左刺拳 → 右重拳 → 鞭腿侧踹 ----
+	_vacuum_pickups()
+	await _clear_drafts(0.6)
+	_vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
+	main.hero.atk_t = 0.0
+	main.hero.action_lock = 0.0
 	_check(main.hero.sheath_mesh != null and main.hero.sheath_mesh.visible and not main.hero.sword_mesh.visible, "战斗: 初始为拳脚状态（剑在手隐藏、背鞘可见）")
 	var e0 = _nearest_enemy()
+	if e0 == null:
+		e0 = main.spawn_enemy("wolf", main.hero.position + Vector3(2.4, 0.0, 0.0), {})
+		await process_frame
+		await process_frame
 	var p0: Vector3 = e0.position
 	var dir0: Vector3 = (p0 - main.hero.position)
 	dir0.y = 0.0
@@ -469,6 +627,9 @@ func _run() -> void:
 	await _wait(0.38)
 	_check((not is_instance_valid(e0)) or e0.dead or e0.hp < hp_before - 0.5, "combo: 左刺拳命中扣血", "hp %.1f -> %.1f" % [hp_before, e0.hp if is_instance_valid(e0) else -1.0])
 	_check(main.hero.cur_anim == "Punch1" or main.hero.atk_idx == 1, "combo: 第一段动作 Punch1（左刺拳）/ 连招计数", "anim=" + main.hero.cur_anim)
+	await _clear_drafts(0.4)
+	_vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
 	_set_action("attack", true)
 	await process_frame
 	await process_frame
@@ -476,6 +637,9 @@ func _run() -> void:
 	await _shot("17_fist_punch2")
 	await _wait(0.38)
 	_check(main.hero.atk_idx == 2 or not is_instance_valid(e0) or e0.dead, "combo: 第二段 Punch2（右重拳）连招推进到第三段", "atk_idx=%d anim=%s" % [main.hero.atk_idx, main.hero.cur_anim])
+	await _clear_drafts(0.4)
+	_vacuum_pickups()
+	main.hero.hp = main.hero.hp_max
 	_set_action("attack", true)
 	await process_frame
 	await process_frame
@@ -483,11 +647,17 @@ func _run() -> void:
 	await _shot("18_fist_kick3")
 	await _wait(0.3)
 	_check(main.hero.atk_idx == 0, "combo: 第三段 Kick3（鞭腿侧踹）后连招归零", str(main.hero.atk_idx))
-	_check(main.shots.size() == 0, "combo: 拳脚阶段不出剑气", str(main.shots.size()))
+	await _clear_drafts(0.4)
+	var qi_during_fist := 0
+	for s in main.shots:
+		if s.kind == "sword_qi":
+			qi_during_fist += 1
+	_check(qi_during_fist == 0, "combo: 拳脚阶段不出剑气", str(qi_during_fist))
 	_check(main.hero.sword_charge > 0, "剑意: 拳脚命中积攒剑意", str(main.hero.sword_charge))
 
 	# ---- 剑意满 3 层 → 按 R / 右键 拔剑出鞘 → 出鞘后左键剑三连 ----
 	_vacuum_pickups()
+	await _clear_drafts(0.6)
 	main.hero.hp = main.hero.hp_max
 	main.hero.sword_charge = 3
 	main.hero.atk_t = 0.0
@@ -520,7 +690,11 @@ func _run() -> void:
 	await _shot("18c_sword_slash")
 	_check(main.hero.cur_anim == "Attack1" or main.hero.atk_idx == 1, "出鞘后: 左键第一段为剑招 Attack1（斜劈）", "anim=%s idx=%d" % [main.hero.cur_anim, main.hero.atk_idx])
 	await _wait(0.3)
-	_check(main.shots.size() > 0, "出鞘后: 挥剑激荡剑气（远程剑罡）", str(main.shots.size()))
+	var qi_after_slash := 0
+	for s in main.shots:
+		if s.kind == "sword_qi":
+			qi_after_slash += 1
+	_check(qi_after_slash > 0, "出鞘后: 挥剑激荡剑气（远程剑罡）", str(qi_after_slash))
 	# 第二段 · 反撩（若拾取灵韵触发顿悟面板则自动选牌后重按）
 	_check(await _sword_attack_to(2), "出鞘后: 左键第二段为剑招 Attack2（反撩）", "atk_idx=%d anim=%s" % [main.hero.atk_idx, main.hero.cur_anim])
 	# 第三段 · 突刺，打完连招归零（抓帧在按下的同一拍）
@@ -539,8 +713,16 @@ func _run() -> void:
 	await _wait(0.16)
 	await _shot("19_thunder_telegraph")
 	var hp_t: float = e1.hp if (e1 != null and is_instance_valid(e1)) else -1.0
-	await _wait(0.55)
 	_check(main.hero.thunder_t > 0.0, "thunder: 天雷诀进入冷却", "t=%.2f" % main.hero.thunder_t)
+	var th_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - th_t0 < 2600:
+		if main.state == "draft":
+			# 若落雷击杀触发灵韵顿悟冻结世界，先清掉再继续等结算
+			await _clear_drafts(0.3)
+			_vacuum_pickups()
+		if e1 == null or not is_instance_valid(e1) or e1.dead or e1.hp < hp_t - 0.5:
+			break
+		await process_frame
 	_check((e1 == null) or not is_instance_valid(e1) or e1.dead or e1.hp < hp_t - 0.5, "thunder: 落雷命中妖物", "hp %.1f -> %.1f" % [hp_t, e1.hp if (e1 != null and is_instance_valid(e1)) else -1.0])
 	await _shot("20_thunder_impact")
 
@@ -573,8 +755,8 @@ func _run() -> void:
 	await _shot("22_draft")
 	await _send_key(KEY_1)
 	await _wait(0.3)
-	var picked_total: int = _upgrades_total()
-	_check(picked_total >= 1, "draft: 按 1 选择神通生效", str(picked_total))
+	var picked_total: int = main._run_power_total()
+	_check(picked_total >= 1, "draft: 按 1 选择卡牌生效（神通 / 墨宝 / 奇珍）", str(picked_total))
 	await _clear_drafts()
 	_vacuum_pickups()
 	await _wait(0.2)
@@ -589,32 +771,141 @@ func _run() -> void:
 	await _wait(0.15)
 	_check(main.state == "playing" and not main.ui.pause_root.visible, "pause: 继续修行")
 
-	# ---- 清掉第一重 → 第二重（八卦）----
-	await _clear_wave_fast()
-	await _clear_drafts()
-	await _wait_wave(1, 26.0)
-	await _wait(0.45)
-	_check(main.wave_index == 1, "wave: 第一重清场进入第二重", "wave=%d" % main.wave_index)
-	_check(main.run_lingshi >= 12, "wave: 清场奖励灵石已计入本轮", "run_lingshi=%d" % main.run_lingshi)
-	await _shot("24_battle_bagua_w2")
+	# ===========================================================================
+	# 《墨境》式局内流转：清场 → 择路 → 精英妖潮 / 墨铺 / 渡劫 / 丹房 → 妖将殿
+	# ===========================================================================
+	# ---- 清第一重 → 择路：「险途 · 精英妖潮」→ 第二重（八卦玄台 + 2 只精英）----
+	_vacuum_pickups()
 	main.hero.hp = main.hero.hp_max
 	await _clear_wave_fast()
-	await _wait_wave(2, 26.0)
-	await _wait(0.6)
-	_check(main.wave_index == 2 and main.arena.biome == "bamboo", "wave: 第三重切换到血月竹林", "wave=%d biome=%s" % [main.wave_index, main.arena.biome])
-	await _shot("25_battle_bamboo")
-
-	# ---- 竹林清场 → 第四重 → 妖将殿 ----
-	await _clear_drafts()
-	await _vacuum_pickups()
-	main.hero.hp = main.hero.hp_max
-	await _clear_wave_fast()
-	await _wait_wave(3, 26.0)
-	await _wait(0.45)
-	_check(main.wave_index == 3 and main.arena.biome == "bamboo", "wave: 第四重仍在血月竹林", "wave=%d biome=%s" % [main.wave_index, main.arena.biome])
-	await _clear_wave_fast()
-	await _wait_wave(4, 26.0)
+	var got_route1: bool = await _await_route(8.0)
+	await _wait(0.3)
+	_check(got_route1 and main.ui.draft_root.visible, "route: 清场后弹出择路面板", "state=" + str(main.state))
+	_check(main.route_cards.size() == 2 and main.ui.draft_title.text == "择 路", "route: 择路发出 2 张路线卡", "%d / %s" % [main.route_cards.size(), main.ui.draft_title.text])
+	_check(main.run_lingshi >= 12, "route: 清场奖励灵石已计入本轮", "run_lingshi=%d" % main.run_lingshi)
+	await _shot("24_route_1")
+	await _send_key(KEY_2)
 	await _wait(0.5)
+	_check(main.wave_index == 1 and main.state == "playing", "route: 择「险途 · 精英妖潮」进入第二重", "wave=%d state=%s" % [main.wave_index, main.state])
+	_check(main.wave_elite and main.wave_spawns.size() == (main.WAVES[1]["spawns"] as Array).size() + 2, "route: 精英妖潮多出两只精英（wave_spawns +2）", "elite=%s spawns=%d" % [str(main.wave_elite), main.wave_spawns.size()])
+	_check(main.arena.biome == "bagua", "wave: 第二重为八卦玄台", main.arena.biome)
+	await _shot("25_elite_bagua")
+	# 校验精英词条 + 实际刷一只带 elite 标记的妖物确认字段生效
+	var elite_n := 0
+	for en in main.wave_spawns:
+		if en is Dictionary and bool((en as Dictionary).get("elite", false)):
+			elite_n += 1
+	_check(elite_n >= 2, "route: 本重刷怪表追加 2 只精英（elite 词条）", str(elite_n))
+	var e_elite = main.spawn_enemy("wolf", main.hero.position + Vector3(3.2, 0.0, 0.0), {"elite": true})
+	var probe := Enemy.new()
+	main.add_child(probe)
+	probe.setup(main, "wolf", 2, {"elite": true})
+	_check(probe.is_elite and probe.display_name.begins_with("妖将") and probe.hp_max > 50.0, "route: 精英妖物（is_elite）已刷出",
+		"probe=%s/%s/%.0f runtime=%s" % [str(probe.is_elite), probe.display_name, probe.hp_max, str(is_instance_valid(e_elite))])
+	probe.queue_free()
+	await process_frame
+	await process_frame
+	await _clear_drafts(0.4)
+	main.hero.hp = main.hero.hp_max
+
+	# ---- 清第二重（精英妖潮）→ 择路：「墨铺 · 荒墟集市」----
+	_vacuum_pickups()
+	await _clear_wave_fast()
+	var got_route2: bool = await _await_route(8.0)
+	await _wait(0.3)
+	_check(got_route2 and main.route_cards.size() == 2, "route: 第二重清场进入择路（深入 / 墨铺）", "state=" + str(main.state))
+	_check(main.run_lingshi >= 12 + 26, "route: 精英妖潮清场灵石 +26", "run_lingshi=%d" % main.run_lingshi)
+	await _shot("26_route_2")
+	await _send_key(KEY_2)
+	await _wait(0.45)
+	_check(main.state == "shop" and main.dialog_open and main.ui.dialog_root.visible, "shop: 择「墨铺」进入荒墟集市", "state=" + str(main.state))
+	_check(main.ui.dialog_title.text.find("墨铺") >= 0 and main.shop_wares.size() == 3, "shop: 三件货（墨宝 / 奇珍 / 丹药）", "%s / %d" % [main.ui.dialog_title.text, main.shop_wares.size()])
+	_check(_dialog_btn_count() == 6, "shop: 3 货 + 调息 + 换货 + 离开 共 6 键", str(_dialog_btn_count()))
+	await _shot("27_shop")
+	# 注入灵石买第一件货 + 调息回春 + 换货
+	main.run_lingshi = 200
+	main._render_shop()
+	await _wait(0.15)
+	var w0: Dictionary = main.shop_wares[0].duplicate()
+	var relic_lv_before: Dictionary = main.relic_lv.duplicate()
+	var curio_before: int = main.curio_lv.size()
+	await _press_dialog(0)
+	await _wait(0.3)
+	var bought_ok := false
+	var w0_id: String = str(w0["id"])
+	match str(w0["kind"]):
+		"relic":
+			if str(w0["sub"]) == "relic_new":
+				bought_ok = main.relics.has(w0_id)
+			else:
+				bought_ok = int(main.relic_lv.get(w0_id, 1)) > int(relic_lv_before.get(w0_id, 1))
+		"curio":
+			bought_ok = main.curio_lv.size() > curio_before
+		"elixir":
+			bought_ok = true
+	_check(bool(main.shop_wares[0]["sold"]) and main.run_lingshi < 200 and bought_ok, "shop: 购买第一件货生效并扣灵石", "kind=%s id=%s lingshi=%d" % [str(w0["kind"]), w0_id, main.run_lingshi])
+	main.hero.hp = main.hero.hp_max * 0.4
+	var hp_before_heal: float = main.hero.hp
+	await _press_dialog(3)  # 调息回春
+	await _wait(0.25)
+	_check(main.shop_heal_bought and main.hero.hp > hp_before_heal + 1.0, "shop: 调息回春回复 30% 气血", "hp %.1f -> %.1f" % [hp_before_heal, main.hero.hp])
+	var ls_before_reroll: int = main.run_lingshi
+	await _press_dialog(4)  # 换一批货
+	await _wait(0.25)
+	_check(main.run_lingshi == ls_before_reroll - main.SHOP_REFRESH_COST and main.shop_wares.size() == 3, "shop: 换货扣 15 灵石并重刷 3 件货", "lingshi=%d" % main.run_lingshi)
+	await _shot("27b_shop_after")
+	await _press_dialog(5)  # 离开墨铺
+	await _wait(0.5)
+	_check(main.state == "playing" and main.wave_index == 2 and not main.dialog_open, "shop: 离开墨铺直入第三重", "state=%s wave=%d" % [main.state, main.wave_index])
+	_check(main.arena.biome == "bamboo", "wave: 第三重切换到血月竹林", "biome=" + str(main.arena.biome))
+	main.hero.hp = main.hero.hp_max
+	await _shot("28_battle_bamboo")
+
+	# ---- 清第三重（竹林）→ 择路：「渡劫 · 天雷试炼」→ 撑过 7 秒 → 第四重 ----
+	_vacuum_pickups()
+	await _clear_wave_fast()
+	var got_route3: bool = await _await_route(8.0)
+	await _wait(0.3)
+	_check(got_route3 and main.route_cards.size() == 2, "route: 第三重清场进入择路（渡劫 / 稳妥）", "state=" + str(main.state))
+	await _shot("29_route_tribulation")
+	await _send_key(KEY_1)
+	await _wait(0.45)
+	_check(main.state == "playing" and main.trib_active and main.trib_t > 4.0, "trib: 择「渡劫」进入天雷试炼（7 秒）", "trib=%s t=%.1f" % [str(main.trib_active), main.trib_t])
+	main.hero.invuln_t = 30.0
+	await _wait(1.3)
+	_check(main.trib_active and main.ui.hud_wave_title.text.find("渡劫") >= 0, "trib: 天雷试炼进行中 HUD 提示", main.ui.hud_wave_title.text)
+	await _shot("30_tribulation")
+	var ls_trib0: int = main.run_lingshi
+	var curio_trib0: int = main.curio_lv.size()
+	var trib_done: bool = await _wait_until(func() -> bool: return not main.trib_active and main.wave_index == 3 and main.state == "playing", 20.0)
+	await _wait(0.45)
+	_check(trib_done, "trib: 渡劫功成自动进入第四重", "wave=%d trib=%s state=%s" % [main.wave_index, str(main.trib_active), str(main.state)])
+	_check(main.run_lingshi >= ls_trib0 + 30, "trib: 渡劫奖励 30 灵石", "before=%d after=%d" % [ls_trib0, main.run_lingshi])
+	_check(main.curio_lv.size() >= curio_trib0 and (main.curio_lv.size() > curio_trib0 or curio_trib0 >= MoJing.CURIO_ORDER.size()), "trib: 渡劫赐奇珍一件", "curio=%d -> %d" % [curio_trib0, main.curio_lv.size()])
+	_check(main.wave_index == 3 and main.arena.biome == "bamboo", "wave: 第四重仍在血月竹林", "wave=%d biome=%s" % [main.wave_index, main.arena.biome])
+	main.hero.invuln_t = 0.0
+	main.hero.hp = main.hero.hp_max
+	await _clear_drafts(0.4)
+	await _shot("30b_bamboo_w4")
+
+	# ---- 清第四重 → 择路：「丹房 · 五行丹炉」→ 服丹 → 第五重 妖将殿 ----
+	_vacuum_pickups()
+	await _clear_wave_fast()
+	var got_route4: bool = await _await_route(8.0)
+	await _wait(0.3)
+	_check(got_route4 and main.route_cards.size() == 2, "route: 第四重清场进入择路（墨铺 / 丹房）", "state=" + str(main.state))
+	await _shot("31_route_elixir")
+	await _send_key(KEY_2)
+	await _wait(0.45)
+	_check(main.state == "elixir" and main.dialog_open and main.ui.dialog_title.text.find("丹房") >= 0, "elixir: 择「丹房」进入五行丹炉", "state=%s title=%s" % [str(main.state), main.ui.dialog_title.text])
+	_check(_dialog_btn_count() == 4, "elixir: 三枚丹药 + 不取 共 4 键", str(_dialog_btn_count()))
+	await _shot("32_elixir_room")
+	var eb: Dictionary = {"atk": main.hero.atk_dmg, "crit": main.hero.crit_rate, "cd": main.hero.crit_dmg, "hp": main.hero.hp_max, "pet": main.hero.pet_mult, "pcd": main.hero.pet_cd_mult, "th": main.hero.thunder_cd, "sw": main.hero.swords_cd, "dm": main.hero.dmg_mult}
+	await _press_dialog(0)
+	await _wait(0.5)
+	_check(main.state == "playing" and main.wave_index == 4 and not main.dialog_open, "elixir: 服丹后直入第五重妖将殿", "state=%s wave=%d" % [main.state, main.wave_index])
+	var elixir_effect: bool = (main.hero.atk_dmg > float(eb["atk"]) + 0.01) or (main.hero.crit_rate > float(eb["crit"]) + 0.001) or (main.hero.crit_dmg > float(eb["cd"]) + 0.01) or (main.hero.hp_max > float(eb["hp"]) + 0.01) or (main.hero.pet_mult > float(eb["pet"]) + 0.01) or (main.hero.pet_cd_mult < float(eb["pcd"]) - 0.001) or (main.hero.thunder_cd < float(eb["th"]) - 0.01) or (main.hero.swords_cd < float(eb["sw"]) - 0.01) or (main.hero.dmg_mult > float(eb["dm"]) + 0.01)
+	_check(elixir_effect, "elixir: 服丹后本局属性强化生效", str(eb))
 	_check(main.wave_index == 4 and main.arena.biome == "palace", "wave: 第五重切换妖将殿", "wave=%d biome=%s" % [main.wave_index, main.arena.biome])
 	await _clear_drafts()
 	_vacuum_pickups()
@@ -642,9 +933,30 @@ func _run() -> void:
 	await _shot("27_boss_fight")
 	# 半血触发狂怒（妖将气血 <34% 时进入二阶段）
 	await _clear_drafts(0.3)
+	_vacuum_pickups()
+	# 暂停墨灵自动攻击并清掉妖将身上残留异常，避免 30% 线后 4 秒内被自动伤害提前打死
+	main.pet.atk_t = 99.0
+	main.pet.ult_t = 99.0
+	if main.boss != null:
+		main.boss.burn_t = 0.0
+		main.boss.poison_t = 0.0
+		main.boss.burn_acc = 0.0
+		main.boss.poison_acc = 0.0
 	if main.boss != null and main.boss.phase == 1:
+		# 注入伤害前临时关暴击，避免白虎墨 / 墨灵加成把这一击放大成暴击直接打死
+		var cr_save: float = main.hero.crit_rate
+		main.hero.crit_rate = 0.0
 		main.damage_enemy(main.boss, main.boss.hp - main.boss.hp_max * 0.30, {"kind": "test", "hit_vfx": "slash", "big": true})
-	await _wait_until(func() -> bool: return main.boss == null or main.boss.phase == 2, 4.0)
+		main.hero.crit_rate = cr_save
+		if main.boss != null and not main.boss.dead:
+			main.boss.hp = maxf(main.boss.hp, main.boss.hp_max * 0.28)
+	var ph_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - ph_t0 < 4000:
+		if main.state == "draft":
+			await _clear_drafts(0.3)
+		if main.boss == null or main.boss.phase == 2:
+			break
+		await process_frame
 	await _wait(0.3)
 	_check(main.boss != null and main.boss.phase == 2, "boss: 半血进入狂怒二阶段", "phase=%d" % (main.boss.phase if main.boss != null else -1))
 	await _shot("28_boss_rage")
@@ -663,7 +975,7 @@ func _run() -> void:
 	_check(main.ui.result_title.text.replace(" ", "").find("妖将") >= 0, "win: 结算标题", main.ui.result_title.text)
 	_check(int(main.hub_state.get("boss_slain", 0)) == 1, "win: 复仇进度 boss_slain+1", str(main.hub_state.get("boss_slain", 0)))
 	_check(int(main.hub_state.get("runs", 0)) == 1 and int(main.best.get("runs", 0)) >= 1, "win: 入妖渊次数已记录")
-	_check(main.run_lingshi > 0 and int(main.hub_state.get("lingshi", 0)) == 145 + main.run_lingshi, "win: 灵石已入库", "lingshi=%d run=%d" % [int(main.hub_state.get("lingshi", 0)), main.run_lingshi])
+	_check(main.run_lingshi > 0 and int(main.hub_state.get("lingshi", 0)) == 65 + main.run_lingshi, "win: 灵石已入库（库房 65 + 本轮所得）", "lingshi=%d run=%d" % [int(main.hub_state.get("lingshi", 0)), main.run_lingshi])
 	_check(float(main.best.get("best_time", 0.0)) > 0.0 and int(main.best.get("best_stars", 0)) >= 2, "win: 战绩已写入 best", str(main.best))
 	_check(FileAccess.file_exists(main.save_path), "win: 存档文件已写入", main.save_path)
 	await _shot("30_result_win")

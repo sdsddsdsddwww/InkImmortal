@@ -17,6 +17,7 @@ const HUB_POINTS := {
 	"cultivate": Vector3(-7.4, 0.0, -0.4),
 	"forge": Vector3(7.6, 0.0, -0.8),
 	"portal": Vector3(0.0, 0.0, 6.6),
+	"relics": Vector3(-7.0, 0.0, 4.8),
 }
 
 ## 环境氛围（由 main._apply_mood 灌入 Environment / 灯光）
@@ -542,6 +543,37 @@ func build_hub() -> void:
 	# rising blood-violet wisps from the portal
 	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.95, 0.35, 0.6, 0.85), true, 16, 2.8, Vector3(1.9, 0.1, 1.9), Vector3(pt_c.x, 0.15, pt_c.z), Vector3.UP, 18.0, 0.7, 1.7, 0.09, 0.2, Vector3(0, 0.4, 0))
 	_motes(FxUtil.SPR_DIR + "star_a.png", Color(0.55, 0.85, 1.0, 0.7), true, 10, 2.2, Vector3(1.4, 0.1, 1.4), Vector3(pt_c.x, 0.15, pt_c.z), Vector3.UP, 30.0, 0.5, 1.2, 0.08, 0.16, Vector3(0, 0.2, 0))
+
+	# ---- 墨宝阁（西南）：三枚悬空墨珠（火 / 金 / 水），装配墨宝、墨灵化形 ----
+	var rl_c := HUB_POINTS["relics"]
+	_ground_disc(TEX + "rune_circle.png", Color(0.92, 0.74, 0.36, 0.34), 4.8, 0.04, true)
+	_cylinder(1.15, 1.35, 0.42, Vector3(rl_c.x, 0.21, rl_c.z), _flat_mat(Color(0.15, 0.15, 0.21), 0.95), 20)
+	_cylinder(0.92, 1.0, 0.12, Vector3(rl_c.x, 0.48, rl_c.z), _flat_mat(Color(0.24, 0.22, 0.30), 0.9), 20)
+	var orb_cols := [Color(0.96, 0.42, 0.28), Color(0.93, 0.78, 0.36), Color(0.40, 0.68, 0.96)]
+	for oi in 3:
+		var ang := TAU * float(oi) / 3.0 + 0.5
+		var sm := SphereMesh.new()
+		sm.radius = 0.23
+		sm.height = 0.46
+		sm.radial_segments = 16
+		sm.rings = 8
+		var mi := MeshInstance3D.new()
+		mi.mesh = sm
+		var mm := StandardMaterial3D.new()
+		mm.albedo_color = Color(0.08, 0.08, 0.1)
+		mm.emission_enabled = true
+		mm.emission = orb_cols[oi]
+		mm.emission_energy_multiplier = 2.2
+		mm.roughness = 0.3
+		mi.material_override = mm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(rl_c.x + cos(ang) * 0.62, 1.28 + 0.14 * float(oi), rl_c.z + sin(ang) * 0.62)
+		add_child(mi)
+		var ohalo := FxUtil.billboard(FxUtil.TEX_DIR + "soft_circle.png", Color(orb_cols[oi].r, orb_cols[oi].g, orb_cols[oi].b, 0.5), 1.5, true)
+		ohalo.position = mi.position
+		add_child(ohalo)
+	_fire_light(Vector3(rl_c.x, 1.7, rl_c.z), Color(1.0, 0.78, 0.42), 2.0, 7.0, false, 5.5, 0.0)
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(1.0, 0.86, 0.5, 0.8), true, 12, 3.0, Vector3(1.4, 0.8, 1.4), Vector3(rl_c.x, 1.2, rl_c.z), Vector3.UP, 60.0, 0.1, 0.4, 0.08, 0.18, Vector3(0, 0.3, 0))
 
 	# ---- side props ----
 	for p in [Vector2(-12.6, -2.0), Vector2(-12.4, 4.4), Vector2(12.6, -2.6), Vector2(12.6, 4.2), Vector2(-10.2, -8.6), Vector2(10.4, -8.6)]:
