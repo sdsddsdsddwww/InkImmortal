@@ -45,11 +45,26 @@ PALETTE = {
     "glow_warm": "ffd889", "amber": "ffb24d", "ember": "ff8a3c", "cyan": "55dbe8",
     "cyan_light": "a8f6ff", "core_white": "eaffff", "red_glow": "ff3b2f",
     "sword_glow": "8fe9ff", "jade_glow": "58e0c0",
+    # 九泉引灯录 · WorkBuddy 设定集（主角晏昭 · 酆都司命 · 四场景）
+    "yz_cream": "efe3cf", "yz_cream_d": "d6c3a4", "yz_cream_l": "fbf3e2",
+    "yz_red": "b0322a", "yz_red_d": "781d1b", "yz_red_l": "cf5a4a",
+    "yz_black": "1c1b22", "yz_black_l": "302d38", "yz_char": "14141a",
+    "yz_gold": "c79a4e", "yz_gold_d": "8a6a34",
+    "yz_skin": "e8c6a8", "yz_skin_d": "c49b7e", "yz_hair": "15131a",
+    "yz_leather": "40332b", "yz_teal": "6fe6cf",
+    "yx_jade": "dfe9e6", "yx_jade_d": "9fb4b8", "yx_jade_l": "f6fbf8", "yx_blue": "3a5876",
+    "yx_tile": "2a3140", "yx_wood": "5c3328", "yx_wood_d": "351c18", "yx_wood_l": "7d4a34",
+    "yx_terracotta": "a4553a", "yx_clay": "c9a27c", "yx_porcelain": "d8d2c4",
+    "yx_moss": "4a6146", "yx_reed": "b7a572", "yx_reed_d": "8a7a50",
+    "yx_bronze": "808a86", "yx_bronze_d": "4a5450",
+    "yx_fire": "ff8a3c", "yx_lantern": "7dffd8", "yx_star": "cfe4ff",
+    "yx_smoke": "8e96a8",
 }
 
 EMISSIVE = {
     "glow_warm": 2.4, "amber": 2.6, "ember": 2.8, "cyan": 2.4, "cyan_light": 4.0,
     "core_white": 6.0, "red_glow": 3.2, "sword_glow": 2.6, "jade_glow": 2.2,
+    "yz_teal": 2.2, "yx_fire": 2.6, "yx_lantern": 2.4, "yx_star": 2.0,
 }
 METALLIC = {"gold": 0.65, "gold_v3": 0.8, "steel": 0.7, "steel_d": 0.85, "bronze": 0.6, "iron": 0.45,
             "iron_dark": 0.4, "trim": 0.55}

@@ -9,6 +9,16 @@ class_name Hero
 signal died
 
 const HERO_SCENE := preload("res://assets/models/hero_ml.glb")
+## 主角皮肤表：yunyi = 青云剑宗遗孤·云逸（墨衣剑修）；yanzhao = 《九泉引灯录》执灯人·晏昭（WorkBuddy 设定图 → Blender 建模）
+const HERO_SCENES := {
+	"yunyi": "res://assets/models/hero_ml.glb",
+	"yanzhao": "res://assets/models/hero_ml_yz.glb",
+}
+const SKIN_INFO := {
+	"yunyi": {"name": "云逸 · 暗夜剑修", "desc": "手绘设定 → Blender 写实建模 · 20 骨骼 · 18 段动作"},
+	"yanzhao": {"name": "晏昭 · 执灯人", "desc": "《九泉引灯录》设定图 → Blender 建模 · 乌纱高冠 · 腰悬青灯 · 米白朱边道袍"},
+}
+var skin := "yunyi"
 const SWORD_SCENE := preload("res://assets/models/sword.glb")
 const BOUND := 13.2
 const HUB_BOUND := 14.4
@@ -152,7 +162,39 @@ var buffer_atk := 0.0
 
 func setup(m: Node) -> void:
 	main = m
-	model = HERO_SCENE.instantiate()
+	_attach_model(skin)
+	if trail == null:
+		trail = SwordTrail.new()
+		add_child(trail)
+
+
+## 换肤（标题界面「换装」按钮 / 存档读取）：释放旧模型，按皮肤重建模型引用并续播当前动作
+func apply_skin(skin_name: String) -> void:
+	if not HERO_SCENES.has(skin_name):
+		skin_name = "yunyi"
+	if skin_name == skin and model != null:
+		return
+	skin = skin_name
+	var keep_anim := cur_anim
+	var keep_speed := anim.speed_scale if anim != null else 1.0
+	_attach_model(skin_name)
+	if anim != null:
+		if keep_anim != "" and anim.has_animation(keep_anim) and keep_anim != "Idle":
+			anim.play(keep_anim, 0.0)
+			anim.speed_scale = keep_speed
+		else:
+			cur_anim = "Idle"
+			anim.play("Idle", 0.0)
+			anim.speed_scale = 1.0
+	_set_sword_in_hand(_sword_in_hand)
+
+
+func _attach_model(skin_name: String) -> void:
+	if model != null and is_instance_valid(model):
+		remove_child(model)
+		model.queue_free()
+	var ps: PackedScene = load(str(HERO_SCENES.get(skin_name, HERO_SCENES["yunyi"])))
+	model = ps.instantiate()
 	model.scale = Vector3.ONE * 1.0
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false)
@@ -164,14 +206,13 @@ func setup(m: Node) -> void:
 		for ch in model.find_children("*", "Skeleton3D", true, false):
 			_skel = ch as Skeleton3D
 			break
+	_hand_bone = -1
 	if _skel != null:
 		_hand_bone = _skel.find_bone("hand_R")
 		if _hand_bone >= 0:
 			var rest_inv: Transform3D = _skel.get_bone_global_rest(_hand_bone).affine_inverse()
 			_tip_local = rest_inv * Vector3(-0.21, 0.0, 0.03)
 			_hilt_local = rest_inv * Vector3(-0.21, 0.80, 0.03)
-		trail = SwordTrail.new()
-		add_child(trail)
 	_set_sword_in_hand(false)
 	if anim != null:
 		for nm in ["Idle", "Walk", "Run", "Meditate"]:

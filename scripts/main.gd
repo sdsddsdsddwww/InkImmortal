@@ -210,6 +210,7 @@ var audio_idx := 0
 var stream_cache: Dictionary = {}
 var save_path := "user://save.cfg"
 var best: Dictionary = {"best_level": 0, "best_stars": 0, "best_time": 0.0, "runs": 0}
+var hero_skin := "yunyi"
 
 var RARITY: Dictionary = {
 	0: {"char": "凡", "name": "凡品", "color": Color("9a9488"), "weight": 10.0},
@@ -230,6 +231,7 @@ func _ready() -> void:
 	arena.build_hub()
 	hero.visible = false
 	ui.show_menu(best)
+	_refresh_skin_ui()
 
 
 # ===========================================================================
@@ -290,6 +292,9 @@ func _load_save() -> void:
 		hub_state[k] = int(cf.get_value("hub", k, int(hub_state.get(k, 0))))
 	hub_state["relic_eq"] = str(cf.get_value("hub", "relic_eq", str(hub_state.get("relic_eq", "zhuque,baihu"))))
 	hub_state["relic_unlocked"] = str(cf.get_value("hub", "relic_unlocked", str(hub_state.get("relic_unlocked", "zhuque,baihu"))))
+	hero_skin = str(cf.get_value("hub", "hero_skin", "yunyi"))
+	if not Hero.HERO_SCENES.has(hero_skin):
+		hero_skin = "yunyi"
 
 
 func _save() -> void:
@@ -302,6 +307,7 @@ func _save() -> void:
 		cf.set_value("hub", k, int(hub_state.get(k, 0)))
 	cf.set_value("hub", "relic_eq", str(hub_state.get("relic_eq", "zhuque,baihu")))
 	cf.set_value("hub", "relic_unlocked", str(hub_state.get("relic_unlocked", "zhuque,baihu")))
+	cf.set_value("hub", "hero_skin", hero_skin)
 	cf.save(save_path)
 
 
@@ -376,6 +382,7 @@ func _build_world() -> void:
 
 	hero = Hero.new()
 	hero.name = "Hero"
+	hero.skin = hero_skin
 	add_child(hero)
 	hero.setup(self)
 	hero.died.connect(_on_hero_died)
@@ -418,6 +425,28 @@ func _connect_ui() -> void:
 	ui.card_chosen.connect(_choose_card)
 	ui.dialog_choice.connect(_on_dialog_choice)
 	ui.sound_requested.connect(func(n: String) -> void: sfx(n, 0.7))
+	ui.skin_pressed.connect(_on_skin_pressed)
+
+
+## 主角换肤：《墨仙途》云逸 ↔ 《九泉引灯录》晏昭（WorkBuddy 设定图建模，同一套 25 动作动捕骨架）
+func _on_skin_pressed() -> void:
+	hero_skin = "yanzhao" if hero_skin == "yunyi" else "yunyi"
+	if hero != null:
+		hero.apply_skin(hero_skin)
+	_refresh_skin_ui()
+	_save()
+
+
+func _refresh_skin_ui() -> void:
+	if ui == null:
+		return
+	var info: Dictionary = Hero.SKIN_INFO.get(hero_skin, Hero.SKIN_INFO["yunyi"])
+	if ui.skin_btn != null:
+		ui.skin_btn.text = "主 角 换 装 · %s" % ("云逸" if hero_skin == "yunyi" else "晏昭")
+	if ui.menu_hero_name != null:
+		ui.menu_hero_name.text = str(info["name"])
+	if ui.menu_hero_desc != null:
+		ui.menu_hero_desc.text = str(info["desc"])
 
 
 # ===========================================================================
@@ -1023,6 +1052,7 @@ func _to_title() -> void:
 	current_biome = "hub"
 	_apply_mood("hub")
 	ui.show_menu(best)
+	_refresh_skin_ui()
 
 
 func _on_dialog_choice(id: String) -> void:

@@ -185,6 +185,16 @@
    - **体积光层**：`light/light_pool.png`（地面暖光池，每个火盆/炉/阵脚下加色平铺）、`light/light_shaft.png`（丁达尔光柱，火源处向下散开的加色 billboard，`_fire_light(shaft=…)`）、`light/mist_band.png`（左右羽化的雾带：`_ground_mist()` 贴地流动雾条 3 条 + `_mist_walls()` 墙外低空雾带 3 片）。
    - **实时阴影与辉光层**：每个场景的 1 盏主火光开 `OmniLight3D` 实时阴影（Compatibility 只支持 `SHADOW_CUBE`；多开掉帧，故限 1 盏），山门/三战斗场景环境光下调（0.42/0.36/0.36/0.40 → 0.26/0.25/0.30/0.28）、月光主光上调、`Environment` 开 `glow_enabled`（强度 0.45、阈值 1.1、加色），让焰心/符阵/加色特效自然溢出柔光，暗部沉黑；对比度 1.16、饱和 1.04；主角随身灯收紧（范围 9.2→8.2、衰减 1.45、能量 2.15/1.95）以让出火盆光池。
    - 脚本 `tools/gen_light_layers.py`（纯 Pillow，约 13 秒）输出到 `assets/textures/light/`，总览 `_light_sheet.png`。
+9. **WorkBuddy《九泉引灯录》设定图 → Blender 模型 → 入游戏**（2026-12-28 晚）：把 WorkBuddy 设计会话 `E:\WorkBuddyData\WorkBuddy\2026-12-28-20-26-24\design-assets\` 的 6 张设定图（主角晏昭 / 酆都司命 / 归墟门庭 / 黄泉芦野 / 骨瓷窑坊 / 星槎玉京）逐个建成 3D 模型并接入《墨仙途》：
+   - **晏昭 · 执灯人（可玩主角皮肤）**：`tools/yanzhao_build.py`（沿用云逸 20 骨骼骨架与 18 段烘焙动作，重写 `build_parts`：米白道袍朱红镶边、黑内领、墨腰带金云扣 + 朱红垂带、乌纱高冠金焰徽 + 簪、右胯青玉灯（自发光 yx_lantern）红穗、护腕、海水江崖下摆、墨裤黑靴红绳、黑鞘长剑）→ `assets/models/hero_yz.glb`（1.85 MB）；`tools/mocap_retarget.py` 支持 `MOCAP_SRC / MOCAP_OUT` 环境变量，把 25 段 Cosindra 动捕动作重定向到晏昭骨架 → `assets/models/hero_ml_yz.glb`（1.9 MB，动作名与云逸完全一致：Idle/Walk/Run/Punch1/Punch2/Kick3/DrawSword/Attack1-3/…）。
+   - **启用方式**：主菜单「主角换装」按钮（`ui.gd: skin_pressed` → `main.gd: _on_skin_pressed()` → `hero.apply_skin("yanzhao")`，写存档 `hub/hero_skin`，下次启动保持）；换肤只替换模型节点，`AnimationPlayer / Skeleton3D / hand_R / HeroSword / HeroSheath` 引用与 `SwordTrail` 剑光拖尾随之重绑，动作库 / 打击感 / 特效全部共用。
+   - **酆都司命组像**：`tools/gen_workbuddy_models.py`（ink_lib 程序化：`finish_static` 合并 + 墨线描边 + 自发光材质）→ `assets/models/siming.glb`（冕旒玄黑司命坐宝座 + 三途判使：青玉笏判使 / 执笔判使 / 牛角面具提灯判使），摆在妖将殿牌坊后、Boss 殿正中（`arena.gd: _build_palace`）。
+   - **四套场景布景**（每个 ~1.1–1.4 MB，`tools/gen_workbuddy_models.py -- <name>` 可单独重建）：
+     - `scene_guixu.glb` 归墟门庭（雕龙石门大殿重檐、朱柱水榭、渡船、石栏灯柱、红彼岸花、浮岛楼阁）→ 山门墙外云海北海；
+     - `scene_yujing.glb` 星槎玉京（八角白玉台 + 星纹法阵、望柱石栏、白玉牌坊、钟亭铜钟、云帆星槎、云松、灯楼）→ 八卦玄台墙外（与暗殿暖冷对撞）；
+     - `scene_huangquan.glb` 黄泉芦野（石碑群 + 碑顶青火、石拱桥、垂柳、芦草、暖黄提灯、青绿鬼火、纸钱）→ 血月竹林墙外；
+     - `scene_yaofang.glb` 骨瓷窑坊（红柱瓦檐厂房 + 檐下青铜面具、两座陶窑炉火、陶俑架、三座熔炉 + 熔浆沟、货架陶罐、染缸）→ 妖将殿墙外（与赤雾同色系）。
+   - 因 45° 斜俯视近景取景框盖不到 20 m 外，同步把四个场景墙外挡住远景的大块低模 `cloud.glb` 云团撤掉，让 WorkBuddy 巨型背景在牌坊北侧露出来；实机验收图见 `docs/shots/wb_*.png`（含 `wb_02_hub_yanzhao` / `wb_04_arena_bagua|bamboo|palace`）与 exe 实拍 `docs/shots/wb_exe_*.png`，抓图脚本 `tests/photo_workbuddy.gd`。
 
 ## 工程结构
 

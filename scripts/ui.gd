@@ -12,6 +12,10 @@ signal title_pressed
 signal card_chosen(index: int)
 signal sound_requested(sound_name: String)
 signal dialog_choice(id: String)
+signal skin_pressed
+var skin_btn: Button = null
+var menu_hero_name: Label = null
+var menu_hero_desc: Label = null
 
 const FONT_BRUSH := preload("res://assets/fonts/MaShanZheng-Regular.ttf")
 const FONT_BODY := preload("res://assets/fonts/ZCOOLXiaoWei-Regular.ttf")
@@ -406,6 +410,14 @@ func _build_menu() -> void:
 		start_pressed.emit())
 	v.add_child(start_btn)
 
+	skin_btn = _make_button("主 角 换 装 · 云逸", false, Vector2(390, 56), 26)
+	skin_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	skin_btn.tooltip_text = "在「云逸 · 暗夜剑修」与《九泉引灯录》「晏昭 · 执灯人」之间切换主角模型（动作/打击/特效共用同一套骨骼动作库）"
+	skin_btn.pressed.connect(func() -> void:
+		_click()
+		skin_pressed.emit())
+	v.add_child(skin_btn)
+
 	var best_row := HBoxContainer.new()
 	best_row.add_theme_constant_override("separation", 12)
 	v.add_child(best_row)
@@ -445,8 +457,11 @@ func _build_menu() -> void:
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	tr.custom_minimum_size = Vector2(364, 198)
 	cv.add_child(tr)
-	cv.add_child(_lbl("云逸 · 暗夜剑修", 30, C_GOLD, FONT_BRUSH))
-	cv.add_child(_lbl("手绘设定 → Blender 写实建模 · 20 骨骼 · 18 段动作", 15, C_TEXT_DIM, FONT_BODY))
+	menu_hero_name = _lbl("云逸 · 暗夜剑修", 30, C_GOLD, FONT_BRUSH)
+	cv.add_child(menu_hero_name)
+	menu_hero_desc = _lbl("手绘设定 → Blender 写实建模 · 20 骨骼 · 18 段动作", 15, C_TEXT_DIM, FONT_BODY)
+	menu_hero_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cv.add_child(menu_hero_desc)
 
 	var foot := _lbl("Godot 4.8 · Blender 4.5 · GitHub 版本管理 · 技能特效素材 OpenGameArt CC0 · UI 借鉴 GamRef 成熟模式", 14, Color(C_TEXT_DIM.r, C_TEXT_DIM.g, C_TEXT_DIM.b, 0.85), FONT_BODY)
 	foot.anchor_left = 0.0

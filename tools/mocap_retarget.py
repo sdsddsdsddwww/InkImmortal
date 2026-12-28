@@ -22,8 +22,9 @@ from mathutils import Vector, Matrix, Quaternion
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(HERE)
-HERO_GLB = os.path.join(PROJ, "assets", "models", "hero.glb")
-OUT_NAME = "hero_ml.glb"
+# 可用环境变量换底稿/输出（如 WorkBuddy 设定图新主角皮肤：MOCAP_SRC=hero_yz.glb MOCAP_OUT=hero_ml_yz.glb）
+HERO_GLB = os.path.join(PROJ, "assets", "models", os.environ.get("MOCAP_SRC", "hero.glb"))
+OUT_NAME = os.environ.get("MOCAP_OUT", "hero_ml.glb")
 MOCAP_DIR = "E:/GODOT/downloads/mocap/cosindra"
 PREVIEW_DIR = "E:/GODOT/temp/mocap_preview"
 
