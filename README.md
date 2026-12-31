@@ -409,3 +409,69 @@ $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cac
 ### 4. P6 验收记录
 - `tests/p6_combat_probe.gd`（游戏内时钟定量探针）：**20/20 通过，退出码 0**。实测确认：122 条音效流全部可解码且单段 0.08–3.2s；拳脚第一拳按下瞬间不扣血、前摇帧后命中且全程无剑气；斜劈 0.12s 前摇内不扣血且 `Attack1` 播放中、命中帧在 0.26–0.50s 游戏时钟窗口内；反撩前摇有效；鼠标指向反方向侧向奔跑时身体朝向与位移夹角 <25°；御风步位移约 3.6m。
 - 全量回归 `tests/smoke_runner.gd`：**`SMOKE RESULT passes=160 fails=0`，退出码 0，stderr 0 字节**。
+
+
+---
+
+## P7 开发记录：背景音乐体系 + 非战斗电子音效全面替换（GitHub CC0）
+
+### 范围边界
+- **完全不动** P6 已换好的战斗出招与技能特效音效池：拳脚破风、拳拳到肉、重击闷锤、拔剑出鞘、刀剑挥砍与钢材交锋、格挡、天雷与电弧、五行墨宝法术（火/冰/木/土/雷）。
+- **替换** 其余全部程序合成电子提示音（含 `sfx_ui`、`sfx_card`、`sfx_pickup`、`sfx_levelup`、`sfx_wave`、`sfx_win`、`sfx_lose`，以及原本也是合成电子音的 `sfx_hurt`/`sfx_die` 受击与倒地提示音）。
+
+### 新增 BGM 配乐管理（`main.gd`）
+- 双 `AudioStreamPlayer`（`bgm_players[0/1]`）交叉淡入淡出（约 1.6s 过渡），音乐整体响度统一归一化到 -21.5dBFS RMS 并编码为 44.1kHz OGG，铺在战斗音效下方不抢招。
+- 场景映射：
+  - 标题菜单 / 序章剧情：`bgm_menu.ogg`（`Asianoriental1`，Koto 筝 + Shakuhachi 尺八 + 弦乐群，Tozan，CC0）。
+  - 山门闲逛 / 修炼 / 锻造：3 首东方民乐曲轮换（`RpJian` 剑之曲、`Tyhosi Garden 3`、`Orient Peace Valley`，均 Tozan，CC0），当前曲自然播完自动交叉切下一首，不单曲死循环。
+  - 普通地牢战斗：3 首暗色东方 / 迷雾 / 神秘战斗曲列表轮换（约每 52s 换一首，`Night Shift`、`Whispers in the Fog`、`CCO - Mystical music`，CC0）。
+  - 秘境专属：剑冢秘境用 `Oriented`（幽暗东方慢板），黄泉陵墓用 `Oriental Somber`（Koto+三味线+尺八忧郁曲）。
+  - **Boss「墨甲妖将」双阶段配乐**：一阶段用古筝战曲 `Boss Koto`（G_P），半血狂暴后交叉淡入史诗管弦决战 `The Final Battle`（skrjablin）。
+  - 暂停（`state == "paused"`）不切歌，只把音乐音量压低到 32%；濒死/谢幕淡出至静音；结算界面低音量铺标题曲。
+- **环境音与鸟鸣**：山门铺无缝循环的山风+山涧流水（`amb_hub.ogg`）并每 7.5~15s 随机轻播一声远山鸟鸣（6 段 CC0 鸟鸣）；地牢与秘境铺低通洞穴风声（`amb_dungeon.ogg`）。
+
+### 非战斗拟音池（91 个 `assets/audio/sfx_lib/p7_*.wav`，全部 0.11~2.90s）
+- `sfx_ui`：竹木/木碗轻叩 6 变体；`sfx_wood_deny`：剑意未满时低沉木鱼轻叩 2 变体（原 `hero.gd` 电子提示音）。
+- `sfx_card`（翻书展卷 7 变体）用于开启画卷/择路卷轴；新拆 `sfx_confirm`（合卷轻叩 + 玉磬清鸣 3 变体）用于选定墨宝神通；`sfx_relic_chime`（玉磬清鸣 4 变体）用于墨宝开光、墨宝主动技、墨灵灵技与服丹余韵。
+- 装配/卸下墨宝用 `sfx_equip`（甲叶+玉珠轻碰 4 变体）；铸剑升级 `_do_forge` 改 `sfx_forge`（真实铁砧锤击 8 变体）。
+- 墨铺购买/刷新改 `sfx_shop`（铜钱叮当 6 变体）；波次清场改 `sfx_coins`（灵石铜钱进账）；灵晶拾取保留 `sfx_pickup` 但换成清脆灵玉 `item_gem`（4 变体）；回血丹瓶与墨铺疗伤改 `sfx_heal_pickup`（陶瓶木塞轻拔「啵」声 3 变体）。
+- 进山门改敲晨钟 `sfx_bell`（古钟 4 变体）；突破/修炼/渡劫 `sfx_levelup` 全部换成古钟玉磬（6 变体）；进入秘境改石门研磨声 `sfx_portal`（3 变体）；秘境通关改 `sfx_treasure`（开宝箱+灵石入囊混音 4 变体）；波次妖潮 `sfx_wave` 换真实铜号角吹奏（4 变体）。
+- `sfx_win` 换真实铜管凯旋短句 + 东方胜利乐句（3 变体）；`sfx_lose` 换黑暗铜锣自然衰减 + 东方失败旋律首句（3 变体）；`sfx_hurt`/`sfx_die` 换真人男声痛哼与低吟切分（6 / 5 变体）。
+- 顺带修正：`pet_auto_attack`（墨灵墨弹）原先错误复用 `sfx_pickup`，改为轻微破风声 `sfx_punch_whoosh` 低音量播放，避免拾取音乱入战斗。
+
+### 顺带修复：白虎墨宝临时亮剑偶发不收剑
+原收剑条件判断 `hero.sword_stance_t <= 0.0`，而格挡/剑意机制会累加 `sword_stance_t`，导致收剑回调偶发跳过且不再重试。现改为判断角色真实持剑标记 `not hero._sword_in_hand`，并增加一层真实墙钟 1.65s 兜底收剑（玩家主动拔剑时自动避让）。
+
+### 来源与验收
+- 音频二进制全部通过 GitHub REST API 下载自 GitHub 的 CC0 镜像仓库 `zuujis-cc0/opengameart-music*` 与 `zuujis-cc0/opengameart-sound-effect*`；逐作品在 OpenGameArt 原页复核许可均为 CC0，作者/链接/GitHub 文件路径存证见 `docs/licenses/p7_music_sfx_credits.md` 与 `p7_audio_sources.json`。
+- 原始下载暂存目录位于 `E:\GODOT\sfx_raw_backup\p7_dl`（E 盘、工程外），不会打入导出包。
+- 验收：P7 音频专项探针 `tests/p7_audio_probe.gd` **11/11 通过**（含有声卡真实播放 `playing=true`、Boss 半血切曲、场景切换、非战斗池零回退电子音与战斗池零污染断言）；P6 战斗节奏探针 **21/21 通过**；全量 smoke **连续两轮 160/160 通过，stderr 0**。
+
+## P8 打击感与敌人动作质感强化（当前版本）
+
+### 1. 敌人告别「滑冰雕像」：Blender 自建骨骼 + 解析蒙皮 + 程序化武打动作
+- 原 `wolf.glb` / `puppet.glb` / `boss.glb` 均无 `skins`、无 `AnimationPlayer`，只有单块静态网格，追击完全靠 `position` 平移雕像。本次用 Blender 4.5 脚本 `tools/bl_build_rigged_enemies.py` 新建完整骨骼并导出带 `skins=1` 的 `wolf_rig.glb` / `puppet_rig.glb` / `boss_rig.glb`：
+  - **妖狼**：`Idle / Walk / Run（四足 gallop 奔腾 + 脊柱屈伸）/ Attack（扑咬）/ Hit（受击退缩）/ Death（侧翻倒地）`。
+  - **纸傀儡**：`Idle / Walk / Run / Attack（弓步长枪突刺）/ Hit / Death`；长枪显式绑定专用 `weapon` 骨挂在右前臂下，绝不脱手或甩飞。
+  - **墨甲妖将（Boss）**：额外含 `Heavy（双手举剑过顶→深蹲劈砸，峰值 0.733s 与地裂出伤帧严格同步）/ Charge（冲撞）/ Cast（召唤）`。
+  - 解析距离权重 + 空间区域门控，每动作关键帧跑 `evaluated_depsgraph` 蒙皮最低点贴地校正，防止深蹲/倒地穿地或悬空；动作相位与伤害判定帧逐帧对齐（峰值 0.533s 对齐 `state_dur`）。
+- 鬼火 `wisp` 为悬浮灵体，保留原模型并单独处理浮游动画。
+
+### 2. 敌人受击反馈与尸体物理
+- 受击硬直 `stun_t` 直接**打断敌人前摇**，复位为追击态并设最小攻击冷却，杜绝「硬直结束零预警反击」；受击骨骼动画 `Hit` + 强击退冲量（傀儡重甲衰减击退）。
+- **实心白模爆闪**（`blend_mode = MIX`）在命中当帧立即设置、顿帧期不衰减，恢复时平滑衰减。
+- 敌人 `Death` 倒地动画播放完整（`LOOP_NONE` 不会倒地后自动站起），击杀瞬间即脱离 `enemies` 存活列表（波次清场与测试判断不受影响），尸体沿受击方向抛飞滑退（`exp(-5.5t)` 衰减）→ 地面停留 → 末段下沉消散并自动 `queue_free()`，登记在 `main.corpses` 中由 `_clear_run` 兜底清理。
+- 顿帧 `hitstop` 期间敌人骨骼 `speed_scale=0` 完全冻结（此前只冻了主角，敌人仍在背景里滑）。
+- Boss 不被普通拳硬控，但新增微退（封顶 2.2）与 `_boss_recoil_t` 受击震身反馈，不再像打墙。
+
+### 3. 主角拳脚爆发与镜头反馈
+- 出拳**扇形软锁敌** `_soft_aim`（贴身 2.3m 内放宽到 ±118°，解决鼠标稍偏 15~22° 就打空）+ `_magnet_target` 前摇期 22 rad/s 微追踪（不被鼠标瞬间拽回）。
+- **重心前送垫步** `_closing_step`：按目标距离计算贴身垫步量（理想接触 1.32/1.42/1.65m，空挥保留约 40% 前送），配合第二段右重拳 1.45 倍伤害、鞭腿终结技重击退。
+- 拳脚命中帧去掉盖过肉搏的大音量破风声（仅空挥播轻破风），改为 `sfx_punch_impact` + `sfx_meat`（切肉闷响）+ `sfx_punch_heavy`/`sfx_heavy_thud`（低频胸腹重击）分层叠加；剑击叠加 `sfx_meat` 增强斩切实感。
+- 分级顿帧（轻拳 0.078s / 右重拳 0.095s / 鞭腿 0.13s，暴击再加 0.035s），终结技命中附加 `impact_frame(0.06)` + 慢动作 `slowmo(0.10s)` + 地面金色冲击波环。
+- 镜头震屏重做：`shake` 累加乘数 0.85、`trauma²` 位移乘数 0.62→1.95、衰减 1.35→2.6、`punch` 冲拳上限 0.7→1.05（此前震屏位移仅 3~4cm 肉眼几乎不可见）；伤害浮字起点抬高至 y=0.95、字号增大。
+
+### 4. 验收
+- `tests/p8_impact_probe.gd` **15/15 通过**；`tests/p8_photo_qa.gd` 无头/窗口骨骼定格特写目检通过。
+- P6 战斗节奏探针 **21/21 通过**（拳脚/剑招命中帧窗口、去滑步步速匹配、音效池约束全部保持）；P7 音频探针 **11/11 通过**。
+- 全量 smoke **连续两轮 160/160 通过，stderr 0**；渲染器保持 `gl_compatibility`。

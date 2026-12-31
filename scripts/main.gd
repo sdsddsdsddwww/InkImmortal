@@ -187,6 +187,7 @@ var trib_wave := 0
 
 # ---- entities ----
 var enemies: Array = []
+var corpses: Array = []
 var shots: Array = []
 var pickups: Array = []
 var timers: Array = []
@@ -217,6 +218,47 @@ const BASE_FOV := 38.0
 var rng := RandomNumberGenerator.new()
 var audio_idx := 0
 var stream_cache: Dictionary = {}
+
+# ---- P7 BGM / 环境音 / 鸟鸣 ----
+var bgm_players: Array = []
+var bgm_front := 0
+var bgm_cur_id := ""
+var bgm_keys: Array = ["", ""]
+var bgm_fades: Array = [0.0, 0.0]
+var bgm_targets: Array = [0.0, 0.0]
+var bgm_track_vol: Array = [1.0, 1.0]
+var bgm_cache: Dictionary = {}
+var bgm_elapsed := 0.0
+var hub_bgm_idx := 0
+var battle_bgm_idx := 0
+var boss_phase2 := false
+var amb_players: Array = []
+var amb_front := 0
+var amb_cur_key := ""
+var amb_keys: Array = ["", ""]
+var amb_fades: Array = [0.0, 0.0]
+var amb_track_vol: Array = [1.0, 1.0]
+var amb_cache: Dictionary = {}
+var bird_player: AudioStreamPlayer = null
+var bird_streams: Array = []
+var bird_cd := 4.5
+var _baihu_temp_sword_at := 0
+
+const BGM_DIR := "res://assets/audio/bgm/"
+const BGM_CROSS_RATE := 0.62
+const BGM_CATALOG := {
+	"menu": {"file": "bgm_menu.ogg", "loop": true, "vol": 0.95},
+	"hub_1": {"file": "bgm_hub_1.ogg", "loop": false, "vol": 1.0},
+	"hub_2": {"file": "bgm_hub_2.ogg", "loop": false, "vol": 1.0},
+	"hub_3": {"file": "bgm_hub_3.ogg", "loop": false, "vol": 1.0},
+	"battle_1": {"file": "bgm_battle_1.ogg", "loop": true, "vol": 0.9},
+	"battle_2": {"file": "bgm_battle_2.ogg", "loop": true, "vol": 0.85},
+	"battle_3": {"file": "bgm_battle_3.ogg", "loop": true, "vol": 0.95},
+	"swordtomb": {"file": "bgm_swordtomb.ogg", "loop": true, "vol": 0.95},
+	"crypt": {"file": "bgm_crypt.ogg", "loop": true, "vol": 0.95},
+	"boss_1": {"file": "bgm_boss_1.ogg", "loop": true, "vol": 1.0},
+	"boss_2": {"file": "bgm_boss_2.ogg", "loop": true, "vol": 1.0},
+}
 var save_path := "user://save.cfg"
 var best: Dictionary = {"best_level": 0, "best_stars": 0, "best_time": 0.0, "runs": 0}
 var hero_skin := "yunyi"
@@ -435,6 +477,27 @@ func _build_world() -> void:
 		var ap := AudioStreamPlayer.new()
 		add_child(ap)
 		audio_players.append(ap)
+	# --- P7 BGM / ambience players ---
+	bgm_players.clear()
+	for k in range(2):
+		var bp := AudioStreamPlayer.new()
+		bp.volume_db = -80.0
+		add_child(bp)
+		bgm_players.append(bp)
+	amb_players.clear()
+	for k2 in range(2):
+		var ap2 := AudioStreamPlayer.new()
+		ap2.volume_db = -80.0
+		add_child(ap2)
+		amb_players.append(ap2)
+	bird_player = AudioStreamPlayer.new()
+	bird_player.volume_db = -24.0
+	add_child(bird_player)
+	bird_streams.clear()
+	for bi in range(1, 7):
+		var bird_p := BGM_DIR + "bird_%d.wav" % bi
+		if ResourceLoader.exists(bird_p):
+			bird_streams.append(load(bird_p))
 
 	# --- UI ---
 	ui = GameUI.new()
@@ -505,6 +568,12 @@ func _process(delta: float) -> void:
 			pass
 	_update_hero_light(dt)
 	_update_camera(rdelta)
+	# 白虎临时借剑真实时间兜底收剑（不依赖 draft/顿帧下的游戏时钟，玩家主动拔剑时自动避让）
+	if _baihu_temp_sword_at > 0 and Time.get_ticks_msec() - _baihu_temp_sword_at >= 1650:
+		_baihu_temp_sword_at = 0
+		if hero != null and is_instance_valid(hero) and not hero._sword_in_hand:
+			hero._set_sword_in_hand(false)
+	_tick_music(rdelta)
 	if state == "hub" or state == "story":
 		_push_hub_hud()
 	elif state != "menu" and state != "result":
@@ -686,18 +755,18 @@ func _update_camera(dt: float) -> void:
 		if punch_dir != Vector3.ZERO:
 			pd = Vector3(-0.5, -0.72, -0.5) + punch_dir * 0.55
 		pd = pd.normalized()
-		cam.position += pd * punch_amt * 1.05
+		cam.position += pd * punch_amt * 1.25
 	cam.fov = BASE_FOV - fov_kick
 	# trauma 模型震屏：幅度 = trauma²，多频叠加 + 轻微滚转（Squirrel Eiserloh）
 	if trauma > 0.0:
-		trauma = maxf(0.0, trauma - 1.35 * dt)
+		trauma = maxf(0.0, trauma - 2.6 * dt)
 		var k: float = trauma * trauma
 		var ts := game_time
 		cam.position += Vector3(
 			sin(ts * 67.0) + 0.5 * sin(ts * 113.0),
 			cos(ts * 59.0) + 0.5 * sin(ts * 97.0),
-			sin(ts * 73.0) + 0.5 * cos(ts * 127.0)) * k * 0.62
-		cam.rotate_object_local(Vector3(0.0, 0.0, 1.0), sin(ts * 83.0) * 0.035 * k)
+			sin(ts * 73.0) + 0.5 * cos(ts * 127.0)) * k * 1.95
+		cam.rotate_object_local(Vector3(0.0, 0.0, 1.0), sin(ts * 83.0) * 0.06 * k)
 		shake_amt = trauma
 		if trauma <= 0.0:
 			shake_amt = 0.0
@@ -1050,7 +1119,7 @@ func _enter_hub() -> void:
 	ui.show_hub_hud()
 	ui.hide_prompt()
 	nearest_hub = ""
-	sfx("sfx_wave", 0.4, 0.9)
+	sfx("sfx_bell", 0.52, 1.0)
 	var bsub := "夜雾苍茫，故人残魂犹在"
 	if int(hub_state.get("boss_slain", 0)) > 0:
 		bsub = "血仇初雪 · 山门暂靖"
@@ -1316,7 +1385,7 @@ func _hub_unlock_relic(rid: String) -> void:
 	unlocked.append(rid)
 	hub_state["relic_unlocked"] = ",".join(unlocked)
 	_save()
-	sfx("sfx_levelup", 0.7)
+	sfx("sfx_relic_chime", 0.75)
 	var rp: Vector3 = arena.HUB_POINTS["relics"]
 	ui.flash(Color(0.95, 0.75, 0.4), 0.2, 0.5)
 	vfx.ring_pulse(rp, 3.0, Color(MoJing.relic_color(rid).r, MoJing.relic_color(rid).g, MoJing.relic_color(rid).b, 0.95), 0.6)
@@ -1335,7 +1404,7 @@ func _hub_equip_relic(rid: String) -> void:
 	eq.append(rid)
 	hub_state["relic_eq"] = ",".join(eq) if not eq.is_empty() else "none"
 	_save()
-	sfx("sfx_card", 0.7)
+	sfx("sfx_equip", 0.75)
 	_sync_hub_pet()
 	var rp2: Vector3 = arena.HUB_POINTS["relics"]
 	vfx.ring_pulse(rp2, 2.6, Color(MoJing.relic_color(rid).r, MoJing.relic_color(rid).g, MoJing.relic_color(rid).b, 0.95), 0.5)
@@ -1350,7 +1419,7 @@ func _hub_unequip_relic(rid: String) -> void:
 	eq.erase(rid)
 	hub_state["relic_eq"] = ",".join(eq) if not eq.is_empty() else "none"
 	_save()
-	sfx("sfx_card", 0.5, 0.9)
+	sfx("sfx_equip", 0.6, 1.05)
 	_sync_hub_pet()
 	_open_relics()
 
@@ -1381,7 +1450,7 @@ func _do_forge(key: String) -> void:
 	hub_state["lingshi"] = int(hub_state.get("lingshi", 0)) - cost
 	hub_state[str(key) + "_lv"] = lv + 1
 	_save()
-	sfx("sfx_sword_ring", 0.72, 0.9 + 0.05 * float(lv))
+	sfx("sfx_forge", 0.9, 0.92 + 0.03 * float(lv))
 	vfx.ring_pulse(arena.HUB_POINTS["forge"], 3.0, Color(1.0, 0.60, 0.26, 0.95), 0.55)
 	vfx.ember_burst(arena.HUB_POINTS["forge"] + Vector3(0.0, 1.2, 0.0), Color(1.0, 0.55, 0.22), 22, 6.0)
 	vfx.impact(arena.HUB_POINTS["forge"] + Vector3(0.0, 0.6, 0.0), Vector3.ZERO, Color(1.0, 0.72, 0.4), true)
@@ -1465,6 +1534,10 @@ func _clear_run() -> void:
 		if is_instance_valid(e):
 			e.queue_free()
 	enemies.clear()
+	for c in corpses:
+		if is_instance_valid(c):
+			c.queue_free()
+	corpses.clear()
 	for s in shots:
 		if s.node != null and is_instance_valid(s.node):
 			s.node.queue_free()
@@ -1494,6 +1567,7 @@ func _clear_run() -> void:
 	trib_wave = 0
 	secret_active = false
 	secret_biome = ""
+	_baihu_temp_sword_at = 0
 	if gh != null:
 		gh.clear_all()
 	wave_elite = false
@@ -1588,7 +1662,7 @@ func _wave_prepare(idx: int) -> void:
 	wave_spawn_t = 0.35
 	between_t = 0.0
 	ui.banner(str(w["title"]), str(w["sub"]), 1.1)
-	sfx("sfx_wave", 0.55)
+	sfx("sfx_wave", 0.68)
 
 
 func _tick_wave(dt: float) -> void:
@@ -1669,7 +1743,7 @@ func _wave_cleared() -> void:
 	hero.heal(18.0)
 	vfx.ring_pulse(hero.position, 2.3, Color(0.55, 0.95, 0.75, 0.9), 0.6)
 	vfx.spark(hero.position + Vector3(0, 0.9, 0), Color(0.6, 1.0, 0.78, 0.9), 10, 4.5, 0.6, 0.24, vfx.spr("sparkle"), true, 2.0)
-	sfx("sfx_pickup", 0.55, 1.15)
+	sfx("sfx_coins", 0.65, 1.0)
 	if wave_elite:
 		ui.banner("精英妖潮尽退", "调息凝气 · 气血 +18 · 灵石 +26", 1.0)
 	else:
@@ -1750,7 +1824,7 @@ func enter_secret_realm(b: String) -> void:
 	wave_spawn_t = 0.45
 	next_wave_elite = false
 	wave_elite = false
-	sfx("sfx_wave", 0.65, 0.9)
+	sfx("sfx_portal", 0.75, 1.0)
 	if gh != null:
 		gh.seal(hero.position, 2.6, Color(0.6, 0.88, 1.0), 1.2, 6, 0.7)
 		gh.cast_ring(hero.position + Vector3(0, 1.0, 0), Color(0.6, 0.88, 1.0), 4.2, 0.55)
@@ -1772,7 +1846,7 @@ func _secret_realm_cleared() -> void:
 		gh.emit_particles(hero.position + Vector3(0, 0.9, 0), "star_04.png", Color(1.0, 0.9, 0.5), 24, 6.0, 0.8, 0.26, Vector3.UP, 65.0, -3.0)
 	vfx.ring_pulse(hero.position, 4.0, Color(1.0, 0.85, 0.45, 0.95), 0.6)
 	vfx.level_up(hero.position)
-	sfx("sfx_levelup", 0.8, 1.05)
+	sfx("sfx_treasure", 0.85, 1.0)
 	ui.banner("秘境已破 · 宝光入囊", "灵石 +50 入山门库房 · 气血尽复 · 旋即归山", 2.0)
 	pending_drafts = 0
 	_save()
@@ -1940,7 +2014,7 @@ func _shop_buy(idx: int) -> void:
 		return
 	run_lingshi -= price
 	w["sold"] = true
-	sfx("sfx_card", 0.8)
+	sfx("sfx_shop", 0.85)
 	match str(w["kind"]):
 		"relic":
 			if str(w["sub"]) == "relic_new":
@@ -1960,7 +2034,7 @@ func _shop_heal() -> void:
 	run_lingshi -= 18
 	shop_heal_bought = true
 	hero.heal(hero.hp_max * 0.3)
-	sfx("sfx_pickup", 0.7, 1.1)
+	sfx("sfx_heal_pickup", 0.7)
 	vfx.float_text(hero.position + Vector3(0.0, 1.6, 0.0), "调息回春", Color(0.7, 1.0, 0.8), 1.0)
 	_render_shop()
 
@@ -1969,7 +2043,7 @@ func _shop_reroll() -> void:
 	if state != "shop" or run_lingshi < SHOP_REFRESH_COST:
 		return
 	run_lingshi -= SHOP_REFRESH_COST
-	sfx("sfx_card", 0.6, 1.1)
+	sfx("sfx_shop", 0.6, 1.15)
 	_roll_shop()
 	_render_shop()
 
@@ -2121,28 +2195,45 @@ func melee_arc(center: Vector3, dir: Vector3, radius: float, arc_deg: float, dmg
 		n += 1
 	if n > 0:
 		var crit_bonus: float = 0.028 if hit_was_crit else 0.0
+		var heavy_fist: bool = bool(opts.get("heavy_fist", false))
+		var finisher: bool = bool(opts.get("finisher", false))
 		if fist:
-			# 拳拳到肉：分级顿帧（轻 0.07s / 重 0.115s / 暴击 +0.028s）+ trauma 震屏 + 方向 punch + FOV 收缩 + 低沉闷响
-			hitstop((0.115 if big else 0.07) + crit_bonus)
-			shake(0.52 if big else 0.34)
-			punch(0.52 if big else 0.32, d)
+			# 拳拳到肉：分级顿帧（刺拳 0.078s / 右重拳 0.095s / 鞭腿重击 0.13s）+ trauma 震屏 + 方向 punch + 三层低频肉搏声
+			hitstop((0.13 if big else (0.095 if heavy_fist else 0.078)) + crit_bonus)
+			shake(0.72 if big else (0.52 if heavy_fist else 0.40))
+			punch(0.78 if big else (0.58 if heavy_fist else 0.44), d)
 			if big:
-				sfx("sfx_punch_heavy", 0.92, rng.randf_range(0.88, 1.02))
-				sfx("sfx_heavy_thud", 0.35, 0.95)
+				sfx("sfx_punch_heavy", 1.22, rng.randf_range(0.86, 0.96))
+				sfx("sfx_meat", 1.05, rng.randf_range(0.88, 0.98))
+				sfx("sfx_heavy_thud", 0.72, rng.randf_range(0.80, 0.88))
+			elif heavy_fist:
+				sfx("sfx_punch_impact", 1.15, rng.randf_range(0.90, 1.0))
+				sfx("sfx_punch_heavy", 0.78, rng.randf_range(0.96, 1.05))
+				sfx("sfx_meat", 0.75, rng.randf_range(0.95, 1.05))
 			else:
-				sfx("sfx_punch_impact", 0.86, rng.randf_range(0.94, 1.08))
+				sfx("sfx_punch_impact", 1.15, rng.randf_range(0.96, 1.08))
+				sfx("sfx_meat", 0.62, rng.randf_range(1.0, 1.12))
+				sfx("sfx_heavy_thud", 0.28, rng.randf_range(1.05, 1.15))
 		else:
-			hitstop((0.105 if big else 0.055) + crit_bonus)
-			shake(0.42 if big else 0.24)
-			punch(0.36 if big else 0.2, d)
-			sfx("sfx_sword_hit", 0.72 if big else 0.58, rng.randf_range(0.94, 1.06))
-		if hit_was_crit:
-			# 暴击：叠一层金属泛音（剑鸣）+ 重击暴击触发 impact frame 与 0.08s 慢动作收尾
-			sfx("sfx_sword_ring", 0.26, 1.75)
-			shake(0.16)
+			hitstop((0.115 if big else 0.068) + crit_bonus)
+			shake(0.62 if big else 0.34)
+			punch(0.55 if big else 0.32, d)
+			sfx("sfx_sword_hit", 1.05 if big else 0.86, rng.randf_range(0.92, 1.06))
+			sfx("sfx_meat", 0.62 if big else 0.38, rng.randf_range(1.02, 1.14))
 			if big:
-				impact_frame(0.05)
-				hitstop(0.0, 0.08)
+				sfx("sfx_heavy_thud", 0.42, 0.95)
+		if finisher:
+			# 终结技/重击破杀：冲击黑白定格帧 + 0.10s 微慢动作 + 地面冲击波环
+			impact_frame(0.06)
+			hitstop(0.0, 0.10)
+			vfx.ring_pulse(center + d * 0.8, 3.2, Color(1.0, 0.80, 0.38, 0.92), 0.28)
+			shake(0.25)
+		if hit_was_crit:
+			sfx("sfx_sword_ring", 0.18 if fist else 0.32, 1.75)
+			shake(0.2)
+			if big and not finisher:
+				impact_frame(0.055)
+				hitstop(0.0, 0.09)
 	return n
 
 
@@ -2411,12 +2502,12 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 			vfx.spark(pos + Vector3(0.0, 0.95, 0.0), Color(1.0, 0.94, 0.8, 0.95), 8 if big else 5, 8.5, 0.24, 0.2, vfx.spr("sparkle"), true, -2.0)
 			vfx.ink_drops(pos + Vector3(0.0, 0.75, 0.0), 5 if big else 3, 0.24, 4.2)
 			num_col = Color("fff0d2")
-			num_size = 1.12 if big else 0.94
+			num_size = 1.42 if big else (1.24 if bool(opts.get("heavy_fist", false)) else 1.12)
 		"slash":
 			# 近战斩击：冲击白核 + 环 + 火星 + 余烬 + 刀口方向火花
 			vfx.impact(pos, dirv, Color(1.0, 0.88, 0.66) if not big else Color(1.0, 0.92, 0.7), big)
 			num_col = Color("ffe9b8")
-			num_size = 1.0
+			num_size = 1.38 if big else 1.20
 		"qi":
 			vfx.hit_spark(pos + Vector3(0.0, 0.15, 0.0), Color(0.72, 0.96, 1.0, 0.95), 2.3 if big else 1.7)
 			vfx.ember_burst(pos + Vector3(0.0, 0.5, 0.0), Color(0.55, 0.85, 1.0), 5, 3.0)
@@ -2463,7 +2554,7 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 		push_d = push_d.normalized()
 		hero._cloth_kick(-push_d * (1.6 if big else 1.05) + Vector3(0, 0.75, 0) + push_d.cross(Vector3.UP) * (0.7 if crit else -0.5))
 	var tcol: Color = Color("ffd24a") if crit else num_col
-	vfx.float_text(pos + Vector3(0.0, 0.55, 0.0), str(int(round(amt))) + ("!" if crit else ""), tcol, num_size, crit)
+	vfx.float_text(pos + Vector3(0.0, 0.95, 0.0), str(int(round(amt))) + ("!" if crit else ""), tcol, num_size, crit)
 	if big and kind == "thunder":
 		vfx.ink_drops(pos + Vector3(0.0, 0.6, 0.0), 5, 0.3, 5.0)
 	if big:
@@ -2507,6 +2598,8 @@ func on_enemy_killed(e: Enemy) -> void:
 	if not enemies.has(e):
 		return
 	enemies.erase(e)
+	if not corpses.has(e):
+		corpses.append(e)
 	if e == boss:
 		boss = null
 	var pos := e.position
@@ -2541,8 +2634,7 @@ func on_enemy_killed(e: Enemy) -> void:
 	if hero != null and hero.kill_max > 0 and not hero.dead:
 		hero.kill_stacks = mini(hero.kill_max, hero.kill_stacks + 1)
 	if is_boss:
-		e.queue_free()
-		sfx("sfx_boss_slam", 0.9, 0.78)
+		sfx("sfx_boss_slam", 0.95, 0.78)
 		hitstop(0.16)
 		punch(0.6)
 		# 首领伏诛：impact frame 定格 + 0.16s 慢动作收尾
@@ -2550,8 +2642,9 @@ func on_enemy_killed(e: Enemy) -> void:
 		hitstop(0.0, 0.16)
 		_begin_victory()
 		return
-	hitstop(0.03)
-	sfx("sfx_die", 0.3, rng.randf_range(0.9, 1.14))
+	hitstop(0.042)
+	sfx("sfx_meat", 0.88, rng.randf_range(0.84, 0.96))
+	sfx("sfx_die", 0.16, rng.randf_range(0.92, 1.1))
 	var n_drop: int = 1
 	if xp_val >= 9.0:
 		n_drop = 2
@@ -2561,7 +2654,6 @@ func on_enemy_killed(e: Enemy) -> void:
 		spawn_pickup(pos, "xp", xp_val / float(n_drop))
 	if rng.randf() < 0.06:
 		spawn_pickup(pos, "heal", 12.0)
-	e.queue_free()
 
 
 func _begin_victory() -> void:
@@ -2606,13 +2698,13 @@ func _on_hero_died() -> void:
 
 func shake(amount: float, _dur: float = 0.32) -> void:
 	# trauma 累加模型：幅度按 trauma² 增长、线性衰减（轻击 0.15 / 重击 0.35 / 暴击 0.5）
-	trauma = minf(1.0, trauma + amount * 0.6)
+	trauma = minf(1.0, trauma + amount * 0.85)
 	shake_amt = trauma
 	shake_t = 0.32
 
 
 func punch(amount: float, dir: Vector3 = Vector3.ZERO) -> void:
-	punch_amt = minf(0.7, maxf(punch_amt, amount))
+	punch_amt = minf(1.05, maxf(punch_amt, amount))
 	# 命中瞬间 FOV 收缩回弹（punch 0.3 → 约 1.35° ≈ 3.5%）
 	fov_kick = maxf(fov_kick, amount * 4.5)
 	if dir.length() > 0.05:
@@ -2674,6 +2766,27 @@ func _ensure_sfx_variants() -> void:
 	sfx_variants["sfx_thunder"] = ["thunder_real_1.wav", "light_imp_1.wav", "light_imp_3.wav", "light_imp_4.wav"]
 	sfx_variants["sfx_thunder_ready"] = ["zap_1.wav", "zap_2.wav"]
 	sfx_variants["sfx_dash"] = _seq_files("air_whoosh_", [1, 2, 3]) + ["air_move.wav"]
+	# ---- P7 非战斗系统/界面/修炼音效替换为 GitHub CC0 实录拟音（拳脚刀剑与五法术战斗池保持不动） ----
+	sfx_variants["sfx_ui"] = ["p7_ui_tap_0.wav", "p7_ui_tap_1.wav", "p7_ui_tap_2.wav", "p7_ui_tap_3.wav", "p7_ui_tap_4.wav", "p7_ui_tap_5.wav"]
+	sfx_variants["sfx_card"] = ["p7_scroll_0.wav", "p7_scroll_1.wav", "p7_scroll_2.wav", "p7_scroll_3.wav", "p7_scroll_4.wav", "p7_scroll_5.wav", "p7_scroll_6.wav"]
+	sfx_variants["sfx_pickup"] = ["p7_gem_0.wav", "p7_gem_1.wav", "p7_gem_2.wav", "p7_gem_3.wav"]
+	sfx_variants["sfx_levelup"] = ["p7_levelup_0.wav", "p7_levelup_1.wav", "p7_levelup_2.wav", "p7_levelup_3.wav", "p7_levelup_4.wav", "p7_levelup_5.wav"]
+	sfx_variants["sfx_wave"] = ["p7_wave_horn_0.wav", "p7_wave_horn_1.wav", "p7_wave_horn_2.wav", "p7_wave_horn_3.wav"]
+	sfx_variants["sfx_win"] = ["p7_win_0.wav", "p7_win_1.wav", "p7_win_2.wav"]
+	sfx_variants["sfx_lose"] = ["p7_lose_0.wav", "p7_lose_1.wav", "p7_lose_2.wav"]
+	sfx_variants["sfx_hurt"] = ["p7_hurt_0.wav", "p7_hurt_1.wav", "p7_hurt_2.wav", "p7_hurt_3.wav", "p7_hurt_4.wav", "p7_hurt_5.wav"]
+	sfx_variants["sfx_die"] = ["p7_die_0.wav", "p7_die_1.wav", "p7_die_2.wav", "p7_die_3.wav", "p7_die_4.wav"]
+	sfx_variants["sfx_shop"] = ["p7_shop_0.wav", "p7_shop_1.wav", "p7_shop_2.wav", "p7_shop_3.wav", "p7_shop_4.wav", "p7_shop_5.wav"]
+	sfx_variants["sfx_coins"] = ["p7_coins_0.wav", "p7_coins_1.wav", "p7_coins_2.wav", "p7_coins_3.wav", "p7_coins_4.wav", "p7_coins_5.wav"]
+	sfx_variants["sfx_forge"] = ["p7_forge_0.wav", "p7_forge_1.wav", "p7_forge_2.wav", "p7_forge_3.wav", "p7_forge_4.wav", "p7_forge_5.wav", "p7_forge_6.wav", "p7_forge_7.wav"]
+	sfx_variants["sfx_bell"] = ["p7_bell_0.wav", "p7_bell_1.wav", "p7_bell_2.wav", "p7_bell_3.wav"]
+	sfx_variants["sfx_treasure"] = ["p7_treasure_0.wav", "p7_treasure_1.wav", "p7_treasure_2.wav", "p7_treasure_3.wav"]
+	sfx_variants["sfx_portal"] = ["p7_portal_0.wav", "p7_portal_1.wav", "p7_portal_2.wav"]
+	sfx_variants["sfx_confirm"] = ["p7_confirm_0.wav", "p7_confirm_1.wav", "p7_confirm_2.wav"]
+	sfx_variants["sfx_equip"] = ["p7_equip_0.wav", "p7_equip_1.wav", "p7_equip_2.wav", "p7_equip_3.wav"]
+	sfx_variants["sfx_relic_chime"] = ["p7_relic_chime_0.wav", "p7_relic_chime_1.wav", "p7_relic_chime_2.wav", "p7_relic_chime_3.wav"]
+	sfx_variants["sfx_heal_pickup"] = ["p7_heal_bottle_0.wav", "p7_heal_bottle_1.wav", "p7_heal_bottle_2.wav"]
+	sfx_variants["sfx_wood_deny"] = ["p7_wood_deny_0.wav", "p7_wood_deny_1.wav"]
 
 
 func _load_sfx_pool(sfx_name: String) -> Array:
@@ -2714,6 +2827,180 @@ func sfx(sfx_name: String, vol: float = 1.0, pitch: float = 1.0) -> void:
 	pl.volume_db = linear_to_db(clampf(vol, 0.001, 2.0))
 	pl.pitch_scale = clampf(pitch, 0.5, 2.2)
 	pl.play()
+
+
+# ===========================================================================
+# P7 BGM 场景配乐 / Boss 阶段音乐 / 自然与地牢环境音 / 山门鸟鸣
+# ===========================================================================
+func _resolve_bgm_key() -> String:
+	if state == "paused":
+		return bgm_cur_id if bgm_cur_id != "" else "menu"
+	if state == "menu" or state == "story":
+		return "menu"
+	if state == "hub":
+		return "hub_%d" % (hub_bgm_idx + 1)
+	if state == "playing":
+		if secret_active:
+			return "swordtomb" if secret_biome == "swordtomb" else "crypt"
+		if boss != null and is_instance_valid(boss) and not boss.dead:
+			if boss.hp > boss.hp_max * 0.5:
+				boss_phase2 = false
+				return "boss_2"
+			boss_phase2 = true
+			return "boss_1"
+		boss_phase2 = false
+		return "battle_%d" % (battle_bgm_idx + 1)
+	if state == "result":
+		return "menu"
+	return bgm_cur_id if bgm_cur_id != "" else "menu"
+
+
+func _bgm_vol_mult() -> float:
+	match state:
+		"paused":
+			return 0.32
+		"dying", "ending":
+			return 0.0
+		"result":
+			return 0.45
+		_:
+			return 1.0
+
+
+func _start_bgm_player(idx: int, key: String) -> void:
+	var pl: AudioStreamPlayer = bgm_players[idx]
+	pl.stop()
+	var path := BGM_DIR + str(BGM_CATALOG[key]["file"])
+	if not bgm_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return
+		bgm_cache[path] = load(path)
+	var st: AudioStream = bgm_cache[path]
+	bgm_track_vol[idx] = float(BGM_CATALOG[key].get("vol", 1.0))
+	if st is AudioStreamOggVorbis:
+		var dup := (st as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+		dup.loop = bool(BGM_CATALOG[key].get("loop", true))
+		pl.stream = dup
+	else:
+		pl.stream = st
+	pl.pitch_scale = 1.0
+	pl.volume_db = -80.0
+	pl.play()
+
+
+func _tick_bgm(rdelta: float) -> void:
+	if bgm_players.size() != 2:
+		return
+	# 山门多曲轮换：一曲自然播完后切下一首（不重复单调循环同一首）
+	if state == "hub" and bgm_cur_id.begins_with("hub_") and float(bgm_fades[bgm_front]) > 0.85:
+		if not (bgm_players[bgm_front] as AudioStreamPlayer).playing:
+			hub_bgm_idx = (hub_bgm_idx + 1) % 3
+	# 普通地牢战斗曲每隔约 52s 轮换下一首，避免单曲长刷单调
+	if state == "playing" and not secret_active and bgm_cur_id.begins_with("battle_"):
+		bgm_elapsed += rdelta
+		if bgm_elapsed >= 52.0:
+			bgm_elapsed = 0.0
+			battle_bgm_idx = (battle_bgm_idx + 1) % 3
+	else:
+		bgm_elapsed = 0.0
+	var desired := _resolve_bgm_key()
+	var mult := _bgm_vol_mult()
+	if desired != bgm_cur_id and BGM_CATALOG.has(desired):
+		bgm_targets[bgm_front] = 0.0
+		bgm_front = 1 - bgm_front
+		bgm_cur_id = desired
+		bgm_keys[bgm_front] = desired
+		bgm_targets[bgm_front] = 1.0
+		bgm_fades[bgm_front] = 0.0
+		_start_bgm_player(bgm_front, desired)
+	for i in range(2):
+		var pl: AudioStreamPlayer = bgm_players[i]
+		var tgt: float = float(bgm_targets[i]) if i == bgm_front else 0.0
+		bgm_targets[i] = tgt
+		bgm_fades[i] = move_toward(float(bgm_fades[i]), tgt, rdelta * BGM_CROSS_RATE)
+		var fade: float = clampf(float(bgm_fades[i]), 0.0, 1.0)
+		var m: float = mult if i == bgm_front else 1.0
+		pl.volume_db = linear_to_db(maxf(0.0001, fade * float(bgm_track_vol[i]) * m))
+		if i != bgm_front and fade <= 0.002 and pl.playing:
+			pl.stop()
+
+
+func _resolve_amb_key() -> String:
+	if state == "hub" or state == "story":
+		return "amb_hub"
+	if state == "playing":
+		return "amb_dungeon"
+	if state == "paused":
+		return amb_cur_key
+	return ""
+
+
+func _start_amb_player(idx: int, key: String) -> void:
+	var pl: AudioStreamPlayer = amb_players[idx]
+	pl.stop()
+	if key == "":
+		return
+	var fn := "amb_hub.ogg" if key == "amb_hub" else "amb_dungeon.ogg"
+	var path := BGM_DIR + fn
+	if not amb_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return
+		amb_cache[path] = load(path)
+	var st: AudioStream = amb_cache[path]
+	amb_track_vol[idx] = 0.62 if key == "amb_hub" else 0.58
+	if st is AudioStreamOggVorbis:
+		var dup := (st as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+		dup.loop = true
+		pl.stream = dup
+	else:
+		pl.stream = st
+	pl.volume_db = -80.0
+	pl.play()
+
+
+func _tick_ambience(rdelta: float) -> void:
+	if amb_players.size() != 2:
+		return
+	var desired := _resolve_amb_key()
+	if desired != amb_cur_key:
+		var old_front := amb_front
+		amb_front = 1 - amb_front if desired != "" else amb_front
+		if desired != "":
+			amb_cur_key = desired
+			amb_keys[amb_front] = desired
+			_start_amb_player(amb_front, desired)
+		# 旧播放器自然在循环里淡出
+		if desired == "":
+			amb_cur_key = ""
+			amb_keys[old_front] = ""
+	for i in range(2):
+		var pl: AudioStreamPlayer = amb_players[i]
+		var is_cur: bool = (amb_keys[i] != "" and amb_keys[i] == amb_cur_key)
+		var tgt: float = 1.0 if (is_cur and amb_cur_key != "") else 0.0
+		var cur_f: float = float(amb_fades[i])
+		cur_f = move_toward(cur_f, tgt, rdelta * 0.6)
+		amb_fades[i] = cur_f
+		var mult: float = 0.35 if state == "paused" else 1.0
+		pl.volume_db = linear_to_db(maxf(0.0001, cur_f * float(amb_track_vol[i]) * mult))
+		if cur_f <= 0.002 and pl.playing:
+			pl.stop()
+
+
+func _tick_music(rdelta: float) -> void:
+	_tick_bgm(rdelta)
+	_tick_ambience(rdelta)
+	# 山门随机远鸟鸣点缀（清幽山居氛围）
+	if state == "hub" and bird_player != null and not bird_streams.is_empty():
+		bird_cd -= rdelta
+		if bird_cd <= 0.0:
+			bird_cd = rng.randf_range(7.5, 15.0)
+			if not bird_player.playing:
+				bird_player.stream = bird_streams[rng.randi_range(0, bird_streams.size() - 1)]
+				bird_player.pitch_scale = rng.randf_range(0.95, 1.1)
+				bird_player.volume_db = linear_to_db(rng.randf_range(0.06, 0.11))
+				bird_player.play()
+	elif state != "hub":
+		bird_cd = 4.0
 
 
 # ===========================================================================
@@ -2788,7 +3075,7 @@ func _tick_pickups(dt: float) -> void:
 			else:
 				hero.heal(p.val)
 				vfx.heal_burst(hero.position)
-				sfx("sfx_pickup", 0.6, 0.95)
+				sfx("sfx_heal_pickup", 0.5, 1.0)
 			node.queue_free()
 			pickups.remove_at(i)
 
@@ -2926,7 +3213,7 @@ func _choose_card(index: int) -> void:
 			upgrade_levels[id] = int(upgrade_levels.get(id, 0)) + 1
 			hero.apply_upgrade(id)
 	ui.hide_draft()
-	sfx("sfx_card", 0.8)
+	sfx("sfx_confirm", 0.9)
 	var col: Color = card["color"]
 	vfx.ring_pulse(hero.position, 2.4, Color(col.r, col.g, col.b, 0.95), 0.5)
 	vfx.flip(7, hero.position + Vector3(0.0, 0.9, 0.0), 2.6, true, Color(col.r, col.g, col.b, 0.8), 40.0)
@@ -3055,7 +3342,7 @@ func _apply_elixir(id: String) -> void:
 			hero.swords_cd *= 0.8
 	hero.play_action("U_Consume", 0.72, 1.25)
 	sfx("sfx_potion", 0.75, rng.randf_range(0.96, 1.06))
-	sfx("sfx_levelup", 0.42, 1.15)
+	sfx("sfx_relic_chime", 0.38, 1.05)
 	vfx.ring_pulse(hero.position, 2.2, Color(0.55, 0.95, 0.65, 0.9), 0.5)
 	if gh != null:
 		gh.cast_ring(hero.position + Vector3(0, 1.0, 0), Color(1.0, 0.86, 0.42), 2.8, 0.65)
@@ -3179,7 +3466,7 @@ func pet_auto_attack(p: InkPet) -> bool:
 	dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
 	spawn_shot("pet_shot", p.position, dir, {"speed": 17.0, "life": 0.85, "radius": 0.8, "dmg": _pet_dmg(90.0), "pierce": 1, "size": 1.0, "color": p.form_color()})
-	sfx("sfx_pickup", 0.26, 1.3)
+	sfx("sfx_punch_whoosh", 0.13, 1.45)
 	return true
 
 
@@ -3213,7 +3500,7 @@ func pet_cast_ult(p: InkPet) -> bool:
 		if Vector2(e.position.x - hero.position.x, e.position.z - hero.position.z).length() <= radius + e.radius:
 			_apply_pet_status(e)
 			_apply_pet_status(e)
-	sfx("sfx_levelup", 0.55, 1.12)
+	sfx("sfx_relic_chime", 0.55, 1.1)
 	shake(0.3)
 	punch(0.22)
 	vfx.float_text(p.position + Vector3(0.0, 1.25, 0.0), "灵技 · " + str(p.form.get("ult", "墨灵弹")), Color(minf(1.0, col.r + 0.2), minf(1.0, col.g + 0.2), minf(1.0, col.b + 0.2)), 1.05, true)
@@ -3240,7 +3527,7 @@ func try_cast_relic(slot: int) -> bool:
 	var lv: int = int(relic_lv.get(id, 1))
 	relic_cd[slot] = _relic_cd(id)
 	var col: Color = MoJing.relic_color(id)
-	sfx("sfx_card", 0.55, 1.1)
+	sfx("sfx_relic_chime", 0.45, 1.1)
 	vfx.ring_pulse(hero.position, 2.2, Color(col.r, col.g, col.b, 0.9), 0.4)
 	vfx.float_text(hero.position + Vector3(0.0, 2.05, 0.0), str(MoJing.RELICS[id]["active"]), col, 0.95, true)
 	match id:
@@ -3301,14 +3588,17 @@ func _cast_zhuque(lv: int) -> void:
 func _cast_baihu(lv: int) -> void:
 	var dmg: float = _relic_dmg(100.0 + 25.0 * float(lv - 1))
 	var prev_hand: bool = hero._sword_in_hand
+	if not prev_hand:
+		_baihu_temp_sword_at = Time.get_ticks_msec()
 	if hero.sword_mesh != null:
 		hero.sword_mesh.visible = true
 	if hero.sheath_mesh != null:
 		hero.sheath_mesh.visible = false
 	hero._snap_face_to_aim()
 	schedule(1.18, func() -> void:
-		if is_instance_valid(hero) and not prev_hand and hero.sword_stance_t <= 0.0 and hero.sword_mesh != null:
+		if is_instance_valid(hero) and not prev_hand and not hero._sword_in_hand and hero.sword_mesh != null:
 			hero._set_sword_in_hand(false)
+			_baihu_temp_sword_at = 0
 	)
 	var acts := ["U_Sword_RegA", "U_Sword_RegB", "U_Sword_RegC"]
 	var locks := [0.36, 0.38, 0.52]

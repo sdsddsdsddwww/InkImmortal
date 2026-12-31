@@ -36,15 +36,15 @@ const SWORD_STANCE_TIME := 9.0
 const ONESHOTS := ["Punch1", "Punch2", "Kick3", "DrawSword", "Sheathe", "Attack1", "Attack2", "Attack3", "Cast", "Dash", "Hit", "Victory",
 	"U_Spell_Enter", "U_Spell_Shoot", "U_Roll", "U_Interact", "U_Consume", "U_Sword_RegA", "U_Sword_RegB", "U_Sword_RegC",
 	"U_Sword_Heavy", "U_Sword_Dash", "U_Sword_Block", "U_Melee_Hook", "U_Throw", "U_Ninja_Start", "U_Ninja_Land", "U_ChestOpen"]
-const ACTION_SPEED := {"Punch1": 1.05, "Punch2": 0.92, "Kick3": 0.92, "DrawSword": 0.95, "Sheathe": 1.05, "Attack1": 0.95, "Attack2": 1.0, "Attack3": 1.0, "Cast": 1.0, "Dash": 1.0, "Hit": 1.0}
+const ACTION_SPEED := {"Punch1": 1.15, "Punch2": 1.04, "Kick3": 1.0, "DrawSword": 0.95, "Sheathe": 1.05, "Attack1": 0.98, "Attack2": 1.05, "Attack3": 1.05, "Cast": 1.0, "Dash": 1.0, "Hit": 1.0}
 ## 拳脚三段：前摇→命中帧→收招（hit = 从按下到命中帧的秒数，取自动捕手速峰值帧）
-const FIST_HIT_DELAY := [0.18, 0.23, 0.24]
+const FIST_HIT_DELAY := [0.16, 0.21, 0.23]
 ## 输入缓冲：冷却中按下的攻击键保留 0.2s，冷却结束立刻打出（取消窗口提前 0.06s 接招）
 const INPUT_BUFFER_TIME := 0.24
 const CANCEL_WINDOW := 0.06
 ## 剑第一段：动捕 Attack1 切片（0.917s / 命中帧 0.458s）播放倍率与命中延迟
 const SWORD_ATK1_SPEED := 0.95
-const SWORD_ATK1_HIT := 0.35
+const SWORD_ATK1_HIT := 0.32
 const REALMS := ["炼气一层", "炼气二层", "炼气三层", "炼气四层", "炼气五层", "炼气六层", "炼气七层",
 	"炼气八层", "炼气九层", "筑基初期", "筑基中期", "筑基后期", "金丹初期", "金丹中期", "金丹后期",
 	"元婴初期", "元婴中期", "化神初期"]
@@ -856,7 +856,18 @@ func _update_move_facing(mv: Vector3, dt: float) -> void:
 		face_dir = dash_dir
 		return
 	if _hit_t > 0.0:
-		_turn_face_toward(_aim_dir(), 11.0 * dt)
+		# 出招磁吸锁定期间咬住目标（敌人移动也跟住），除非玩家大幅甩动鼠标超过 40° 主动改向
+		if _magnet_target != null and is_instance_valid(_magnet_target) and not _magnet_target.dead:
+			var td: Vector3 = _magnet_target.position - position
+			td.y = 0.0
+			var ad := _aim_dir()
+			var aim_off := acos(clampf(face_dir.dot(ad), -1.0, 1.0)) if td.length_squared() > 0.001 else 0.0
+			if td.length_squared() > 0.001 and acos(clampf(td.normalized().dot(ad), -1.0, 1.0)) < deg_to_rad(40.0):
+				_turn_face_toward(td.normalized(), 22.0 * dt)
+			elif aim_off > deg_to_rad(40.0):
+				_turn_face_toward(ad, 14.0 * dt)
+		else:
+			_turn_face_toward(_aim_dir(), 11.0 * dt)
 		return
 	if action_lock > 0.0:
 		return
@@ -868,6 +879,71 @@ func _update_move_facing(mv: Vector3, dt: float) -> void:
 
 func _snap_face_to_aim() -> void:
 	face_dir = _aim_dir()
+
+
+## 哈迪斯/墨境式软锁敌磁吸：附近扇形内有妖物时把拳锋/剑锋吸向最近目标（贴身目标放宽角度自动缠斗）
+var _magnet_target: Node3D = null
+
+
+func _soft_aim(mrange: float, cone_deg: float) -> void:
+	if main == null:
+		return
+	var best: Node3D = null
+	var best_score := 999999.0
+	var half_c := deg_to_rad(cone_deg)
+	for e in main.enemies:
+		if e == null or not is_instance_valid(e) or e.dead:
+			continue
+		var d: Vector3 = e.position - position
+		d.y = 0.0
+		var dist := d.length()
+		if dist > mrange or dist < 0.05:
+			continue
+		var ang := acos(clampf(face_dir.dot(d / dist), -1.0, 1.0))
+		var allowed := half_c
+		if dist < 2.3:
+			allowed = deg_to_rad(118.0)
+		if ang > allowed:
+			continue
+		var score := dist + rad_to_deg(ang) * 0.022
+		if score < best_score:
+			best_score = score
+			best = e
+	_magnet_target = best
+	if best != null:
+		var td: Vector3 = best.position - position
+		td.y = 0.0
+		if td.length_squared() > 0.001:
+			face_dir = td.normalized()
+
+
+## 贴身突进步幅：目标在理想接触距离之外就多垫步贴上去，贴脸只进小半步；空挥也保留小重心前送
+func _closing_step(ideal_dist: float, max_step: float) -> float:
+	var step := max_step * 0.40
+	if main == null:
+		return step
+	for e in main.enemies:
+		if e == null or not is_instance_valid(e) or e.dead:
+			continue
+		var v: Vector3 = e.position - position
+		v.y = 0.0
+		var dist := v.length()
+		if dist > 5.2 or dist < 0.05:
+			continue
+		var ang := acos(clampf(face_dir.dot(v / dist), -1.0, 1.0))
+		if ang > deg_to_rad(52.0):
+			continue
+		step = maxf(step, clampf(dist - ideal_dist, 0.0, max_step))
+	return step
+
+
+## 短促冲步推进（可用于命中后的穿身跟进）
+func _push_lunge(dist: float, dur: float) -> void:
+	if dur <= 0.001 or dist <= 0.0:
+		return
+	lunge_dir = face_dir
+	lunge_t = dur
+	lunge_speed = dist / dur
 
 
 func _try_input(_mv: Vector3) -> void:
@@ -901,7 +977,7 @@ func _try_draw_sword() -> void:
 	if sword_stance_t > 0.0 or sword_draw_pending > 0.0 or action_lock > 0.0 or dead:
 		return
 	if sword_charge < SWORD_CHARGE_MAX:
-		main.sfx("sfx_ui", 0.35, 0.7)
+		main.sfx("sfx_wood_deny", 0.45, 1.0)
 		main.vfx.float_text(position + Vector3(0.0, 1.95, 0.0), "剑意未满 %d/3 · 拳脚命中蓄势" % sword_charge, Color("cfd6e6"), 0.72)
 		return
 	# 探手搭柄：剑仍背在身后
@@ -973,28 +1049,30 @@ func _cast_slash() -> void:
 ## 收招阶段可被输入缓冲提前取消接下一段。命中帧时刻取自动捕手速峰值（Punch1 f14 / Punch2 f22）。
 func _cast_fist_combo() -> void:
 	_snap_face_to_aim()
+	_soft_aim(4.8, 60.0)
 	var step := atk_idx
 	atk_idx = (atk_idx + 1) % 3
 	atk_chain_t = 1.05
 	var base_dmg: float = atk_dmg * qi_mult * mult()
 	if step == 2:
-		# 第三段 · 右鞭腿侧踹：沉胯起势 → 鞭甩命中（脚速峰值帧）→ 收腿回架
-		atk_t = 0.64
-		play_action("Kick3", 0.48, float(ACTION_SPEED["Kick3"]))
-		lunge_t = 0.15
+		# 第三段 · 右鞭腿侧踹：沉胯起势 → 垫步鞭甩命中 → 收腿回架
+		atk_t = 0.62
+		play_action("Kick3", 0.44, float(ACTION_SPEED["Kick3"]))
+		lunge_t = 0.14
 		lunge_dir = face_dir
-		lunge_speed = 4.8
+		lunge_speed = _closing_step(1.35, 1.50) / lunge_t
 		_schedule_hit(float(FIST_HIT_DELAY[2]), _fist_hit_kick.bind(base_dmg))
 	else:
-		# 第一段 左刺拳 / 第二段 右重拳：拧腰送肩前摇 → 击中帧 → 收拳回架
-		atk_t = 0.42 if step == 0 else 0.50
+		# 第一段 左刺拳 / 第二段 右重拳：拧腰送肩前摇 → 垫步打出穿透力 → 击中帧 → 收拳回架
+		atk_t = 0.40 if step == 0 else 0.48
 		var aspd: float = float(ACTION_SPEED["Punch1"]) if step == 0 else float(ACTION_SPEED["Punch2"])
-		play_action("Punch1" if step == 0 else "Punch2", 0.28 if step == 0 else 0.36, aspd)
+		play_action("Punch1" if step == 0 else "Punch2", 0.26 if step == 0 else 0.34, aspd)
 		lunge_t = 0.11 if step == 0 else 0.13
 		lunge_dir = face_dir
-		lunge_speed = 3.0 if step == 0 else 4.0
+		lunge_speed = _closing_step(1.32 if step == 0 else 1.42, 1.20 if step == 0 else 1.38) / lunge_t
 		_schedule_hit(float(FIST_HIT_DELAY[step]), _fist_hit_punch.bind(step, base_dmg))
-	main.sfx("sfx_punch_whoosh", 0.22, 0.85 if step == 2 else 0.95)
+	# 起手只播轻微衣袖风声，命中闷响留给接触帧分层爆发（避免破风声盖过肉搏声）
+	main.sfx("sfx_punch_whoosh", 0.16, 0.90 if step == 2 else 1.02)
 	# 出拳甩动腰后飘带（左右手交替 → 飘带反向甩）
 	var rgt: Vector3 = face_dir.cross(Vector3.UP)
 	_cloth_kick(-face_dir * 2.1 + Vector3(0.0, 0.95, 0.0) + rgt * (1.25 if step == 1 else -1.05))
@@ -1006,18 +1084,20 @@ func _schedule_hit(delay: float, cb: Callable) -> void:
 
 
 func _fist_hit_punch(step: int, base_dmg: float) -> void:
-	main.sfx("sfx_punch_whoosh", 0.52 if step == 0 else 0.68, randf_range(1.1, 1.28) if step == 0 else randf_range(0.92, 1.05))
-	var n: int = main.melee_arc(position + face_dir * (0.72 if step == 0 else 0.86), face_dir, 2.0 if step == 0 else 2.2, 54.0 if step == 0 else 66.0, base_dmg * (1.08 if step == 0 else 1.34), {
-		"kind": "fist", "hit_vfx": "fist", "knock": 3.0 if step == 0 else 5.2, "big": false, "fist": true,
+	var n: int = main.melee_arc(position + face_dir * (0.72 if step == 0 else 0.86), face_dir, 2.05 if step == 0 else 2.25, 56.0 if step == 0 else 68.0, base_dmg * (1.12 if step == 0 else 1.45), {
+		"kind": "fist", "hit_vfx": "fist", "knock": 3.8 if step == 0 else 6.6, "big": false, "fist": true,
+		"heavy_fist": step == 1,
 	})
-	if step == 1:
-		main.punch(0.14)
-	if n > 0:
+	if n == 0:
+		# 只有空挥才在拳锋落点补一记破风声，命中时纯肉搏闷响不掺水
+		main.sfx("sfx_punch_whoosh", 0.38, randf_range(1.12, 1.26) if step == 0 else randf_range(0.94, 1.04))
+	else:
+		if step == 1:
+			_push_lunge(0.26, 0.08)
 		_add_sword_charge(2 if n >= 2 else 1)
 
 
 func _fist_hit_kick(base_dmg: float) -> void:
-	main.sfx("sfx_punch_whoosh", 0.72, 0.88)
 	main.vfx.slash_arc(position, face_dir, 2.55, 116.0, Color(1.0, 0.84, 0.56), 0.0, 0.2, 14.0)
 	# 墨金书法斩 · 鞭腿重弧
 	main.vfx.slash_card("slash_heavy", position, face_dir, 3.5, false, 0.28, Color(1.0, 0.96, 0.88), 14.0)
@@ -1025,16 +1105,20 @@ func _fist_hit_kick(base_dmg: float) -> void:
 	main.vfx.add_card("real_slash_trail", position, face_dir, 3.8, 0.24, Color(1.0, 0.88, 0.66), 0.0, 1.06, 0.5)
 	if main.gh != null:
 		main.gh.slash(position + Vector3(0, 0.75, 0) + face_dir * 0.4, face_dir, 2.6, 110.0, -10.0, Color(1.0, 0.78, 0.38), 0.26, true, false)
-	var n: int = main.melee_arc(position + face_dir * 1.0, face_dir, 2.6, 60.0, base_dmg * 1.95, {
-		"kind": "fist", "hit_vfx": "fist", "knock": 8.6, "big": true, "fist": true,
+	var n: int = main.melee_arc(position + face_dir * 1.0, face_dir, 2.65, 62.0, base_dmg * 2.05, {
+		"kind": "fist", "hit_vfx": "fist", "knock": 11.2, "big": true, "fist": true, "finisher": true,
 	})
 	if n > 0:
+		_push_lunge(0.36, 0.09)
 		_add_sword_charge(2 if n >= 2 else 1)
+	else:
+		main.sfx("sfx_punch_whoosh", 0.52, 0.86)
 
 
 ## 剑出鞘后的剑三连（斜劈 → 反撩 → 突刺）+ 剑气纵横
 func _cast_sword_combo() -> void:
 	_snap_face_to_aim()
+	_soft_aim(5.4, 64.0)
 	var step := atk_idx
 	atk_idx = (atk_idx + 1) % 3
 	atk_chain_t = 1.1
@@ -1045,23 +1129,26 @@ func _cast_sword_combo() -> void:
 		# 第三段 · 突刺：后撤蓄劲压剑 → 弓步突刺命中 → 定势收势
 		atk_t = maxf(atk_cd * 1.45, 0.66)
 		play_action("Attack3", 0.56, float(ACTION_SPEED["Attack3"]))
-		lunge_t = 0.18
+		lunge_t = 0.16
 		lunge_dir = face_dir
-		lunge_speed = 5.4
+		lunge_speed = _closing_step(2.0, 1.75) / lunge_t
 		_schedule_hit(0.28, _sword_thrust_hit.bind(base_dmg))
 	elif step == 0:
 		# 第一段 · 斜劈：高举过顶前摇 → 刀锋峰值落点结算 → 顺势收刀
 		atk_t = 0.64
 		play_action("Attack1", 0.54, SWORD_ATK1_SPEED)
+		lunge_t = 0.16
+		lunge_dir = face_dir
+		lunge_speed = _closing_step(1.65, 1.35) / lunge_t
 		_schedule_hit(SWORD_ATK1_HIT, _sword_slash_hit.bind(0, -20.0, base_dmg))
 	else:
 		# 第二段 · 反撩：翻腕沉刃前摇 → 反手撩刃金弧 → 回身收势
 		atk_t = 0.56
 		play_action("Attack2", 0.44, float(ACTION_SPEED["Attack2"]))
-		lunge_t = 0.11
+		lunge_t = 0.12
 		lunge_dir = face_dir
-		lunge_speed = 3.4
-		_schedule_hit(0.21, _sword_slash_hit.bind(1, 16.0, base_dmg))
+		lunge_speed = _closing_step(1.65, 1.25) / lunge_t
+		_schedule_hit(0.20, _sword_slash_hit.bind(1, 16.0, base_dmg))
 
 
 func _sword_thrust_hit(base_dmg: float) -> void:
@@ -1070,9 +1157,11 @@ func _sword_thrust_hit(base_dmg: float) -> void:
 	lunge_speed = 4.2
 	var center: Vector3 = position + face_dir * 1.15
 	main.sfx("sfx_sword_swing", 0.9, 0.92)
-	main.melee_arc(center, face_dir, 3.35, 44.0, base_dmg * 1.95, {
-		"kind": "slash", "hit_vfx": "slash", "knock": 7.0, "big": true, "tilt": 0.0, "arc_span": 150.0,
+	var n_thrust: int = main.melee_arc(center, face_dir, 3.35, 44.0, base_dmg * 2.05, {
+		"kind": "slash", "hit_vfx": "slash", "knock": 8.6, "big": true, "tilt": 0.0, "arc_span": 150.0, "finisher": true,
 	})
+	if n_thrust > 0:
+		_push_lunge(0.30, 0.08)
 	main.vfx.thrust_streak(position, face_dir, 5.2, Color(0.80, 0.97, 1.0, 1.0), 0.26)
 	if main.gh != null:
 		main.gh.slash(position + Vector3(0, 1.05, 0) + face_dir * 0.9, face_dir, 2.4, 42.0, 0.0, Color(0.62, 0.95, 1.0), 0.30, false, false)
@@ -1083,19 +1172,17 @@ func _sword_thrust_hit(base_dmg: float) -> void:
 
 ## 挥剑命中帧：墨金书法斩 · 斜劈（正手金弧）/ 反撩（反手镜像金弧）+ 弧形判定 + 破风声
 func _sword_slash_hit(step: int, tilt: float, base_dmg: float) -> void:
-	lunge_dir = face_dir
-	lunge_t = 0.1
-	lunge_speed = 2.4
 	main.sfx("sfx_sword_swing", 0.85 if step == 0 else 0.95, randf_range(0.92, 1.04) if step == 0 else randf_range(1.04, 1.12))
 	if main.gh != null:
 		main.gh.slash(position + Vector3(0, 1.08, 0) + face_dir * 0.25, face_dir, 3.2, 128.0, -24.0 if step == 0 else 22.0,
 			Color(0.72, 0.94, 1.0) if step == 0 else Color(1.0, 0.84, 0.45), 0.34, step == 1, false)
 	main.vfx.slash_card("slash_gold", position, face_dir, 3.8, step == 1, 0.34, Color(1.0, 0.97, 0.9), 16.0 if step == 0 else -16.0)
-	main.melee_arc(position + face_dir * 0.35, face_dir, 2.95, 72.0, base_dmg * 1.15, {
-		"kind": "slash", "hit_vfx": "slash", "knock": 4.2, "big": false, "tilt": tilt, "arc_span": 132.0,
+	var n_sl: int = main.melee_arc(position + face_dir * 0.35, face_dir, 2.95, 74.0, base_dmg * 1.22, {
+		"kind": "slash", "hit_vfx": "slash", "knock": 5.4, "big": false, "tilt": tilt, "arc_span": 132.0,
 		"yaw_extra": -18.0 if step == 0 else 18.0,
 	})
-	main.punch(0.12)
+	if n_sl > 0:
+		_push_lunge(0.24, 0.08)
 	_spawn_sword_qi(step, base_dmg)
 
 
@@ -1277,6 +1364,7 @@ func _cast_meteor() -> void:
 ## Shift / V 重击：平时为蓄力拧腰勾拳（U_Melee_Hook），拔剑后为裂空斩（U_Sword_Heavy）
 func _cast_heavy_strike() -> void:
 	_snap_face_to_aim()
+	_soft_aim(5.2, 62.0)
 	heavy_t = 0.92 if not _sword_in_hand else 1.15
 	var base_dmg: float = atk_dmg * qi_mult * mult()
 	lunge_t = 0.14
@@ -1296,10 +1384,14 @@ func _cast_heavy_strike() -> void:
 
 
 func _heavy_fist_hit(base_dmg: float) -> void:
-	main.sfx("sfx_heavy_thud", 0.55, 0.9)
-	var n: int = main.melee_arc(position + face_dir * 1.05, face_dir, 2.85, 70.0, base_dmg * 2.45, {
-		"kind": "fist", "hit_vfx": "fist", "knock": 9.2, "big": true, "fist": true,
+	_soft_aim(5.0, 60.0)
+	var n: int = main.melee_arc(position + face_dir * 1.05, face_dir, 2.9, 72.0, base_dmg * 2.55, {
+		"kind": "fist", "hit_vfx": "fist", "knock": 12.5, "big": true, "fist": true, "finisher": true,
 	})
+	if n > 0:
+		_push_lunge(0.38, 0.09)
+	else:
+		main.sfx("sfx_heavy_thud", 0.30, 1.05)
 	if main.gh != null:
 		main.gh.slash(position + Vector3(0, 1.05, 0) + face_dir * 0.35, face_dir, 2.3, 92.0, -18.0, Color(1.0, 0.78, 0.38), 0.28, false, false)
 		main.gh.fire_ring(position + face_dir * 1.1, 2.8, Color(0.85, 0.38, 0.06), Color(1.0, 0.8, 0.36), 0.42, 2)
@@ -1316,10 +1408,11 @@ func _heavy_sword_hit(base_dmg: float) -> void:
 		main.gh.slash(position + Vector3(0, 1.1, 0) + face_dir * 0.3, face_dir, 4.0, 150.0, -32.0, Color(0.62, 0.94, 1.0), 0.36, false, true)
 	main.vfx.slash_card("slash_thrust", position, face_dir, 5.6, false, 0.3, Color(0.9, 0.98, 1.0), 0.0, 1.1, 0.0)
 	main.vfx.thrust_streak(position, face_dir, 6.0, Color(0.7, 0.95, 1.0), 0.26)
-	main.melee_arc(position + face_dir * 0.6, face_dir, 3.5, 80.0, base_dmg * 2.5, {
-		"kind": "slash", "hit_vfx": "slash", "knock": 7.5, "big": true, "tilt": -28.0, "arc_span": 150.0,
+	var n_hs: int = main.melee_arc(position + face_dir * 0.6, face_dir, 3.5, 80.0, base_dmg * 2.6, {
+		"kind": "slash", "hit_vfx": "slash", "knock": 9.0, "big": true, "tilt": -28.0, "arc_span": 150.0, "finisher": true,
 	})
-	main.punch(0.28)
+	if n_hs > 0:
+		_push_lunge(0.34, 0.09)
 	_cloth_kick(-face_dir * 2.0 + Vector3(0, 0.8, 0))
 
 

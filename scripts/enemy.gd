@@ -4,10 +4,10 @@ class_name Enemy
 ## boss (墨甲妖将, AoE slam / charge / summons). AI is ticked manually by main.gd so the game can pause cleanly.
 
 const MODEL_SCENES := {
-	"wolf": preload("res://assets/models/wolf.glb"),
-	"puppet": preload("res://assets/models/puppet.glb"),
+	"wolf": preload("res://assets/models/wolf_rig.glb"),
+	"puppet": preload("res://assets/models/puppet_rig.glb"),
 	"wisp": preload("res://assets/models/wisp.glb"),
-	"boss": preload("res://assets/models/boss.glb"),
+	"boss": preload("res://assets/models/boss_rig.glb"),
 }
 const NAMES := {"wolf": "墨妖狼", "puppet": "纸傀儡", "wisp": "鬼火", "boss": "墨甲妖将"}
 const HIT_COLORS := {
@@ -68,6 +68,16 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 	wobble = randf() * 10.0
 	model = (MODEL_SCENES[k] as PackedScene).instantiate()
 	add_child(model)
+	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if anim != null:
+		for loop_name in ["Idle", "Walk", "Run", "Charge"]:
+			if anim.has_animation(loop_name):
+				anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+		for once_name in ["Attack", "Heavy", "Hit", "Cast", "Death"]:
+			if anim.has_animation(once_name):
+				anim.get_animation(once_name).loop_mode = Animation.LOOP_NONE
+		if anim.has_animation("Idle"):
+			anim.play("Idle", 0.0)
 	match k:
 		"wolf":
 			hp_max = 26.0 + 9.0 * float(wave - 1)
@@ -113,7 +123,7 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 	flash_mat = StandardMaterial3D.new()
 	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
 	flash_mat.no_depth_test = false
 	flash_mat.albedo_color = Color(1.0, 0.96, 0.9, 0.0)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
@@ -201,9 +211,36 @@ func _tick_status(dt: float) -> void:
 			poison_acc = 0.0
 
 
+const ATTACK_PEAK_T := 0.533
+var anim: AnimationPlayer = null
+var cur_anim := ""
+var _anim_speed := 1.0
+var _was_frozen := false
+var _last_state := ""
+var _last_nonrecover := "chase"
+var _dead_t := 0.0
+var _dead_dur := 1.6
+var _knock_dead := Vector3.ZERO
+var _last_hit_dir := Vector3.FORWARD
+var _boss_recoil_t := 0.0
+
+
 func tick(dt: float) -> void:
 	if dead:
 		return
+	if flash_mat != null:
+		# 顿帧冻结前先刷新白闪，保证接触帧与顿帧全程都保持实心白剪影
+		flash_mat.albedo_color = Color(1.0, 0.97, 0.92, clampf(hit_flash / 0.18, 0.0, 1.0) * 0.88)
+	if dt <= 0.00001:
+		# 顿帧期间冻结敌人骨骼动画，把妖物定格在挨打姿态（不再身体定住腿还在跑）
+		if anim != null:
+			anim.speed_scale = 0.0
+		_was_frozen = true
+		return
+	if _was_frozen:
+		_was_frozen = false
+		if anim != null:
+			anim.speed_scale = _anim_speed
 	t += dt
 	_tick_status(dt)
 	if dead:
@@ -211,19 +248,31 @@ func tick(dt: float) -> void:
 	attack_cd = maxf(0.0, attack_cd - dt)
 	hit_flash = maxf(0.0, hit_flash - dt)
 	if flash_mat != null:
-		# 受击白闪：0.15s 内从 0.92 衰减到 0，受击瞬间整只妖物过曝发白
-		flash_mat.albedo_color.a = clampf(hit_flash / 0.15, 0.0, 1.0) * 0.92
+		# 白模爆闪（BLEND_MODE_MIX 实心白剪影，哈迪斯式受击白闪）
+		flash_mat.albedo_color = Color(1.0, 0.97, 0.92, clampf(hit_flash / 0.18, 0.0, 1.0) * 0.88)
 	if knock.length_squared() > 0.01:
 		position += knock * dt
-		knock = knock.lerp(Vector3.ZERO, clampf(dt * 8.0, 0.0, 1.0))
-	# 受击弹缩：命中瞬间被压扁（横向略胀、纵向压低），比单纯放大更有肉感
-	var hf: float = hit_flash / 0.15
-	model.scale = Vector3(base_scale * (1.0 + hit_flash * 0.45), base_scale * (1.0 - hf * 0.10 + hit_flash * 0.2), base_scale * (1.0 + hit_flash * 0.45))
+		knock = knock.lerp(Vector3.ZERO, clampf(dt * 7.0, 0.0, 1.0))
+	# 受击肉感弹缩：命中瞬间横向微胀、纵向微压，随白闪一起弹回
+	var hf: float = clampf(hit_flash / 0.18, 0.0, 1.0)
+	model.scale = Vector3(base_scale * (1.0 + hf * 0.11), base_scale * (1.0 - hf * 0.09), base_scale * (1.0 + hf * 0.11))
+	if is_boss:
+		if _boss_recoil_t > 0.0:
+			_boss_recoil_t = maxf(0.0, _boss_recoil_t - dt)
+			var rk := _boss_recoil_t / 0.14
+			model.position.x = sin(_boss_recoil_t * 95.0) * 0.075 * rk
+			model.position.z = cos(_boss_recoil_t * 81.0) * 0.05 * rk
+		else:
+			model.position.x = lerpf(model.position.x, 0.0, clampf(dt * 20.0, 0.0, 1.0))
+			model.position.z = lerpf(model.position.z, 0.0, clampf(dt * 20.0, 0.0, 1.0))
 	if stun_t > 0.0:
 		stun_t -= dt
-		model.rotation.x = -0.12 * clampf(stun_t * 4.0, 0.0, 1.0)
-		model.rotation.z = sin(t * 46.0) * 0.07 * clampf(stun_t * 3.0, 0.0, 1.0)
+		if anim == null:
+			model.rotation.x = -0.22 * clampf(stun_t * 4.0, 0.0, 1.0)
+			model.rotation.z = sin(t * 46.0) * 0.08 * clampf(stun_t * 3.0, 0.0, 1.0)
 		_apply_float(dt)
+		if stun_t <= 0.0:
+			_last_state = ""  # 硬直结束立即由状态机恢复对应步态动画
 		return
 	model.rotation.x = 0.0
 	model.rotation.z = 0.0
@@ -234,8 +283,124 @@ func tick(dt: float) -> void:
 			_tick_boss(dt)
 		_:
 			_tick_melee(dt)
+	if anim != null:
+		# 骨骼模型的动作交给 AnimationPlayer，容器层不再前倾叠加（防止与动作双重前倾）
+		model.rotation.x = 0.0
+		model.rotation.z = 0.0
 	_apply_float(dt)
-	rotation.y = lerp_angle(rotation.y, atan2(face_dir.x, face_dir.z), clampf(dt * 9.0, 0.0, 1.0))
+	if anim != null and kind != "wisp":
+		model.position.y = model_y
+	rotation.y = lerp_angle(rotation.y, atan2(face_dir.x, face_dir.z), clampf(dt * (14.0 if anim != null else 9.0), 0.0, 1.0))
+	_tick_anims(dt)
+	_last_state = state
+	if state != "recover":
+		_last_nonrecover = state
+
+
+func _set_clip_speed(sp: float) -> void:
+	_anim_speed = sp
+	if anim != null:
+		anim.speed_scale = sp
+
+
+func _play_clip(clip_name: String, blend: float = 0.12, sp: float = 1.0, restart: bool = false) -> void:
+	if anim == null or not anim.has_animation(clip_name):
+		return
+	if cur_anim == clip_name and not restart and anim.is_playing():
+		_set_clip_speed(sp)
+		return
+	cur_anim = clip_name
+	_set_clip_speed(sp)
+	anim.play(clip_name, blend, 1.0)
+
+
+func _seek_clip(pos: float) -> void:
+	if anim != null and anim.is_playing():
+		anim.seek(pos, true)
+
+
+func _tick_anims(_dt: float) -> void:
+	if anim == null or main == null or main.hero == null:
+		return
+	var to_h: Vector3 = main.hero.position - position
+	to_h.y = 0.0
+	var stop_d := 3.3 if kind == "boss" else ((1.6 if kind == "wolf" else 1.9) + radius * 0.35)
+	var moving := to_h.length() > stop_d and state == "chase"
+	var spd_now := eff_speed() * (1.12 if (is_elite and not is_boss) else 1.0)
+
+	if state == "windup" and _last_state != "windup":
+		_play_clip("Attack", 0.06, ATTACK_PEAK_T / maxf(state_dur, 0.12), true)
+	elif state == "recover" and _last_state != "recover":
+		if _last_nonrecover == "windup" and cur_anim == "Attack":
+			anim.play("Attack", 0.05, 1.0)
+			cur_anim = "Attack"
+			_seek_clip(ATTACK_PEAK_T)
+			var clen := anim.get_animation("Attack").length
+			_set_clip_speed(maxf(0.05, (clen - ATTACK_PEAK_T) / maxf(state_dur, 0.08)))
+		elif kind == "boss" and _last_nonrecover == "slam_tel":
+			anim.play("Heavy", 0.06, 1.0)
+			cur_anim = "Heavy"
+			_seek_clip(0.77)
+			var hlen := anim.get_animation("Heavy").length
+			_set_clip_speed(maxf(0.05, (hlen - 0.77) / maxf(state_dur, 0.1)))
+		elif cur_anim != "Idle":
+			_play_clip("Idle", 0.18, 1.0, false)
+	elif state != "windup" and state != "recover":
+		match state:
+			"chase":
+				if kind == "wolf":
+					if moving:
+						_play_clip("Run", 0.14, clampf(spd_now / 5.2, 0.6, 1.8))
+					else:
+						_play_clip("Idle", 0.18, 1.0)
+				elif moving:
+					_play_clip("Walk", 0.16, clampf(spd_now / (1.9 if kind == "puppet" else 2.1), 0.55, 1.8))
+				else:
+					_play_clip("Idle", 0.18, 1.0)
+			"slam_tel":
+				if _last_state != "slam_tel":
+					_play_clip("Heavy", 0.08, 0.733 / maxf(state_dur, 0.2), true)
+			"charge_tel":
+				if _last_state != "charge_tel":
+					_play_clip("Charge", 0.1, 0.35, true)
+			"charge":
+				if _last_state != "charge":
+					_play_clip("Charge", 0.08, 1.25, true)
+			"summon":
+				if _last_state != "summon":
+					_play_clip("Cast", 0.1, 1.0 / maxf(state_dur, 0.2), true)
+
+
+## 尸体抛飞与消散：由节点自身 _process 驱动（死亡后立即从 enemies 移除，不挡波次清场与碰撞）
+func _process(delta: float) -> void:
+	if not dead or not is_inside_tree():
+		return
+	if main != null and str(main.state) not in ["playing", "dying", "ending", "result"]:
+		return
+	var dt := minf(delta, 0.05)
+	if main != null and float(main.hitstop_t) > 0.0:
+		return
+	if dt <= 0.0:
+		return
+	_dead_t += dt
+	position += _knock_dead * exp(-5.5 * _dead_t) * dt
+	if anim != null and anim.has_animation("Death"):
+		if cur_anim == "Death":
+			var alen := anim.get_animation("Death").length
+			if anim.current_animation_position >= alen - 0.025 or not anim.is_playing():
+				anim.speed_scale = 0.0
+	else:
+		model.rotation.x = lerpf(model.rotation.x, -1.5, clampf(dt * 8.0, 0.0, 1.0))
+		model.rotation.z = lerpf(model.rotation.z, 0.35, clampf(dt * 6.0, 0.0, 1.0))
+	if flash_mat != null:
+		flash_mat.albedo_color.a = maxf(0.0, flash_mat.albedo_color.a - dt * 4.5)
+	var fade_start := _dead_dur - 0.42
+	if _dead_t > fade_start:
+		position.y -= dt * 1.45
+	if _dead_t >= _dead_dur:
+		if main != null and main.get("corpses") != null:
+			main.corpses.erase(self)
+		queue_free()
 
 
 func _apply_float(dt: float) -> void:
@@ -457,21 +622,53 @@ func take_damage(amount: float, opts: Dictionary = {}) -> void:
 	if dead:
 		return
 	hp -= amount
-	hit_flash = 0.15
+	hit_flash = 0.18
+	if flash_mat != null:
+		flash_mat.albedo_color = Color(1.0, 0.97, 0.92, 0.88)
 	var stun_amt: float = float(opts.get("stun", 0.0))
 	var kb: float = float(opts.get("knock", 0.0))
+	var kd: Vector3 = opts.get("dir", Vector3.ZERO)
+	kd.y = 0.0
+	if kd.length_squared() < 0.001:
+		kd = main.hero.position - position if main != null and main.hero != null else Vector3.FORWARD
+		kd.y = 0.0
+	_last_hit_dir = kd.normalized() if kd.length_squared() > 0.001 else Vector3.FORWARD
 	if stun_amt > 0.0 and not is_boss:
 		stun_t = maxf(stun_t, stun_amt)
 	elif stun_amt > 0.3 and is_boss:
 		stun_t = maxf(stun_t, stun_amt * 0.35)
 	elif not is_boss and hp > 0.0:
-		# 拳拳到肉的受击硬直：无专门硬直的普通招式也至少打出 0.085–0.24s 僵直，越重（knock 越大）僵直越久
-		stun_t = maxf(stun_t, clampf(0.085 + kb * 0.012, 0.085, 0.24))
-	if kb > 0.0 and not is_boss:
-		var kd: Vector3 = opts.get("dir", Vector3.ZERO)
-		kd.y = 0.0
-		knock += kd.normalized() * kb * (0.35 if kind == "puppet" else 1.0)
+		# 拳拳到肉的受击硬直：0.12–0.32s，且硬直直接打断敌人当前出手前摇（重置回追击态避免硬直结束零预警反击）
+		stun_t = maxf(stun_t, clampf(0.12 + kb * 0.016, 0.12, 0.32))
+	if not is_boss and stun_t > 0.0 and hp > 0.0:
+		state = "chase"
+		state_t = 0.0
+		attack_cd = maxf(attack_cd, 0.42)
+		if anim != null and anim.has_animation("Hit"):
+			_play_clip("Hit", 0.04, 0.33 / maxf(stun_t, 0.14), true)
+		_last_state = "stun"
+	if kb > 0.0:
+		if not is_boss:
+			knock += _last_hit_dir * kb * 1.35 * (0.45 if kind == "puppet" else 1.0)
+		else:
+			# Boss 不被硬控滑退，但给微退身+震身反馈，重击砸在妖将身上也有肉感
+			knock = (knock + _last_hit_dir * kb * 0.08).limit_length(2.2)
+			_boss_recoil_t = 0.14
 	if hp <= 0.0:
 		hp = 0.0
 		dead = true
+		stun_t = 0.0
+		knock = Vector3.ZERO
+		_dead_t = 0.0
+		_dead_dur = 2.4 if is_boss else 1.6
+		_knock_dead = _last_hit_dir * clampf(kb * 1.5 + 5.0, 6.0, 14.5) * (0.42 if is_boss else 1.0)
+		set_meta("corpse", true)
+		# 隐藏头顶非模型子节点（如血条挂点），只留尸体模型
+		for ch in get_children():
+			if ch != model and ch is Node3D:
+				(ch as Node3D).visible = false
+		if anim != null and anim.has_animation("Death"):
+			cur_anim = "Death"
+			anim.play("Death", 0.05, 1.0)
+			anim.speed_scale = anim.get_animation("Death").length / (0.95 if is_boss else 0.72)
 		main.on_enemy_killed(self)

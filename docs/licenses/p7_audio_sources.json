@@ -1,0 +1,744 @@
+{
+  "download_manifest": {
+    "music": [
+      {
+        "local": "menu_asianoriental1.ogg",
+        "repo": "opengameart-music-77",
+        "path": "asianoriental1/asianoriental1_0.ogg",
+        "note": "菜单/序章：Koto筝+Shakuhachi尺八+弦乐群",
+        "folder_slug": "asianoriental1"
+      },
+      {
+        "local": "hub1_rpjian.ogg",
+        "repo": "opengameart-music-53",
+        "path": "rpjian/japnkoto_0.ogg",
+        "note": "山门1：RpJian剑之曲 Koto+弦乐平和",
+        "folder_slug": "rpjian"
+      },
+      {
+        "local": "hub2_garden.ogg",
+        "repo": "opengameart-music-55",
+        "path": "tyhosi-garden-3/tyhosigarden3_0.ogg",
+        "note": "山门2：Koto+尺八平和旋律",
+        "folder_slug": "tyhosi-garden-3"
+      },
+      {
+        "local": "hub3_valley.ogg",
+        "repo": "opengameart-music-39",
+        "path": "orient-peace-valley/orien1_0.ogg",
+        "note": "山门3：东方山谷平和曲",
+        "folder_slug": "orient-peace-valley"
+      },
+      {
+        "local": "battle1_nightshift.wav",
+        "repo": "opengameart-music-38",
+        "path": "night-shift/nightshift.wav",
+        "note": "地牢战斗1：Oriental Dark Fantasy 循环",
+        "folder_slug": "night-shift"
+      },
+      {
+        "local": "battle2_whispers.ogg",
+        "repo": "opengameart-music-10",
+        "path": "whispers-in-the-fog/whispers_in_the_fog.ogg",
+        "note": "地牢战斗2：暗色奇幻迷雾地牢无缝循环",
+        "folder_slug": "whispers-in-the-fog"
+      },
+      {
+        "local": "battle3_mystical.mp3",
+        "repo": "opengameart-music-68",
+        "path": "cco-mystical-music/mystical place.mp3",
+        "note": "地牢战斗3：神秘诡谲地牢曲",
+        "folder_slug": "cco-mystical-music"
+      },
+      {
+        "local": "swordtomb_oriented.ogg",
+        "repo": "opengameart-music-80",
+        "path": "oriented/Oriented_0.ogg",
+        "note": "剑冢秘境：幽暗东方慢节奏背景",
+        "folder_slug": "oriented"
+      },
+      {
+        "local": "crypt_somber.ogg",
+        "repo": "opengameart-music-39",
+        "path": "oriental-somber/orientalsomber_0.ogg",
+        "note": "黄泉陵墓：Koto+三味线+尺八忧郁东方曲",
+        "folder_slug": "oriental-somber"
+      },
+      {
+        "local": "boss1_final.ogg",
+        "repo": "opengameart-music-76",
+        "path": "the-final-battle/the_final_battle.ogg",
+        "note": "妖将殿Boss：史诗管弦决战曲",
+        "folder_slug": "the-final-battle"
+      },
+      {
+        "local": "boss2_koto.mp3",
+        "repo": "opengameart-music-2",
+        "path": "bosskoto/boss_koto.mp3",
+        "note": "古筝Boss战曲 Boss Koto",
+        "folder_slug": "bosskoto"
+      },
+      {
+        "local": "victory_jingle.ogg",
+        "repo": "opengameart-music-36",
+        "path": "hyoshi-area-clear/hyoshiareaclear_0.ogg",
+        "note": "东方风区域肃清胜利短句",
+        "folder_slug": "hyoshi-area-clear"
+      },
+      {
+        "local": "lose_gong.ogg",
+        "repo": "opengameart-music-34",
+        "path": "game-over-dark-short-music-clips/gameoverdark.ogg",
+        "note": "黑暗铜锣 Game Over",
+        "folder_slug": "game-over-dark-short-music-clips"
+      },
+      {
+        "local": "lose_asian.mp3",
+        "repo": "opengameart-music-63",
+        "path": "death-of-a-ninja-game-over/Death of a Ninja (Game Over).mp3",
+        "note": "东方乐器失败短曲",
+        "folder_slug": "death-of-a-ninja-game-over"
+      }
+    ],
+    "sfx": [
+      {
+        "local": "ui_wood__wood_01.ogg",
+        "cat": "ui_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/wood_01.ogg"
+      },
+      {
+        "local": "ui_wood__wood_02.ogg",
+        "cat": "ui_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/wood_02.ogg"
+      },
+      {
+        "local": "ui_wood__wood_03.ogg",
+        "cat": "ui_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/wood_03.ogg"
+      },
+      {
+        "local": "ui_wood__wood_04.ogg",
+        "cat": "ui_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/wood_04.ogg"
+      },
+      {
+        "local": "ui_wood__wood_05.ogg",
+        "cat": "ui_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/wood_05.ogg"
+      },
+      {
+        "local": "item_wood__item_wood_01.ogg",
+        "cat": "item_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_wood_01.ogg"
+      },
+      {
+        "local": "item_wood__item_wood_02.ogg",
+        "cat": "item_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_wood_02.ogg"
+      },
+      {
+        "local": "item_wood__item_wood_03.ogg",
+        "cat": "item_wood",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_wood_03.ogg"
+      },
+      {
+        "local": "book__book_01.ogg",
+        "cat": "book",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/book_01.ogg"
+      },
+      {
+        "local": "book__book_02.ogg",
+        "cat": "book",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/book_02.ogg"
+      },
+      {
+        "local": "book__book_03.ogg",
+        "cat": "book",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/book_03.ogg"
+      },
+      {
+        "local": "book__book_04.ogg",
+        "cat": "book",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/book_04.ogg"
+      },
+      {
+        "local": "coins__item_coins_01.ogg",
+        "cat": "coins",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_coins_01.ogg"
+      },
+      {
+        "local": "coins__item_coins_02.ogg",
+        "cat": "coins",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_coins_02.ogg"
+      },
+      {
+        "local": "coins__item_coins_03.ogg",
+        "cat": "coins",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_coins_03.ogg"
+      },
+      {
+        "local": "coins__item_coins_04.ogg",
+        "cat": "coins",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_coins_04.ogg"
+      },
+      {
+        "local": "gem__item_gem_01.ogg",
+        "cat": "gem",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_gem_01.ogg"
+      },
+      {
+        "local": "gem__item_gem_02.ogg",
+        "cat": "gem",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_gem_02.ogg"
+      },
+      {
+        "local": "gem__item_gem_03.ogg",
+        "cat": "gem",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_gem_03.ogg"
+      },
+      {
+        "local": "gem__item_gem_04.ogg",
+        "cat": "gem",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/item_gem_04.ogg"
+      },
+      {
+        "local": "beads__beads.wav",
+        "cat": "beads",
+        "repo": "opengameart-sound-effect-12",
+        "path": "rpg-sound-pack/rpg_sound_pack/RPG Sound Pack/inventory/beads.wav"
+      },
+      {
+        "local": "armor__armor-light.wav",
+        "cat": "armor",
+        "repo": "opengameart-sound-effect-12",
+        "path": "rpg-sound-pack/rpg_sound_pack/RPG Sound Pack/inventory/armor-light.wav"
+      },
+      {
+        "local": "armor__metal-small1.wav",
+        "cat": "armor",
+        "repo": "opengameart-sound-effect-12",
+        "path": "rpg-sound-pack/rpg_sound_pack/RPG Sound Pack/inventory/metal-small1.wav"
+      },
+      {
+        "local": "armor__metal-small2.wav",
+        "cat": "armor",
+        "repo": "opengameart-sound-effect-12",
+        "path": "rpg-sound-pack/rpg_sound_pack/RPG Sound Pack/inventory/metal-small2.wav"
+      },
+      {
+        "local": "uncork__bottle-clay-uncork-01.wav",
+        "cat": "uncork",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/bottle-clay-uncork-01.wav"
+      },
+      {
+        "local": "uncork__bottle-clay-uncork-02.wav",
+        "cat": "uncork",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/bottle-clay-uncork-02.wav"
+      },
+      {
+        "local": "uncork__bottle-clay-uncork-03.wav",
+        "cat": "uncork",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/bottle-clay-uncork-03.wav"
+      },
+      {
+        "local": "coinflip__coinflip-01.wav",
+        "cat": "coinflip",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/coinflip-01.wav"
+      },
+      {
+        "local": "coinflip__coinflip-02.wav",
+        "cat": "coinflip",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/coinflip-02.wav"
+      },
+      {
+        "local": "coins_shake__coins-shake-01.wav",
+        "cat": "coins_shake",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/coins-shake-01.wav"
+      },
+      {
+        "local": "coins_shake__coins-shake-02.wav",
+        "cat": "coins_shake",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/coins-shake-02.wav"
+      },
+      {
+        "local": "coins_shake__coins-shake-03.wav",
+        "cat": "coins_shake",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/coins-shake-03.wav"
+      },
+      {
+        "local": "bell__bell_01.ogg",
+        "cat": "bell",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/bell_01.ogg"
+      },
+      {
+        "local": "bell__bell_02.ogg",
+        "cat": "bell",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/bell_02.ogg"
+      },
+      {
+        "local": "bell__bell_03.ogg",
+        "cat": "bell",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/bell_03.ogg"
+      },
+      {
+        "local": "chime__bell_ding1.wav",
+        "cat": "chime",
+        "repo": "opengameart-sound-effect-11",
+        "path": "bell-dingschimes/bell_ding1.wav"
+      },
+      {
+        "local": "chime__bell_ding2.wav",
+        "cat": "chime",
+        "repo": "opengameart-sound-effect-11",
+        "path": "bell-dingschimes/bell_ding2.wav"
+      },
+      {
+        "local": "chime__bell_ding3.wav",
+        "cat": "chime",
+        "repo": "opengameart-sound-effect-11",
+        "path": "bell-dingschimes/bell_ding3.wav"
+      },
+      {
+        "local": "chime__bell_ding4.wav",
+        "cat": "chime",
+        "repo": "opengameart-sound-effect-11",
+        "path": "bell-dingschimes/bell_ding4.wav"
+      },
+      {
+        "local": "gong__gong_01.ogg",
+        "cat": "gong",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/gong_01.ogg"
+      },
+      {
+        "local": "gong__gong_02.ogg",
+        "cat": "gong",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/gong_02.ogg"
+      },
+      {
+        "local": "paper__paper_01.ogg",
+        "cat": "paper",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/paper_01.ogg"
+      },
+      {
+        "local": "paper__paper_02.ogg",
+        "cat": "paper",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/paper_02.ogg"
+      },
+      {
+        "local": "paper__paper_03.ogg",
+        "cat": "paper",
+        "repo": "opengameart-sound-effect-10",
+        "path": "100-cc0-sfx/100-CC0-SFX_0/paper_03.ogg"
+      },
+      {
+        "local": "forge__forger_0.ogg",
+        "cat": "forge",
+        "repo": "opengameart-sound-effect-9",
+        "path": "hammer-on-anvil/forger_0.ogg"
+      },
+      {
+        "local": "forge__blacksmithhammer.wav",
+        "cat": "forge",
+        "repo": "opengameart-sound-effect-9",
+        "path": "blacksmiths-hammer/blacksmithhammer.wav"
+      },
+      {
+        "local": "forge__workshop_-_metal_hammering_2.wav",
+        "cat": "forge",
+        "repo": "opengameart-sound-effect-11",
+        "path": "68-workshop-sounds/workshop/workshop/workshop - metal hammering 2.wav"
+      },
+      {
+        "local": "forge__workshop_-_metal_hammering_3.wav",
+        "cat": "forge",
+        "repo": "opengameart-sound-effect-11",
+        "path": "68-workshop-sounds/workshop/workshop/workshop - metal hammering 3.wav"
+      },
+      {
+        "local": "forge__workshop_-_metal_hammering_5.wav",
+        "cat": "forge",
+        "repo": "opengameart-sound-effect-11",
+        "path": "68-workshop-sounds/workshop/workshop/workshop - metal hammering 5.wav"
+      },
+      {
+        "local": "chest__chestopen.wav",
+        "cat": "chest",
+        "repo": "opengameart-sound-effect-10",
+        "path": "beansjam-mobile-soundpack-by-m1chiboi/sounds beansjam mobile by m1chiboi/chestopen.wav"
+      },
+      {
+        "local": "chest__open_chest_0.wav",
+        "cat": "chest",
+        "repo": "opengameart-sound-effect-10",
+        "path": "open-chest-sfx/open chest_0.wav"
+      },
+      {
+        "local": "stone__grind_stone.wav",
+        "cat": "stone",
+        "repo": "opengameart-sound-effect-8",
+        "path": "various-sound-effects/sounds_8/grind_stone.wav"
+      },
+      {
+        "local": "stone__move_boulder_0.ogg",
+        "cat": "stone",
+        "repo": "opengameart-sound-effect-9",
+        "path": "moving-boulder/move_boulder_0.ogg"
+      },
+      {
+        "local": "horn__theircoming_0.ogg",
+        "cat": "horn",
+        "repo": "opengameart-sound-effect-11",
+        "path": "their-coming-generic-horn-sound/theircoming_0.ogg"
+      },
+      {
+        "local": "horn__theircoming3_0.ogg",
+        "cat": "horn",
+        "repo": "opengameart-sound-effect-11",
+        "path": "their-coming-generic-horn-sound/theircoming3_0.ogg"
+      },
+      {
+        "local": "amb_wind__windy_ambiance_0.ogg",
+        "cat": "amb_wind",
+        "repo": "opengameart-sound-effect-3",
+        "path": "windy-ambient-noise/windy_ambiance_0.ogg"
+      },
+      {
+        "local": "amb_water__water_flowing.ogg",
+        "cat": "amb_water",
+        "repo": "opengameart-sound-effect-10",
+        "path": "30-cc0-sfx-loops/sfx_loops/water_flowing.ogg"
+      },
+      {
+        "local": "bird__bird.wav",
+        "cat": "bird",
+        "repo": "opengameart-sound-effect-11",
+        "path": "birdcricketfrog-and-mosquito-sounds/birdsCrickets/birdsCrickets/bird.wav"
+      },
+      {
+        "local": "bird__bird2.wav",
+        "cat": "bird",
+        "repo": "opengameart-sound-effect-11",
+        "path": "birdcricketfrog-and-mosquito-sounds/birdsCrickets/birdsCrickets/bird2.wav"
+      },
+      {
+        "local": "bird_chirp__birdchirping071414.wav",
+        "cat": "bird_chirp",
+        "repo": "opengameart-sound-effect-11",
+        "path": "bird-chirping-sounds/birdchirping071414.wav"
+      },
+      {
+        "local": "amb_dark__ambience-1.wav",
+        "cat": "amb_dark",
+        "repo": "opengameart-sound-effect-11",
+        "path": "dark-ambiences/dark_ambiences/dark_ambiences/ambience-1.wav"
+      },
+      {
+        "local": "amb_dark__ambience-2.wav",
+        "cat": "amb_dark",
+        "repo": "opengameart-sound-effect-11",
+        "path": "dark-ambiences/dark_ambiences/dark_ambiences/ambience-2.wav"
+      },
+      {
+        "local": "hurt_voice__hurt_01.ogg",
+        "cat": "hurt_voice",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/hurt_01.ogg"
+      },
+      {
+        "local": "hurt_voice__hurt_02.ogg",
+        "cat": "hurt_voice",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/hurt_02.ogg"
+      },
+      {
+        "local": "hurt_voice__hurt_03.ogg",
+        "cat": "hurt_voice",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/hurt_03.ogg"
+      },
+      {
+        "local": "hurt_voice__hurt_04.ogg",
+        "cat": "hurt_voice",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/hurt_04.ogg"
+      },
+      {
+        "local": "grunt_voice__grunt_01.ogg",
+        "cat": "grunt_voice",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/grunt_01.ogg"
+      },
+      {
+        "local": "grunt_voice__grunt_02.ogg",
+        "cat": "grunt_voice",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/grunt_02.ogg"
+      },
+      {
+        "local": "male_grunts__death_pain_grunts.wav",
+        "cat": "male_grunts",
+        "repo": "opengameart-sound-effect-11",
+        "path": "grunts-male-death-and-pain/death pain grunts.wav"
+      },
+      {
+        "local": "creature_die__creature_die_01.ogg",
+        "cat": "creature_die",
+        "repo": "opengameart-sound-effect-10",
+        "path": "80-cc0-rpg-sfx/80-CC0-RPG-SFX_0/creature_die_01.ogg"
+      },
+      {
+        "local": "wood_bowl__wood-bowl-hit-wood-spoon-01.wav",
+        "cat": "wood_bowl",
+        "repo": "opengameart-sound-effect-11",
+        "path": "fantasy-accessory-sfx-library/accessory/sfx/wood-bowl-hit-wood-spoon-01.wav"
+      }
+    ]
+  },
+  "oga_pages": [
+    {
+      "slug": "100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/100-cc0-sfx"
+    },
+    {
+      "slug": "30-cc0-sfx-loops",
+      "author": "rubberduck",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/30-cc0-sfx-loops"
+    },
+    {
+      "slug": "68-workshop-sounds",
+      "author": "bart",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/68-workshop-sounds"
+    },
+    {
+      "slug": "80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/80-cc0-creature-sfx"
+    },
+    {
+      "slug": "80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/80-cc0-rpg-sfx"
+    },
+    {
+      "slug": "asianoriental1",
+      "author": "Tozan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/asianoriental1"
+    },
+    {
+      "slug": "beansjam-mobile-soundpack-by-m1chiboi",
+      "author": "m1chiboi",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/beansjam-mobile-soundpack-by-m1chiboi"
+    },
+    {
+      "slug": "bell-dingschimes",
+      "author": "PWL",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/bell-dingschimes"
+    },
+    {
+      "slug": "bird-chirping-sounds",
+      "author": "syncopika",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/bird-chirping-sounds"
+    },
+    {
+      "slug": "birdcricketfrog-and-mosquito-sounds",
+      "author": "Aj_",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/birdcricketfrog-and-mosquito-sounds"
+    },
+    {
+      "slug": "blacksmiths-hammer",
+      "author": "VishwaJai",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/blacksmiths-hammer"
+    },
+    {
+      "slug": "bosskoto",
+      "author": "G_P",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/bosskoto"
+    },
+    {
+      "slug": "cco-mystical-music",
+      "author": "PolygonDan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/cco-mystical-music"
+    },
+    {
+      "slug": "classic-fanfare-lick",
+      "author": "fvcalderan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/classic-fanfare-lick"
+    },
+    {
+      "slug": "dark-ambiences",
+      "author": "Ogrebane",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/dark-ambiences"
+    },
+    {
+      "slug": "death-of-a-ninja-game-over",
+      "author": "Joth",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/death-of-a-ninja-game-over"
+    },
+    {
+      "slug": "fantasy-accessory-sfx-library",
+      "author": "Vehicle",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/fantasy-accessory-sfx-library"
+    },
+    {
+      "slug": "game-over-dark-short-music-clips",
+      "author": "Robin Lamb",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/game-over-dark-short-music-clips"
+    },
+    {
+      "slug": "grunts-male-death-and-pain",
+      "author": "thebardofblasphemy",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/grunts-male-death-and-pain"
+    },
+    {
+      "slug": "hammer-on-anvil",
+      "author": "themightyglider",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/hammer-on-anvil"
+    },
+    {
+      "slug": "hyoshi-area-clear",
+      "author": "Tozan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/hyoshi-area-clear"
+    },
+    {
+      "slug": "moving-boulder",
+      "author": "themightyglider",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/moving-boulder"
+    },
+    {
+      "slug": "night-shift",
+      "author": "iamoneabe",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/night-shift"
+    },
+    {
+      "slug": "open-chest-sfx",
+      "author": "Oiboo",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/open-chest-sfx"
+    },
+    {
+      "slug": "orient-peace-valley",
+      "author": "Tozan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/orient-peace-valley"
+    },
+    {
+      "slug": "oriental-somber",
+      "author": "Tozan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/oriental-somber"
+    },
+    {
+      "slug": "oriented",
+      "author": "yd",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/oriented"
+    },
+    {
+      "slug": "rpg-sound-pack",
+      "author": "artisticdude",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/rpg-sound-pack"
+    },
+    {
+      "slug": "rpjian",
+      "author": "Tozan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/rpjian"
+    },
+    {
+      "slug": "the-final-battle",
+      "author": "skrjablin",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/the-final-battle"
+    },
+    {
+      "slug": "their-coming-generic-horn-sound",
+      "author": "StumpyStrust",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/their-coming-generic-horn-sound"
+    },
+    {
+      "slug": "tyhosi-garden-3",
+      "author": "Tozan",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/tyhosi-garden-3"
+    },
+    {
+      "slug": "various-sound-effects",
+      "author": "laleksic",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/various-sound-effects"
+    },
+    {
+      "slug": "whispers-in-the-fog",
+      "author": "Ruhinre",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/whispers-in-the-fog"
+    },
+    {
+      "slug": "windy-ambient-noise",
+      "author": "Some Weirdo",
+      "license": "CC0",
+      "url": "https://opengameart.org/content/windy-ambient-noise"
+    }
+  ]
+}
