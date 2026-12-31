@@ -1,0 +1,186 @@
+{
+  "katana_swing": [
+    "katana_swing_1.wav",
+    "katana_swing_2.wav",
+    "katana_swing_3.wav"
+  ],
+  "sabre_swing": [
+    "sabre_swing_1.wav",
+    "sabre_swing_2.wav",
+    "sabre_swing_3.wav",
+    "sabre_swing_4.wav"
+  ],
+  "axe_swing": [
+    "axe_swing_1.wav",
+    "axe_swing_2.wav",
+    "axe_swing_3.wav",
+    "axe_swing_4.wav"
+  ],
+  "sword_swing": [
+    "katana_swing_1.wav",
+    "katana_swing_2.wav",
+    "katana_swing_3.wav",
+    "sabre_swing_1.wav",
+    "sabre_swing_2.wav",
+    "sabre_swing_3.wav",
+    "sabre_swing_4.wav",
+    "axe_swing_1.wav",
+    "axe_swing_2.wav",
+    "axe_swing_3.wav",
+    "axe_swing_4.wav"
+  ],
+  "katana_draw": [
+    "katana_draw_fast_1.wav",
+    "katana_draw_fast_2.wav"
+  ],
+  "katana_draw_slow": [
+    "katana_draw_slow_1.wav"
+  ],
+  "sword_draw_extra": [
+    "katana_draw_fast_1.wav",
+    "katana_draw_fast_2.wav",
+    "katana_draw_slow_1.wav"
+  ],
+  "clash_steel": [
+    "clash_1_1.wav",
+    "clash_1_2.wav",
+    "clash_1_3.wav",
+    "clash_1_4.wav",
+    "clash_1_5.wav",
+    "clash_2_1.wav",
+    "clash_2_2.wav",
+    "clash_2_3.wav",
+    "clash_2_4.wav",
+    "clash_3_1.wav",
+    "clash_3_2.wav",
+    "clash_3_3.wav",
+    "clash_3_4.wav"
+  ],
+  "punch_med": [
+    "punch_med_0.wav",
+    "punch_med_1.wav",
+    "punch_med_2.wav",
+    "punch_med_3.wav",
+    "punch_med_4.wav"
+  ],
+  "punch_heavy": [
+    "punch_heavy_0.wav",
+    "punch_heavy_1.wav",
+    "punch_heavy_2.wav",
+    "punch_heavy_3.wav",
+    "punch_heavy_4.wav"
+  ],
+  "meat": [
+    "meat_1.wav",
+    "meat_2.wav",
+    "meat_3.wav",
+    "meat_4.wav"
+  ],
+  "heavy_thud": [
+    "heavy_thud_0.wav",
+    "heavy_thud_1.wav"
+  ],
+  "cloth_whoosh": [
+    "cloth_1.wav",
+    "cloth_2.wav",
+    "cloth_3.wav"
+  ],
+  "air_whoosh": [
+    "air_whoosh_1.wav",
+    "air_whoosh_2.wav",
+    "air_whoosh_3.wav",
+    "air_move.wav",
+    "whoosh_extra.wav"
+  ],
+  "knife_draw": [
+    "knife_draw_1.wav",
+    "knife_draw_2.wav",
+    "knife_draw_3.wav"
+  ],
+  "slice": [
+    "slice_1.wav",
+    "slice_2.wav"
+  ],
+  "chop": [
+    "chop.wav"
+  ],
+  "sword_atk": [
+    "sword_atk_1.wav",
+    "sword_atk_2.wav",
+    "sword_atk_3.wav",
+    "sword_atk_4.wav",
+    "sword_atk_5.wav",
+    "sword_atk_6.wav"
+  ],
+  "sword_clash": [
+    "sword_clash_1.wav",
+    "sword_clash_2.wav",
+    "sword_clash_3.wav",
+    "sword_clash_4.wav"
+  ],
+  "shield_blk": [
+    "shield_blk_1.wav",
+    "shield_blk_2.wav",
+    "shield_blk_3.wav",
+    "shield_blk_4.wav"
+  ],
+  "step_stone": [
+    "step_stone_0.wav",
+    "step_stone_1.wav",
+    "step_stone_2.wav",
+    "step_stone_3.wav",
+    "step_stone_4.wav"
+  ],
+  "thunder_real": [
+    "thunder_real_1.wav"
+  ],
+  "fire_imp": [
+    "fire_imp_1.wav",
+    "fire_imp_2.wav",
+    "fire_imp_3.wav",
+    "fire_imp_4.wav"
+  ],
+  "ice_imp": [
+    "ice_imp_1.wav",
+    "ice_imp_2.wav",
+    "ice_imp_3.wav",
+    "ice_imp_4.wav"
+  ],
+  "light_imp": [
+    "light_imp_1.wav",
+    "light_imp_2.wav",
+    "light_imp_3.wav",
+    "light_imp_4.wav"
+  ],
+  "earth_imp": [
+    "earth_imp_1.wav",
+    "earth_imp_2.wav",
+    "earth_imp_3.wav",
+    "earth_imp_4.wav"
+  ],
+  "plant_imp": [
+    "plant_imp_1.wav",
+    "plant_imp_2.wav",
+    "plant_imp_3.wav",
+    "plant_imp_4.wav"
+  ],
+  "zap": [
+    "zap_1.wav",
+    "zap_2.wav",
+    "zap_3.wav"
+  ],
+  "blast": [
+    "blast_1.wav",
+    "blast_2.wav"
+  ],
+  "coins": [
+    "coins_1.wav",
+    "coins_2.wav"
+  ],
+  "potion": [
+    "potion_take_1_1.wav",
+    "potion_take_1_2.wav",
+    "potion_take_2_1.wav",
+    "potion_take_2_2.wav"
+  ]
+}
