@@ -158,6 +158,21 @@ var _tip_local := Vector3.ZERO
 var _hilt_local := Vector3.ZERO
 # 攻击键输入缓冲
 var buffer_atk := 0.0
+# ---- P4 质感升级：布料模拟（腰后双飘带）/ 重心转移（前倾侧倾下蹲换脚）/ 脚步扬尘 / 剑身动态光 ----
+var cloth: Array = []
+var _hips_bone := -1
+var _clip_local: Array = []
+var _vel_prev := Vector3.ZERO
+var _lean_p := 0.0
+var _lean_r := 0.0
+var _crouch := 0.0
+var _crouch_v := 0.0
+var _stride_acc := 0.0
+var _stride_side := 1.0
+var _bob := 0.0
+var blade_glow := 0.0
+var blade_pos := Vector3.ZERO
+var blade_col := Color(0.62, 0.92, 1.0)
 
 
 func setup(m: Node) -> void:
@@ -207,12 +222,15 @@ func _attach_model(skin_name: String) -> void:
 			_skel = ch as Skeleton3D
 			break
 	_hand_bone = -1
+	_hips_bone = -1
 	if _skel != null:
 		_hand_bone = _skel.find_bone("hand_R")
+		_hips_bone = _skel.find_bone("hips")
 		if _hand_bone >= 0:
 			var rest_inv: Transform3D = _skel.get_bone_global_rest(_hand_bone).affine_inverse()
 			_tip_local = rest_inv * Vector3(-0.21, 0.0, 0.03)
 			_hilt_local = rest_inv * Vector3(-0.21, 0.80, 0.03)
+	_setup_cloth(skin_name)
 	_set_sword_in_hand(false)
 	if anim != null:
 		for nm in ["Idle", "Walk", "Run", "Meditate"]:
@@ -236,6 +254,18 @@ func _set_sword_in_hand(on: bool) -> void:
 
 
 func reset_run() -> void:
+	_vel = Vector3.ZERO
+	_vel_prev = Vector3.ZERO
+	_lean_p = 0.0
+	_lean_r = 0.0
+	_crouch = 0.0
+	_crouch_v = 0.0
+	_stride_acc = 0.0
+	_bob = 0.0
+	blade_glow = 0.0
+	if model != null and is_instance_valid(model):
+		model.rotation = Vector3.ZERO
+		model.position = Vector3.ZERO
 	hub_mode = false
 	meditating = false
 	hp_max = 100.0
@@ -444,6 +474,9 @@ func tick(dt: float) -> void:
 		return
 	if hub_mode:
 		_tick_hub(dt)
+		_tick_steps(dt)
+		_tick_cloth(dt)
+		_weight_shift(dt)
 		return
 	action_lock = maxf(0.0, action_lock - dt)
 	invuln_t = maxf(0.0, invuln_t - dt)
@@ -538,29 +571,186 @@ func tick(dt: float) -> void:
 		if meteor_t <= 0.0:
 			_cast_meteor()
 			meteor_t = meteor_every
-	_tick_trail()
+	_tick_trail(dt)
 	_update_anim()
+	_tick_steps(dt)
+	_tick_cloth(dt)
+	_weight_shift(dt)
 
 
 ## 3D 剑光拖尾：持剑挥砍（Attack1/2/3/Heavy）期间每帧沿 hand_R 骨骼取剑身内缘与剑尖世界坐标，
-## 剑意越满拖尾越金（0 层青白 → 3 层鎏金），不挥砍即停止采样让残影自然淡出
-func _tick_trail() -> void:
-	if trail == null or _skel == null or _hand_bone < 0 or not is_instance_valid(_skel):
+## 剑意越满拖尾越金（0 层青白 → 3 层鎏金），不挥砍即停止采样让残影自然淡出；
+## 同时输出剑身动态光（blade_pos / blade_col / blade_glow）给 main 的剑光点光源
+func _tick_trail(dt: float = 0.0) -> void:
+	if _skel == null or _hand_bone < 0 or not is_instance_valid(_skel):
+		blade_glow = maxf(0.0, blade_glow - 5.0 * maxf(dt, 0.016))
 		return
 	var swinging: bool = _sword_in_hand and not dead and (cur_anim == "Attack1" or cur_anim == "Attack2" or cur_anim == "Attack3" or cur_anim == "Heavy")
-	if not swinging:
-		trail.stop()
+	var holding: bool = _sword_in_hand and not dead and (cur_anim == "DrawSword" or cur_anim == "Sheathe" or cur_anim == "Cast")
+	if not swinging and not holding:
+		if trail != null:
+			trail.stop()
+		blade_glow = maxf(0.0, blade_glow - 5.0 * maxf(dt, 0.016))
 		return
 	var g: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_hand_bone)
 	var hilt: Vector3 = g * _hilt_local
 	var tip: Vector3 = g * _tip_local
-	var inner: Vector3 = hilt.lerp(tip, 0.12)
 	var col: Color = Color(0.62, 0.92, 1.0, 1.0)
 	if sword_charge >= 2:
 		col = Color(1.0, 0.84, 0.42, 1.0)
 	elif sword_charge == 1:
 		col = Color(0.82, 0.95, 1.0, 1.0)
-	trail.push_point(inner, tip, col)
+	blade_pos = hilt.lerp(tip, 0.72)
+	blade_col = col
+	blade_glow = 1.0 if swinging else 0.55
+	if not swinging:
+		if trail != null:
+			trail.stop()
+		return
+	if trail != null:
+		trail.push_point(hilt.lerp(tip, 0.12), tip, col)
+
+
+# ===========================================================================
+# P4 质感升级：布料模拟 / 重心转移 / 脚步扬尘
+# ===========================================================================
+func _setup_cloth(skin_name: String) -> void:
+	var c_root := Color(0.34, 0.06, 0.06)
+	var c_tip := Color(0.86, 0.18, 0.12)
+	if skin_name == "yanzhao":
+		c_root = Color(0.40, 0.08, 0.06)
+		c_tip = Color(0.96, 0.38, 0.16)
+	if cloth.is_empty():
+		for i in 2:
+			var rb := ClothRibbon.new()
+			rb.name = "ClothRibbon%d" % i
+			add_child(rb)
+			cloth.append(rb)
+	var phases := [0.0, 1.9]
+	for i in cloth.size():
+		var rb: ClothRibbon = cloth[i]
+		rb.style(c_root, c_tip, 0.30, 10, 0.155, 0.112, float(phases[i % 2]))
+		rb._ready_sim = false
+	# 钉点：上背肩胛两侧（仙侠披帛飘带从肩后垂下，跑动/出招时向后甩起，45° 镜头下清晰可见）
+	_clip_local.clear()
+	if _skel != null and _hips_bone >= 0:
+		var rest_inv: Transform3D = _skel.get_bone_global_rest(_hips_bone).affine_inverse()
+		_clip_local.append(rest_inv * Vector3(0.105, 1.40, -0.145))
+		_clip_local.append(rest_inv * Vector3(-0.105, 1.40, -0.145))
+	else:
+		_clip_local.append(Vector3(0.105, 1.40, -0.145))
+		_clip_local.append(Vector3(-0.105, 1.40, -0.145))
+
+
+func _cloth_tops() -> Array:
+	var out: Array = [Vector3.ZERO, Vector3.ZERO]
+	if _skel != null and _hips_bone >= 0 and is_instance_valid(_skel) and _clip_local.size() >= 2:
+		var g: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_hips_bone)
+		out[0] = g * (_clip_local[0] as Vector3)
+		out[1] = g * (_clip_local[1] as Vector3)
+	elif _clip_local.size() >= 2:
+		out[0] = global_transform * (_clip_local[0] as Vector3)
+		out[1] = global_transform * (_clip_local[1] as Vector3)
+	return out
+
+
+func _tick_cloth(dt: float) -> void:
+	if cloth.is_empty() or dt <= 0.0:
+		return
+	var tops := _cloth_tops()
+	var body_c := Vector3(position.x, 0.95, position.z)
+	var t: float = main.game_time if main != null else 0.0
+	var back: Vector3 = -face_dir if face_dir.length() > 0.01 else Vector3(0.0, 0.0, -1.0)
+	for r in cloth:
+		var rb: ClothRibbon = r
+		if not is_instance_valid(rb):
+			continue
+		if not rb._ready_sim:
+			rb.reset_to(tops[0], tops[1], back)
+		rb.simulate(dt, tops[0], tops[1], body_c, 0.25, _vel, t)
+
+
+## 布料冲量：出招/闪避/受击时给飘带一个瞬时加速度（衰减很快，像被动作甩出去）
+func _cloth_kick(v: Vector3) -> void:
+	for r in cloth:
+		if is_instance_valid(r):
+			(r as ClothRibbon).kick(v * 22.0)
+
+
+## 脚步事件：按行走距离/步幅触发（慢走短步幅、奔跑长步幅），每次落脚 → 扬尘 + 尘印；返回是否落脚
+func _tick_steps(dt: float) -> void:
+	var spd := _vel.length()
+	if spd < 0.75 or dt <= 0.0 or dash_active > 0.0:
+		return
+	var slen: float = 0.72 + 0.46 * clampf(spd / 6.4, 0.0, 1.0)
+	_stride_acc += spd * dt
+	if _stride_acc >= slen:
+		_stride_acc -= slen
+		_stride_side = -_stride_side
+		if main != null and main.vfx != null:
+			var right: Vector3 = face_dir.cross(Vector3.UP)
+			var fp: Vector3 = position + right * (0.10 * _stride_side) - face_dir * 0.10
+			main.vfx.footstep(fp, right * _stride_side, spd > WALK_MAX_SPEED and not hub_mode)
+
+
+## 重心转移：程序化体态层（叠在动捕之上）
+##  - 加速前倾 / 变向侧倾（加速度 → 躯干倾角，弹簧平滑）
+##  - 闪避/出拳蓄力的下蹲压重心（二阶弹簧回弹）
+##  - 换脚起伏（按步幅相位上下 + 左右微摆）, 贴地感与力量感来自这里
+func _weight_shift(dt: float) -> void:
+	if model == null or not is_instance_valid(model):
+		return
+	if dt <= 0.0:
+		return
+	var acc := (_vel - _vel_prev) / dt
+	_vel_prev = _vel
+	acc.y = 0.0
+	var spd := _vel.length()
+	var fwd := face_dir
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = Vector3(0.0, 0.0, 1.0)
+	fwd = fwd.normalized()
+	var right: Vector3 = fwd.cross(Vector3.UP)
+	var a_f: float = acc.dot(fwd)
+	var a_r: float = acc.dot(right)
+	var v_r: float = _vel.dot(right)
+	var spd_n: float = clampf(spd / 7.0, 0.0, 1.2)
+	var target_p: float = clampf(a_f * 0.016 + spd_n * 2.6, -9.0, 12.0)
+	var target_r: float = clampf(-a_r * 0.022 - v_r * 1.5, -11.0, 11.0)
+	_lean_p = lerpf(_lean_p, target_p, clampf(1.0 - exp(-9.0 * dt), 0.0, 1.0))
+	_lean_r = lerpf(_lean_r, target_r, clampf(1.0 - exp(-11.0 * dt), 0.0, 1.0))
+	# 下蹲：闪避中重心压低、出拳/突刺时蓄力下压、收招回弹
+	var target_c := 0.0
+	if dash_active > 0.0:
+		target_c = 0.95
+	elif action_lock > 0.0 and (cur_anim == "Punch1" or cur_anim == "Punch2" or cur_anim == "Kick3" or cur_anim == "Attack3" or cur_anim == "Attack1"):
+		target_c = 0.34
+	_crouch_v += ((target_c - _crouch) * 230.0 - _crouch_v * 21.0) * dt
+	_crouch = clampf(_crouch + _crouch_v * dt, -0.12, 1.25)
+	# 换脚起伏：步幅相位
+	var slen: float = 0.72 + 0.46 * clampf(spd / 6.4, 0.0, 1.0)
+	var moving: bool = is_moving and spd > 0.55
+	var phase: float = _stride_acc / slen
+	var want_bob: float = (sin(phase * TAU) * clampf(spd / 5.5, 0.25, 1.0)) if moving else 0.0
+	_bob = lerpf(_bob, want_bob, clampf(1.0 - exp(-16.0 * dt), 0.0, 1.0))
+	model.rotation = Vector3(deg_to_rad(_lean_p), 0.0, deg_to_rad(_lean_r))
+	var sway: float = sin(phase * TAU) * 0.024 * clampf(spd / 5.5, 0.0, 1.0) if moving else 0.0
+	model.position = Vector3(sway, -_crouch * 0.10 - _bob * 0.026, 0.0)
+
+
+func _reset_weight() -> void:
+	_vel_prev = Vector3.ZERO
+	_lean_p = 0.0
+	_lean_r = 0.0
+	_crouch = 0.0
+	_crouch_v = 0.0
+	_stride_acc = 0.0
+	_bob = 0.0
+	blade_glow = 0.0
+	if model != null and is_instance_valid(model):
+		model.rotation = Vector3.ZERO
+		model.position = Vector3.ZERO
 
 
 func _tick_hub(dt: float) -> void:
@@ -747,6 +937,9 @@ func _cast_fist_combo() -> void:
 		lunge_dir = face_dir
 		lunge_speed = 6.0 if step == 0 else 7.6
 		_schedule_hit(float(FIST_HIT_DELAY[step]), _fist_hit_punch.bind(step, base_dmg))
+	# 出拳甩动腰后飘带（左右手交替 → 飘带反向甩）
+	var rgt: Vector3 = face_dir.cross(Vector3.UP)
+	_cloth_kick(-face_dir * 1.1 + Vector3(0.0, 0.65, 0.0) + rgt * (0.6 if step == 1 else -0.5))
 
 
 func _schedule_hit(delay: float, cb: Callable) -> void:
@@ -785,6 +978,7 @@ func _cast_sword_combo() -> void:
 	atk_idx = (atk_idx + 1) % 3
 	atk_chain_t = 1.05
 	sword_stance_t = minf(SWORD_STANCE_TIME + 2.0, sword_stance_t + 0.5)
+	_cloth_kick(-face_dir * 1.5 + Vector3(0.0, 0.7, 0.0) + face_dir.cross(Vector3.UP) * (0.7 if step == 1 else -0.7))
 	var base_dmg: float = atk_dmg * qi_mult * mult()
 	if step == 2:
 		# 第三段 · 突刺：前冲 + 高伤 + 长刀光
@@ -949,6 +1143,7 @@ func _cast_dash(mv: Vector3) -> void:
 	main.sfx("sfx_dash", 0.7)
 	main.vfx.flip(14, position + Vector3(0, 0.9, 0), 2.2, true, Color(0.75, 0.96, 1.0, 0.9), 40.0)
 	main.vfx.slash_arc(position, dash_dir, 2.2, 190.0, Color(0.62, 0.9, 1.0), 0.0, 0.26)
+	_cloth_kick(Vector3(0.0, 0.9, 0.0) - dash_dir * 2.4)
 
 
 func _dash_hit_enemies() -> void:
@@ -997,6 +1192,7 @@ func take_damage(amount: float, _from_pos: Vector3 = Vector3.ZERO) -> void:
 	if total > 0.0:
 		hp -= total
 	main.vfx.float_text(position + Vector3(0, 1.2, 0), "-%d" % int(round(total)), Color("ff7a6a"), 0.95, true)
+	_cloth_kick(-face_dir * 1.3 + Vector3(0.0, 0.4, 0.0))
 	main.vfx.spark(position + Vector3(0, 1.1, 0), Color(1.0, 0.45, 0.35, 0.95), 10, 5.5, 0.35, 0.24, main.vfx.spr("star"))
 	main.vfx.ember_burst(position + Vector3(0, 0.6, 0), Color(1.0, 0.35, 0.3), 6, 3.0)
 	if thorns > 0.0:
@@ -1030,6 +1226,7 @@ func _die() -> void:
 		anim.speed_scale = 1.0
 		anim.play("Death", 0.1, 1.0)
 	cur_anim = "Death"
+	_reset_weight()
 	died.emit()
 
 

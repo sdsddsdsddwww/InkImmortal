@@ -10,6 +10,7 @@ class_name InkArena
 const MODEL_DIR := "res://assets/models/"
 const TEX := "res://assets/textures/"
 const LIGHT := "res://assets/textures/light/"   # 光影分层贴图（法线 / 光池 / 光柱 / 雾带 / 重打光云海）
+const VFX_PACK := "res://assets/vfx/pack/"
 const PLAY_RADIUS := 13.4
 
 const HUB_POINTS := {
@@ -52,6 +53,7 @@ var biome := "hub"
 var _scenes: Dictionary = {}
 var _flicker: Array = []
 var _fog_mist: Array = []
+var _roam: Dictionary = {}
 var _t := 0.0
 
 
@@ -69,6 +71,22 @@ func _process(delta: float) -> void:
 		var n = m["n"]
 		if is_instance_valid(n):
 			n.position.x += sin(_t * 0.21 + float(m.get("ph", 0.0))) * delta * 0.45
+	# 动态光影：巡游引魂灯（光源 + 灯体 + 拖尾光尘）沿李萨如轨迹在场内游走
+	if not _roam.is_empty():
+		var nd = _roam.get("node", null)
+		if is_instance_valid(nd):
+			var sp: float = float(_roam.get("speed", 0.5))
+			var c: Vector3 = _roam["center"]
+			var rx: float = float(_roam.get("rx", 7.0))
+			var rz: float = float(_roam.get("rz", 6.0))
+			var hh: float = float(_roam.get("h", 2.6))
+			var tt: float = _t * sp
+			var pos := Vector3(c.x + cos(tt) * rx, hh + 0.32 * sin(tt * 2.3 + 0.7), c.z + sin(tt * 1.37) * rz)
+			nd.position = pos
+			var li2 = _roam.get("light", null)
+			if is_instance_valid(li2):
+				var e0: float = float(_roam.get("energy", 1.6))
+				li2.light_energy = e0 * (0.86 + 0.1 * sin(_t * 6.3) + 0.06 * sin(_t * 17.1))
 
 
 # ===========================================================================
@@ -279,9 +297,151 @@ func _smoke_at(pos: Vector3, color: Color, amount: int = 8, life: float = 4.0, s
 func _clear() -> void:
 	_flicker.clear()
 	_fog_mist.clear()
+	_roam = {}
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
+
+
+# ===========================================================================
+# P4 质感升级：混合材质 / 置换贴图 / 巡游引魂灯 / 飘动旗幡
+# ===========================================================================
+## 混合材质球：albedo_a（石板）+ albedo_b（青苔泥垢）三向投影混合；disp_tex 驱动置换与积水/凹凸
+func _blend_mat(tint_a: Color, tint_b: Color, puddle: float = 1.0, grime_y: float = 99.0, disp_amp: float = 0.0, tile: float = 0.115, base_rough: float = 0.84, grime_scale: float = 0.62) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/surface_blend.gdshader")
+	m.set_shader_parameter("albedo_a", FxUtil.tex(TEX + "stone_floor.png"))
+	m.set_shader_parameter("albedo_b", FxUtil.tex(LIGHT + "moss_dirt.png"))
+	m.set_shader_parameter("disp_tex", FxUtil.tex(LIGHT + "floor_disp.png"))
+	m.set_shader_parameter("tint_a", tint_a)
+	m.set_shader_parameter("tint_b", tint_b)
+	m.set_shader_parameter("puddle_amount", puddle)
+	m.set_shader_parameter("grime_y", grime_y)
+	m.set_shader_parameter("disp_amp", disp_amp)
+	m.set_shader_parameter("tile", tile)
+	m.set_shader_parameter("base_rough", base_rough)
+	m.set_shader_parameter("grime_scale", grime_scale)
+	return m
+
+
+## 极坐标细分圆盘（环 × 扇区）：给置换贴图足够的顶点去雕刻石板起伏（圆柱顶盖只有一圈顶点，无法置换）
+func _displaced_disc(radius: float, rings: int, segs: int, y: float, mat: Material) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	verts.resize((rings + 1) * (segs + 1))
+	norms.resize((rings + 1) * (segs + 1))
+	for r in rings + 1:
+		var rr: float = radius * float(r) / float(rings)
+		for s in segs + 1:
+			var a: float = TAU * float(s) / float(segs)
+			var i := r * (segs + 1) + s
+			verts[i] = Vector3(cos(a) * rr, y, sin(a) * rr)
+			norms[i] = Vector3.UP
+	for r in rings:
+		for s in segs:
+			var i0 := r * (segs + 1) + s
+			var i1 := i0 + 1
+			var i2 := i0 + segs + 1
+			var i3 := i2 + 1
+			idx.append(i0)
+			idx.append(i1)
+			idx.append(i2)
+			idx.append(i1)
+			idx.append(i3)
+			idx.append(i2)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.name = "DisplacedFloor"
+	mi.mesh = am
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(mi)
+	return mi
+
+
+## 巡游引魂灯：会走的动态光源（自带发光灯体 + 光晕 + 拖尾光尘），沿场内李萨如轨迹缓慢游走
+func _roam_glow(color: Color, center: Vector3, rx: float = 7.0, rz: float = 6.0, h: float = 2.7, speed: float = 0.5, energy: float = 1.7, rng: float = 10.5) -> void:
+	var node := Node3D.new()
+	node.name = "RoamLantern"
+	add_child(node)
+	node.position = center + Vector3(rx, h, 0.0)
+	var sm := SphereMesh.new()
+	sm.radius = 0.13
+	sm.height = 0.3
+	sm.radial_segments = 14
+	sm.rings = 7
+	var mi := MeshInstance3D.new()
+	mi.mesh = sm
+	var mm := StandardMaterial3D.new()
+	mm.albedo_color = Color(0.06, 0.05, 0.07)
+	mm.emission_enabled = true
+	mm.emission = color
+	mm.emission_energy_multiplier = 3.2
+	mm.roughness = 0.4
+	mi.material_override = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(mi)
+	var halo := FxUtil.billboard(TEX + "soft_circle.png", Color(color.r, color.g, color.b, 0.72), 1.5, true)
+	node.add_child(halo)
+	var core := FxUtil.billboard(TEX + "soft_circle.png", Color(1.0, 0.96, 0.9, 0.9), 0.5, true)
+	node.add_child(core)
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = rng
+	l.omni_attenuation = 1.5
+	l.shadow_enabled = false
+	node.add_child(l)
+	l.position = Vector3(0.0, 0.1, 0.0)
+	# 拖尾光尘（粒子系统跟着灯走）
+	var trail := CPUParticles3D.new()
+	trail.amount = 14
+	trail.lifetime = 1.4
+	trail.preprocess = 1.2
+	trail.local_coords = false
+	trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	trail.emission_sphere_radius = 0.12
+	trail.direction = Vector3.DOWN
+	trail.spread = 60.0
+	trail.gravity = Vector3(0.0, -0.3, 0.0)
+	trail.initial_velocity_min = 0.05
+	trail.initial_velocity_max = 0.3
+	trail.scale_amount_min = 0.08
+	trail.scale_amount_max = 0.2
+	trail.mesh = _particle_quad(FxUtil.SPR_DIR + "sparkle_a.png", true, true)
+	trail.color = Color(color.r, color.g, color.b, 0.8)
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(trail)
+	_roam = {"node": node, "light": l, "center": center, "rx": rx, "rz": rz, "h": h, "speed": speed, "energy": energy}
+
+
+## 飘动旗幡（顶点着色器摆动布面 + 金边 + 流苏感下摆），挂在牌坊/墙檐两侧
+func _banner(pos: Vector3, size: Vector2, color: Color, trim: Color, rot_y: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = size
+	pm.subdivide_width = 6
+	pm.subdivide_depth = 14
+	mi.mesh = pm
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/banner_wind.gdshader")
+	sm.set_shader_parameter("cloth_color", color)
+	sm.set_shader_parameter("trim_color", trim)
+	sm.set_shader_parameter("wind_amp", 0.16)
+	sm.set_shader_parameter("wind_speed", 1.7)
+	mi.material_override = sm
+	mi.position = pos
+	mi.rotation_degrees = Vector3(-90.0, rot_y, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
 
 
 # ===========================================================================
@@ -292,7 +452,10 @@ func _build_platform(floor_tint: Color, rim_col: Color, skirt_col: Color, sea_ti
 	# 大平台（半径 23.2m）：竞技场方形围墙落在平台之内，镜头 45° 拉远后仍能看到墙外云海与远山
 	_cylinder(23.5, 22.3, 1.5, Vector3(0, -0.95, 0), _flat_mat(rim_col, 1.0), 56)
 	_cylinder(22.3, 2.0, 9.0, Vector3(0, -6.7, 0), _flat_mat(skirt_col, 1.0), 24)
-	# 石地：反照率 + 法线层（由石地贴图烘焙的砖缝凹凸）+ 稍低粗糙度，让月光/火光在石面上打出高光与阴影
+	# 石地（P4 升级）：
+	#  底层 = 原圆柱石地（法线贴图 + 受光材质，留作垫层，避免置换盘边缘漏光/穿帮）
+	#  顶层 = 极坐标细分圆盘 + 混合材质着色器：石板 × 青苔泥垢（世界空间 fbm 混合）
+	#         + 置换贴图（顶点起伏 + 程序化凹凸法线）+ 积水洼（低粗糙度湿石反光）
 	var fm := _tex_mat(TEX + "stone_floor.png", floor_tint, false, false, 4.0)
 	fm.normal_enabled = true
 	fm.normal_texture = FxUtil.tex(LIGHT + "stone_floor_n.png")
@@ -300,8 +463,12 @@ func _build_platform(floor_tint: Color, rim_col: Color, skirt_col: Color, sea_ti
 	fm.roughness = 0.74
 	fm.metallic_specular = 0.5
 	fm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	var floor_mi := _cylinder(23.3, 23.3, 0.5, Vector3(0, floor_y, 0), fm, 64)
+	var floor_mi := _cylinder(23.3, 23.3, 0.5, Vector3(0, floor_y - 0.16, 0), fm, 64)
 	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	# 顶层反照率 = floor_tint / 石板平均亮度(0.78)，保证和原色调一致；苔垢层偏暗青绿
+	var tint_a := Color(floor_tint.r / 0.78, floor_tint.g / 0.78, floor_tint.b / 0.80)
+	var floor_mat := _blend_mat(tint_a, Color(0.62, 0.74, 0.58), 1.0, 99.0, 0.125, 0.115, 0.80, 0.66)
+	_displaced_disc(23.3, 38, 84, floor_y + 0.245, floor_mat)
 
 	# 远景云海：AI 夜景重打光绘景（自发光，色调由 sea_tint 控制，雾会把远处压进夜色）
 	var sea := MeshInstance3D.new()
@@ -382,6 +549,9 @@ func _build_walls(half: float, wall_h: float, wall_col: Color, cap_col: Color, a
 	var stone := _flat_mat(wall_col, 0.97)
 	var stone_d := _flat_mat(wall_col.darkened(0.30), 1.0)
 	var stone_l := _flat_mat(cap_col, 0.93)
+	# 墙体主面：混合材质（石块 × 青苔泥垢，青苔从墙脚 grime_y 处往上爬 + 湿痕），比纯色 box 有肌理层次
+	var wall_tint := Color(wall_col.r / 0.78, wall_col.g / 0.78, wall_col.b / 0.80)
+	var stone_wall := _blend_mat(wall_tint, Color(0.66, 0.80, 0.62), 0.0, 1.15, 0.0, 0.26, 0.95, 0.85)
 	var span := half * 2.0
 	var H := wall_h
 	for sd in sides:
@@ -389,11 +559,11 @@ func _build_walls(half: float, wall_h: float, wall_col: Color, cap_col: Color, a
 		var sign := -1.0 if (sd == "N" or sd == "W") else 1.0
 		# 墙体 + 墙基 + 压顶
 		if horiz:
-			_box(Vector3(span + 1.0, H, 1.0), Vector3(0.0, H * 0.5, sign * half), stone)
+			_box(Vector3(span + 1.0, H, 1.0), Vector3(0.0, H * 0.5, sign * half), stone_wall)
 			_box(Vector3(span + 1.6, 0.6, 1.45), Vector3(0.0, 0.3, sign * half), stone_d)
 			_box(Vector3(span + 1.4, 0.3, 1.3), Vector3(0.0, H + 0.15, sign * half), stone_l)
 		else:
-			_box(Vector3(1.0, H, span + 1.0), Vector3(sign * half, H * 0.5, 0.0), stone)
+			_box(Vector3(1.0, H, span + 1.0), Vector3(sign * half, H * 0.5, 0.0), stone_wall)
 			_box(Vector3(1.45, 0.6, span + 1.6), Vector3(sign * half, 0.3, 0.0), stone_d)
 			_box(Vector3(1.3, 0.3, span + 1.4), Vector3(sign * half, H + 0.15, 0.0), stone_l)
 		# 壁柱（7 根，向场内凸出）+ 柱顶 + 壁灯火焰
@@ -596,6 +766,11 @@ func build_hub() -> void:
 	_ground_mist(Color(0.50, 0.60, 1.0), 0.15, 3)
 	_mist_walls(Color(0.42, 0.52, 0.95), 0.24)
 
+	# P4 动态光影：巡游引魂灯（会走的点光源 + 拖尾光尘）；牌坊两侧飘动旗幡（顶点风摆布料）
+	_roam_glow(Color(0.56, 0.84, 1.0), Vector3(0.0, 0.0, -1.5), 7.6, 5.6, 2.9, 0.42, 1.8, 11.0)
+	_banner(Vector3(-2.35, 4.0, -10.4), Vector2(0.95, 2.3), Color(0.36, 0.07, 0.07), Color(0.86, 0.70, 0.38), 0.0)
+	_banner(Vector3(2.35, 4.0, -10.4), Vector2(0.95, 2.3), Color(0.36, 0.07, 0.07), Color(0.86, 0.70, 0.38), 0.0)
+
 	# ---- WorkBuddy《九泉引灯录》归宿：墙外云海上的「归墟门庭」（雕龙石门大殿 + 水榭 + 渡船 + 石灯 + 彼岸花）----
 	_place("scene_guixu.glb", Vector3(0.0, 1.1, -20.6), 0.0, 1.95)
 	_place("scene_guixu.glb", Vector3(-11.6, 0.8, -18.4), -16.0, 0.95)
@@ -662,6 +837,11 @@ func _build_bagua() -> void:
 	# 光影分层：近地妖雾带 + 墙外紫雾
 	_ground_mist(Color(0.56, 0.44, 1.0), 0.16, 3)
 	_mist_walls(Color(0.52, 0.40, 0.98), 0.24)
+	# P4 动态光影 / 旗幡 / 余烬粒子
+	_roam_glow(Color(0.68, 0.50, 1.0), Vector3(0.0, 0.0, -1.2), 7.2, 5.6, 2.9, 0.5, 1.7, 11.0)
+	_banner(Vector3(-7.4, 2.05, -14.86), Vector2(1.0, 1.9), Color(0.20, 0.13, 0.34), Color(0.74, 0.62, 0.98), 0.0)
+	_banner(Vector3(7.4, 2.05, -14.86), Vector2(1.0, 1.9), Color(0.20, 0.13, 0.34), Color(0.74, 0.62, 0.98), 0.0)
+	_motes(VFX_PACK + "slash_ember.png", Color(1.0, 0.64, 0.34, 0.9), true, 16, 6.0, Vector3(12.0, 0.4, 8.0), Vector3(0.0, 1.0, 0.0), Vector3.UP, 30.0, 0.3, 0.9, 0.10, 0.2, Vector3(0.2, 0.8, 0.1))
 	# ---- WorkBuddy《九泉引灯录》：墙外悬空「星槎玉京」（白玉台 / 牌坊 / 钟亭 / 星槎 / 云松）----
 	_place("scene_yujing.glb", Vector3(0.0, 2.4, -22.2), 0.0, 1.85)
 	_place("scene_yujing.glb", Vector3(-12.6, 1.8, -19.8), 14.0, 0.85)
@@ -705,6 +885,11 @@ func _build_bamboo() -> void:
 	# 光影分层：竹林青雾带 + 墙外赤月雾（青与红对冲）
 	_ground_mist(Color(0.32, 0.90, 0.76), 0.15, 3)
 	_mist_walls(Color(0.80, 0.32, 0.36), 0.22)
+	# P4 动态光影 / 旗幡 / 漫天落叶粒子
+	_roam_glow(Color(0.52, 1.0, 0.74), Vector3(0.0, 0.0, -0.6), 7.6, 6.0, 2.6, 0.46, 1.7, 11.0)
+	_banner(Vector3(-7.4, 1.95, -14.86), Vector2(1.0, 1.8), Color(0.07, 0.19, 0.16), Color(0.50, 0.92, 0.76), 0.0)
+	_banner(Vector3(7.4, 1.95, -14.86), Vector2(1.0, 1.8), Color(0.07, 0.19, 0.16), Color(0.50, 0.92, 0.76), 0.0)
+	_motes(VFX_PACK + "slash_petal.png", Color(0.96, 0.44, 0.36, 0.92), false, 24, 11.0, Vector3(15.0, 0.5, 10.0), Vector3(0.0, 8.2, -1.0), Vector3(0.35, -1.0, 0.12), 24.0, 0.4, 1.2, 0.14, 0.28, Vector3(0.35, -1.05, 0.2))
 	# ---- WorkBuddy《九泉引灯录》：墙外「黄泉芦野」（石碑群 / 石拱桥 / 垂柳 / 芦草 / 提灯 / 鬼火）----
 	_place("scene_huangquan.glb", Vector3(-0.8, 0.7, -20.2), 8.0, 1.9)
 	_place("scene_huangquan.glb", Vector3(-11.8, 0.4, -17.8), 24.0, 0.9)
@@ -749,6 +934,11 @@ func _build_palace() -> void:
 	# 光影分层：殿内赤雾带 + 墙外血雾
 	_ground_mist(Color(0.98, 0.34, 0.26), 0.16, 3)
 	_mist_walls(Color(0.92, 0.28, 0.22), 0.23)
+	# P4 动态光影 / 旗幡 / 赤色残瓣粒子
+	_roam_glow(Color(1.0, 0.44, 0.30), Vector3(0.0, 0.0, -1.0), 7.0, 5.6, 3.0, 0.54, 1.8, 11.5)
+	_banner(Vector3(-7.4, 2.2, -14.86), Vector2(1.0, 2.0), Color(0.32, 0.07, 0.07), Color(0.92, 0.74, 0.42), 0.0)
+	_banner(Vector3(7.4, 2.2, -14.86), Vector2(1.0, 2.0), Color(0.32, 0.07, 0.07), Color(0.92, 0.74, 0.42), 0.0)
+	_motes(VFX_PACK + "slash_petal.png", Color(0.95, 0.30, 0.24, 0.9), false, 20, 10.0, Vector3(14.0, 0.5, 9.0), Vector3(0.0, 8.6, -1.0), Vector3(0.32, -1.0, 0.12), 24.0, 0.4, 1.1, 0.13, 0.26, Vector3(0.3, -1.0, 0.18))
 	# ---- WorkBuddy《九泉引灯录》：墙外「骨瓷窑坊」（红柱瓦檐厂房 / 陶窑 / 陶俑架 / 熔炉）----
 	_place("scene_yaofang.glb", Vector3(0.0, 0.9, -23.0), 0.0, 2.1)
 	_place("scene_yaofang.glb", Vector3(-12.8, 0.3, -19.2), 26.0, 0.95)

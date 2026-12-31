@@ -6,7 +6,7 @@ extends Node3D
 
 const ARENA_LIMIT := 13.6
 const CN_NUM := ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
-const HUB_SPAWN := Vector3(0.0, 0.0, 3.4)
+const HUB_SPAWN := Vector3(0.0, 0.0, 0.9)
 ## 哈迪斯式 45° 斜角俯视机位：水平半径 R（沿 +X+Z 45° 方向）+ 高度 H，俯角 = atan(H/R)
 const CAM_BATTLE_R := 15.6     # 战斗：俯角 ≈ 43°
 const CAM_BATTLE_H := 14.6
@@ -126,6 +126,7 @@ var cam: Camera3D = null
 var sun: DirectionalLight3D = null
 var fill_light: DirectionalLight3D = null
 var hero_light: OmniLight3D = null
+var blade_light: OmniLight3D = null
 var env: Environment = null
 var audio_players: Array = []
 
@@ -404,6 +405,17 @@ func _build_world() -> void:
 	hero_light.shadow_enabled = false
 	add_child(hero_light)
 
+	# 剑身动态光：随剑势在剑尖处游走（挥砍/拔剑/收剑时亮起，剑意越满越金），把周围石地与墙体刷亮
+	blade_light = OmniLight3D.new()
+	blade_light.name = "BladeLight"
+	blade_light.light_color = Color(0.62, 0.92, 1.0)
+	blade_light.light_energy = 0.0
+	blade_light.omni_range = 7.2
+	blade_light.omni_attenuation = 1.6
+	blade_light.shadow_enabled = false
+	blade_light.visible = false
+	add_child(blade_light)
+
 	# --- audio pool ---
 	for i in 14:
 		var ap := AudioStreamPlayer.new()
@@ -492,7 +504,16 @@ func _update_hero_light(_dt: float) -> void:
 	hero_light.position = Vector3(p.x + 0.7, 2.35, p.z + 1.05)
 	var flick := 0.92 + 0.08 * sin(game_time * 6.5) + 0.04 * sin(game_time * 17.0)
 	hero_light.light_energy = (2.15 if state == "hub" or state == "story" else 1.95) * flick
-	hero_light.visible = (state != "menu" and state != "result") and hero.visible
+	var shown: bool = (state != "menu" and state != "result") and hero.visible
+	hero_light.visible = shown
+	# 剑身动态光
+	if blade_light != null:
+		var bg: float = hero.blade_glow if hero != null else 0.0
+		blade_light.visible = shown and bg > 0.02
+		if blade_light.visible:
+			blade_light.position = hero.blade_pos
+			blade_light.light_color = hero.blade_col
+			blade_light.light_energy = 5.4 * bg * (0.9 + 0.1 * sin(game_time * 22.0))
 
 
 func _update_aim() -> void:

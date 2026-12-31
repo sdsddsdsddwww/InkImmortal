@@ -376,6 +376,13 @@ func add_card(kind: String, pos: Vector3, dir: Vector3 = Vector3.ZERO, size: flo
 ## 重击落点冲击：白色闪核 + 地面环 + 放射火花 + 余烬
 func impact(pos: Vector3, dir: Vector3 = Vector3.ZERO, color: Color = Color(1.0, 0.9, 0.72), big: bool = false) -> void:
 	var s: float = 1.55 if big else 1.05
+	# 动态光影：命中瞬间在落点打一盏短促闪灯，把周围石地/墙体照亮一帧
+	flash_light(pos + Vector3(0.0, 1.1, 0.0), color, 4.4 if big else 2.5, 9.0 if big else 6.5, 0.2)
+	# 表面附着：拳脚/刀剑落点在地面留下墨渍或裂纹（渐隐）
+	if big:
+		ground_decal("crack", pos, 2.0, rng.randf_range(0.0, 360.0), Color(0.92, 0.88, 0.84, 0.9), 2.6, false)
+	else:
+		ground_decal("ink", pos, 1.15, rng.randf_range(0.0, 360.0), Color(0.10, 0.09, 0.13, 0.66), 5.0, false)
 	flip(7, pos + Vector3(0.0, 0.95, 0.0), 2.2 * s, true, Color(color.r, color.g, color.b, 0.95), 48.0)
 	var core := FxUtil.billboard(TEX + "soft_circle.png", Color(1.0, 0.97, 0.92, 0.95), 1.9 * s, true)
 	add_child(core)
@@ -502,6 +509,7 @@ func dash_trail(pos: Vector3, tint: Color = Color(0.55, 0.9, 0.98)) -> void:
 	flip(14, pos + Vector3(0, 0.9, 0), 1.8, true, Color(tint.r, tint.g, tint.b, 0.75), 48.0, 0.6)
 	spark(pos + Vector3(0, 0.9, 0), Color(tint.r, tint.g, tint.b, 0.9), 5, 2.8, 0.3, 0.22, spr("sparkle"), true, 1.0)
 	ember_burst(pos + Vector3(0, 0.5, 0), tint, 3, 1.6)
+	dust_wave(pos, Color(0.6, 0.66, 0.7, 0.42), 1.7, 0.36)
 
 
 func heal_burst(pos: Vector3) -> void:
@@ -539,6 +547,10 @@ func thunder_strike(pos: Vector3, radius: float, gold: Color = Color(1.0, 0.85, 
 	spark(pos + Vector3(0, 0.6, 0), Color(1.0, 0.9, 0.6, 0.95), 22, 10.0, 0.5, 0.3, spr("star"))
 	spark(pos + Vector3(0, 0.4, 0), Color(0.7, 0.96, 1.0, 0.95), 10, 7.0, 0.45, 0.24, spr("sparkle"))
 	ember_burst(pos + Vector3(0, 0.3, 0), Color(1.0, 0.8, 0.45), 14, 4.5)
+	# 天雷落点：焦痕裂纹贴地附着 + 大范围闪灯（照亮整个战场一瞬）
+	ground_decal("burn", pos, radius * 2.6, rng.randf_range(0.0, 360.0), Color(1.0, 0.92, 0.78, 0.95), 4.5, false)
+	ground_decal("crack", pos, radius * 2.1, rng.randf_range(0.0, 360.0), Color(1.0, 0.94, 0.86, 0.85), 3.4, false)
+	flash_light(pos + Vector3(0.0, 2.6, 0.0), Color(1.0, 0.9, 0.62), 11.0, 18.0, 0.4)
 
 
 func boss_slam(pos: Vector3, radius: float) -> void:
@@ -555,6 +567,9 @@ func boss_slam(pos: Vector3, radius: float) -> void:
 	spark(pos + Vector3(0, 0.6, 0), Color(1.0, 0.75, 0.45, 0.95), 26, 11.0, 0.55, 0.34, spr("star"))
 	ink_drops(pos + Vector3(0, 0.6, 0), 16, 0.42, 8.0)
 	ember_burst(pos + Vector3(0, 0.4, 0), Color(1.0, 0.55, 0.25), 22, 6.5)
+	flash_light(pos + Vector3(0.0, 1.6, 0.0), Color(1.0, 0.72, 0.42), 8.0, 14.0, 0.32)
+	ground_decal("crack", pos, radius * 2.3, rng.randf_range(0.0, 360.0), Color(1.0, 0.86, 0.74, 0.92), 6.0, false)
+	dust_wave(pos, Color(0.62, 0.5, 0.42, 0.5), radius * 2.6, 0.55)
 
 
 func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
@@ -586,6 +601,7 @@ func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
 	flip(2, pos + Vector3(0, 0.8, 0), 2.7, false, Color(0.20, 0.17, 0.24, 0.9), 36.0)
 	flip(3, pos + Vector3(0, 0.7, 0), 2.1, false, Color(0.34, 0.30, 0.4, 0.6), 40.0)
 	play_ink_splash(pos)
+	ground_decal("ink", pos, 2.4, rng.randf_range(0.0, 360.0), Color(0.09, 0.085, 0.11, 0.78), 7.0, false)
 	spark(pos + Vector3(0, 0.9, 0), fleck, 8, 6.0, 0.45, 0.26, spr("star"))
 	ink_drops(pos + Vector3(0, 0.8, 0), 9, 0.34, 6.0)
 	ember_burst(pos + Vector3(0, 0.6, 0), fleck, 6, 3.0)
@@ -594,3 +610,89 @@ func death_burst(pos: Vector3, kind: String, is_boss: bool = false) -> void:
 func play_ink_splash(pos: Vector3) -> void:
 	# tiny extra ink puff near the ground
 	spark(pos + Vector3(0, 0.2, 0), Color(0.12, 0.10, 0.16, 0.9), 6, 3.0, 0.5, 0.5, TEX + "ink_splat.png", false, -2.0)
+
+
+# ===========================================================================
+# 动态光影 · 瞬时闪灯（命中 / 天雷 / 重击 / 砸地）
+# ===========================================================================
+func flash_light(pos: Vector3, color: Color, energy: float = 5.0, rng_range: float = 9.0, dur: float = 0.22) -> void:
+	if get_child_count() > 560:
+		return
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = rng_range
+	l.omni_attenuation = 1.7
+	l.shadow_enabled = false
+	add_child(l)
+	l.global_position = pos
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(l.queue_free)
+
+
+# ===========================================================================
+# 表面附着 · 贴地贴花（GL Compatibility 无 Decal 节点 → 贴地 quad 贴花池，随时间淡出）
+#   kind: crack(裂纹) burn(余烬焦痕) ink(墨渍) ink_pack(墨爆) soft(尘印) ring(光环) dust(尘浪)
+# ===========================================================================
+const DECAL_DIR := {
+	"crack": PACK_DIR + "melee_ground_crack.png",
+	"burn": REAL_DIR + "real_ember_cracks.png",
+	"ink": TEX + "ink_splat.png",
+	"ink_pack": PACK_DIR + "melee_ink_splat.png",
+	"soft": TEX + "soft_circle.png",
+	"ring": TEX + "glow_ring.png",
+	"dust": PACK_DIR + "melee_dust_dash.png",
+}
+var _decals: Array = []
+
+
+func ground_decal(kind: String, pos: Vector3, size: float = 1.6, rot_deg: float = 0.0, color: Color = Color.WHITE, life: float = 2.4, additive: bool = false) -> MeshInstance3D:
+	if not DECAL_DIR.has(kind):
+		return null
+	while _decals.size() >= 16:
+		var old = _decals.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+	var q := FxUtil.ground_quad(str(DECAL_DIR[kind]), color, Vector2(size, size), additive, rot_deg)
+	q.material_override = q.material_override.duplicate()   # 独立材质才能单独淡出，不污染缓存
+	q.position = Vector3(pos.x, 0.058 + randf() * 0.006, pos.z)
+	add_child(q)
+	_decals.append(q)
+	var m: StandardMaterial3D = q.material_override
+	var tw := q.create_tween()
+	tw.tween_interval(maxf(0.05, life * 0.45))
+	tw.tween_property(m, "albedo_color:a", 0.0, maxf(0.1, life * 0.55)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		_decals.erase(q)
+		if is_instance_valid(q):
+			q.queue_free())
+	return q
+
+
+# ===========================================================================
+# 粒子系统 · 脚步扬尘（落地尘印）/ 地面尘浪
+# ===========================================================================
+func footstep(pos: Vector3, side: Vector3 = Vector3.ZERO, running: bool = false, dust_col: Color = Color(0.66, 0.61, 0.54, 0.36)) -> void:
+	var p := Vector3(pos.x, 0.05, pos.z)
+	var sd := side
+	sd.y = 0.0
+	spark(p + Vector3(0.0, 0.05, 0.0), dust_col, 7 if running else 4, 1.9 if running else 1.2, 0.6, 0.46 if running else 0.32, TEX + "soft_circle.png", false, 0.25, 75.0, Vector3.UP + sd * 0.5)
+	if running:
+		spark(p + Vector3(0.0, 0.04, 0.0) - sd * 0.25, Color(1.0, 0.9, 0.68, 0.85), 3, 3.4, 0.24, 0.12, spr("sparkle"), true, -1.2, 60.0, -sd + Vector3(0.0, 0.6, 0.0))
+	# 表面附着：尘印（快步=扬尘印，慢走=淡鞋印）
+	ground_decal("soft", p - sd * 0.14, 0.66 if running else 0.44, rng.randf_range(0.0, 360.0), Color(0.56, 0.51, 0.45, 0.5 if running else 0.34), 2.2 if running else 1.5, false)
+
+
+func dust_wave(pos: Vector3, color: Color = Color(0.66, 0.60, 0.52, 0.52), size: float = 2.4, dur: float = 0.4) -> void:
+	var p := Vector3(pos.x, 0.07, pos.z)
+	var q := FxUtil.ground_quad(TEX + "glow_ring.png", color, Vector2(size * 0.45, size * 0.45), false, rng.randf_range(0.0, 360.0))
+	q.material_override = q.material_override.duplicate()
+	add_child(q)
+	q.position = p
+	var tw := q.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(q, "scale", Vector3(size, size, 1.0), dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(q.material_override, "albedo_color:a", 0.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(q.queue_free)
+	spark(p + Vector3(0.0, 0.08, 0.0), color, 12, size * 1.3, dur + 0.18, 0.5, TEX + "soft_circle.png", false, 0.45, 88.0, Vector3.UP)

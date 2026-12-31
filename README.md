@@ -195,6 +195,14 @@
      - `scene_huangquan.glb` 黄泉芦野（石碑群 + 碑顶青火、石拱桥、垂柳、芦草、暖黄提灯、青绿鬼火、纸钱）→ 血月竹林墙外；
      - `scene_yaofang.glb` 骨瓷窑坊（红柱瓦檐厂房 + 檐下青铜面具、两座陶窑炉火、陶俑架、三座熔炉 + 熔浆沟、货架陶罐、染缸）→ 妖将殿墙外（与赤雾同色系）。
    - 因 45° 斜俯视近景取景框盖不到 20 m 外，同步把四个场景墙外挡住远景的大块低模 `cloud.glb` 云团撤掉，让 WorkBuddy 巨型背景在牌坊北侧露出来；实机验收图见 `docs/shots/wb_*.png`（含 `wb_02_hub_yanzhao` / `wb_04_arena_bagua|bamboo|palace`）与 exe 实拍 `docs/shots/wb_exe_*.png`，抓图脚本 `tests/photo_workbuddy.gd`。
+10. **质感升级 · P4（混合材质 / 布料模拟 / 动态光影 / 粒子 / 表面附着 / 置换贴图 / 重心转移）**（2026-12-31）：
+   - **混合材质 + 置换贴图**：新着色器 `shaders/surface_blend.gdshader`（三向投影，`albedo_a=stone_floor.png` × `albedo_b=light/moss_dirt.png`，由 `light/floor_disp.png` 的 R 高度 / G 积水 / B 尘垢掩膜驱动；`disp_amp>0` 时按高度做顶点位移，并按高度梯度算程序化法线，积水处降粗糙度）。`tools/gen_surface_tex.py`（纯 Pillow，无 numpy）生成掩膜贴图；`arena.gd` 的 `_blend_mat()` / `_displaced_disc()` 把每个战斗平台/山门的石地换成一整块极坐标细分圆盘（38 环 × 84 扇区 = 3315 顶点，节点 `DisplacedFloor`，y 位移 ±0.05 m 石面起伏），底层保留原圆柱石地作垫层；`_build_walls()` 墙体主面也改用混合材质（青苔从墙脚向上爬）。
+   - **布料模拟**：`scripts/cloth_sim.gd`（`ClothRibbon`，Verlet 2 列 × 10 行、1/90 s 固定步长、4 轮约束、身体球碰撞、地面碰撞、双频阵风 + 恒定微风 `breeze`、出拳/挥剑/闪避/受击冲量 `kick()`）+ `shaders/cloth_ribbon.gdshader`（根→梢渐变、背光、梢部自发光）。主角云逸与晏昭各挂 2 条披帛飘带（钉在 hips 骨骼上背肩胛处，长约 1.1 m），跑动/出招/闪避时会向后甩卷。另有 `shaders/banner_wind.gdshader`（顶点风摆旗幡），`arena.gd: _banner()` 在山门牌坊两侧与三个战斗场景北墙挂旗幡（红底金边 / 随场景配色）。
+   - **动态光影**：`vfx.flash_light()` 瞬时 OmniLight（命中重击 4.4 / 普攻 2.5、天雷 11.0 / 18 m、Boss 砸地 8.0 / 14 m，自动衰减销毁）；`main.gd` 新增 `blade_light` 跟随剑身（挥砍时亮到 5.4、拔剑/蓄力 0.55、平时熄灭）；`arena.gd: _roam_glow()` 四场景各悬一盏「巡游引魂灯」（发光球 + 光晕 + OmniLight + 拖尾星屑，沿李萨如轨迹缓慢巡游呼吸：山门青蓝 / 八卦紫 / 竹林青 / 妖殿赤）。
+   - **粒子系统**：`vfx.footstep()`（脚步软圆尘团 + 快步星屑 + 尘印贴花，`hero.gd: _tick_steps()` 按行走距离/步幅触发）；`vfx.dust_wave()`（贴地扩张气浪 + 尘团，用于御风步、Boss 砸地）；三个战斗场景各有主题飘落粒子（竹叶 / 余烬）。
+   - **表面附着**：`vfx.ground_decal()` 地面贴花（上限 16 条，独立淡出）——拳脚/重击命中留墨渍（大命中留地裂）、天雷留焦痕 + 地裂、Boss 砸地留放射地裂、小妖死亡留墨团、脚步留尘印。
+   - **重心转移**：`hero.gd: _weight_shift()`——加速度驱动前倾/侧倾、闪避与出拳蓄力下蹲（二阶弹簧）、按步幅相位上下起伏与左右微摆，写到 `model.rotation/position`；与动画层的拔剑/出拳姿势叠加，角色有真实的压重心与回正。
+   - 自检 `tests/compile_check.gd`（脚本/着色器/贴图加载）、实机抓图 `tests/photo_p4.gd` → `docs/shots/p4_*.png`（20 张），smoke 新增 4 项 P4 断言（`passes=160 fails=0`）。
 
 ## 工程结构
 

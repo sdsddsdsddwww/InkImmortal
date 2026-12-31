@@ -366,6 +366,19 @@ func _run() -> void:
 	_check(mists >= 3, "光影层: 近地雾带 + 墙外雾带 mist_band 已铺", "mists=%d" % mists)
 	_check(shadow_lights >= 1, "光影层: 主火光实时阴影已开", "shadow_lights=%d" % shadow_lights)
 	_check(normal_meshes >= 1, "光影层: 石地法线贴图已接", "normal_meshes=%d" % normal_meshes)
+	# P4 质感升级：布料模拟 / 混合材质+置换 / 动态光影
+	var cloth_ok: bool = main.hero.cloth.size() >= 2
+	if cloth_ok:
+		var rb0 = main.hero.cloth[0]
+		cloth_ok = is_instance_valid(rb0) and (rb0 is ClothRibbon) and rb0._pts.size() == rb0.rows * 2 and rb0.mesh is ImmediateMesh
+	_check(cloth_ok, "P4: 主角披帛飘带（Verlet 布料模拟 ×2）已建立", "cloth=%d" % main.hero.cloth.size())
+	var fl_mat_ok := false
+	for c in main.arena.get_children():
+		if c is MeshInstance3D and str(c.name).begins_with("DisplacedFloor"):
+			fl_mat_ok = c.material_override is ShaderMaterial
+	_check(fl_mat_ok, "P4: 石地混合材质 + 置换贴图着色器（细分圆盘）已接")
+	_check(not main.arena._roam.is_empty() and main.arena._roam.get("light", null) is OmniLight3D, "P4: 巡游引魂灯（动态光影）已建")
+	_check(main.blade_light != null and main.blade_light is OmniLight3D, "P4: 剑身动态光已建")
 	await _shot("05_hub")
 
 	# ---- 实走：从山门走向师魂（WASD 输入驱动）----
