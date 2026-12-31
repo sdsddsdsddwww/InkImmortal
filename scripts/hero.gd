@@ -33,7 +33,9 @@ const ACCEL := 34.0
 const DECEL := 42.0
 const SWORD_CHARGE_MAX := 3
 const SWORD_STANCE_TIME := 9.0
-const ONESHOTS := ["Punch1", "Punch2", "Kick3", "DrawSword", "Sheathe", "Attack1", "Attack2", "Attack3", "Cast", "Dash", "Hit", "Victory"]
+const ONESHOTS := ["Punch1", "Punch2", "Kick3", "DrawSword", "Sheathe", "Attack1", "Attack2", "Attack3", "Cast", "Dash", "Hit", "Victory",
+	"U_Spell_Enter", "U_Spell_Shoot", "U_Roll", "U_Interact", "U_Consume", "U_Sword_RegA", "U_Sword_RegB", "U_Sword_RegC",
+	"U_Sword_Heavy", "U_Sword_Dash", "U_Sword_Block", "U_Melee_Hook", "U_Throw", "U_Ninja_Start", "U_Ninja_Land", "U_ChestOpen"]
 const ACTION_SPEED := {"Punch1": 1.95, "Punch2": 1.8, "Kick3": 1.7, "DrawSword": 1.3, "Sheathe": 1.35, "Attack1": 1.55, "Attack2": 1.55, "Attack3": 1.28, "Cast": 1.05, "Dash": 1.0, "Hit": 1.0}
 ## 拳脚三段：前摇→命中帧→收招（hit = 从按下到命中帧的秒数，取自动捕手速峰值帧）
 const FIST_HIT_DELAY := [0.128, 0.139, 0.12]
@@ -82,6 +84,8 @@ var qi_mult := 1.0
 
 var thunder_cd := 3.6
 var thunder_t := 0.0
+var heavy_t := 0.0
+var parry_t := 0.0
 var thunder_radius := 3.0
 var thunder_dmg := 42.0
 var thunder_mult := 1.0
@@ -233,7 +237,7 @@ func _attach_model(skin_name: String) -> void:
 	_setup_cloth(skin_name)
 	_set_sword_in_hand(false)
 	if anim != null:
-		for nm in ["Idle", "Walk", "Run", "Meditate"]:
+		for nm in ["Idle", "Walk", "Run", "Meditate", "U_Spell_Idle", "U_Lantern_Idle", "U_IdleArms"]:
 			if anim.has_animation(nm):
 				anim.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
 		anim.play("Idle")
@@ -295,6 +299,8 @@ func reset_run() -> void:
 	qi_mult = 1.0
 	thunder_cd = 3.6
 	thunder_t = 0.0
+	heavy_t = 0.0
+	parry_t = 0.0
 	thunder_radius = 3.0
 	thunder_dmg = 42.0
 	thunder_mult = 1.0
@@ -497,6 +503,8 @@ func tick(dt: float) -> void:
 	thunder_t = maxf(0.0, thunder_t - dt)
 	swords_t = maxf(0.0, swords_t - dt)
 	dash_t = maxf(0.0, dash_t - dt)
+	heavy_t = maxf(0.0, heavy_t - dt)
+	parry_t = maxf(0.0, parry_t - dt)
 
 	if shield_max > 0.0:
 		shield_t -= dt
@@ -585,7 +593,7 @@ func _tick_trail(dt: float = 0.0) -> void:
 	if _skel == null or _hand_bone < 0 or not is_instance_valid(_skel):
 		blade_glow = maxf(0.0, blade_glow - 5.0 * maxf(dt, 0.016))
 		return
-	var swinging: bool = _sword_in_hand and not dead and (cur_anim == "Attack1" or cur_anim == "Attack2" or cur_anim == "Attack3" or cur_anim == "Heavy")
+	var swinging: bool = _sword_in_hand and not dead and (cur_anim in ["Attack1", "Attack2", "Attack3", "Heavy", "U_Sword_RegA", "U_Sword_RegB", "U_Sword_RegC", "U_Sword_Heavy", "U_Sword_Dash"])
 	var holding: bool = _sword_in_hand and not dead and (cur_anim == "DrawSword" or cur_anim == "Sheathe" or cur_anim == "Cast")
 	if not swinging and not holding:
 		if trail != null:
@@ -674,7 +682,7 @@ func _tick_cloth(dt: float) -> void:
 func _cloth_kick(v: Vector3) -> void:
 	for r in cloth:
 		if is_instance_valid(r):
-			(r as ClothRibbon).kick(v * 22.0)
+			(r as ClothRibbon).kick(v * 30.0)
 
 
 ## 脚步事件：按行走距离/步幅触发（慢走短步幅、奔跑长步幅），每次落脚 → 扬尘 + 尘印；返回是否落脚
@@ -841,6 +849,10 @@ func _try_input(_mv: Vector3) -> void:
 		_cast_swords()
 	if Input.is_action_just_pressed("dash") and dash_t <= 0.0:
 		_cast_dash(_mv)
+	if Input.is_action_just_pressed("heavy_strike") and heavy_t <= 0.0:
+		_cast_heavy_strike()
+	if Input.is_action_just_pressed("parry") and parry_t <= 0.0:
+		_cast_parry()
 
 
 # ===========================================================================
@@ -867,6 +879,9 @@ func _on_sword_drawn() -> void:
 	main.sfx("sfx_sword_ring", 0.85, 1.05)
 	main.vfx.flip(14, position + Vector3(0.0, 1.0, 0.0), 2.4, true, Color(0.78, 0.96, 1.0, 0.95), 44.0)
 	main.vfx.ring_pulse(position, 2.6, Color(0.62, 0.92, 1.0, 0.95), 0.36)
+	if main.gh != null:
+		main.gh.slash(position + Vector3(0, 1.15, 0), face_dir, 3.0, 210.0, 12.0, Color(0.6, 0.94, 1.0), 0.36, false, false)
+		main.gh.cast_ring(position + Vector3(0, 1.2, 0), Color(0.55, 0.9, 1.0), 3.4, 0.42)
 	# 出鞘气浪：青霜回旋环弧（墨金书法斩贴图）
 	main.vfx.add_card("real_star_flare_cyan", position, Vector3.ZERO, 4.4, 0.42, Color(0.88, 0.98, 1.0), 45.0, 1.55, 0.0)
 	main.vfx.add_card("real_shock_ring", position, Vector3.ZERO, 3.6, 0.34, Color(0.8, 0.95, 1.0), 0.0, 0.55, 0.0)
@@ -939,7 +954,7 @@ func _cast_fist_combo() -> void:
 		_schedule_hit(float(FIST_HIT_DELAY[step]), _fist_hit_punch.bind(step, base_dmg))
 	# 出拳甩动腰后飘带（左右手交替 → 飘带反向甩）
 	var rgt: Vector3 = face_dir.cross(Vector3.UP)
-	_cloth_kick(-face_dir * 1.1 + Vector3(0.0, 0.65, 0.0) + rgt * (0.6 if step == 1 else -0.5))
+	_cloth_kick(-face_dir * 2.1 + Vector3(0.0, 0.95, 0.0) + rgt * (1.25 if step == 1 else -1.05))
 
 
 func _schedule_hit(delay: float, cb: Callable) -> void:
@@ -965,6 +980,8 @@ func _fist_hit_kick(base_dmg: float) -> void:
 	main.vfx.slash_card("slash_heavy", position, face_dir, 3.5, false, 0.28, Color(1.0, 0.96, 0.88), 14.0)
 	main.vfx.pack_card("melee_kick_arc", position, face_dir, 3.9, 0.26, Color(1.0, 0.95, 0.86), 0.0, 1.05, 0.45)
 	main.vfx.add_card("real_slash_trail", position, face_dir, 3.8, 0.24, Color(1.0, 0.88, 0.66), 0.0, 1.06, 0.5)
+	if main.gh != null:
+		main.gh.slash(position + Vector3(0, 0.75, 0) + face_dir * 0.4, face_dir, 2.6, 110.0, -10.0, Color(1.0, 0.78, 0.38), 0.26, true, false)
 	var n: int = main.melee_arc(position + face_dir * 1.0, face_dir, 2.6, 60.0, base_dmg * 1.95, {
 		"kind": "fist", "hit_vfx": "fist", "knock": 8.6, "big": true, "fist": true,
 	})
@@ -978,7 +995,7 @@ func _cast_sword_combo() -> void:
 	atk_idx = (atk_idx + 1) % 3
 	atk_chain_t = 1.05
 	sword_stance_t = minf(SWORD_STANCE_TIME + 2.0, sword_stance_t + 0.5)
-	_cloth_kick(-face_dir * 1.5 + Vector3(0.0, 0.7, 0.0) + face_dir.cross(Vector3.UP) * (0.7 if step == 1 else -0.7))
+	_cloth_kick(-face_dir * 2.6 + Vector3(0.0, 1.05, 0.0) + face_dir.cross(Vector3.UP) * (1.5 if step == 1 else -1.5))
 	var base_dmg: float = atk_dmg * qi_mult * mult()
 	if step == 2:
 		# 第三段 · 突刺：前冲 + 高伤 + 长刀光
@@ -992,6 +1009,8 @@ func _cast_sword_combo() -> void:
 			"kind": "slash", "hit_vfx": "slash", "knock": 7.0, "big": true, "tilt": 0.0, "arc_span": 150.0,
 		})
 		main.vfx.thrust_streak(position, face_dir, 5.2, Color(0.80, 0.97, 1.0, 1.0), 0.22)
+		if main.gh != null:
+			main.gh.slash(position + Vector3(0, 1.05, 0) + face_dir * 0.9, face_dir, 2.4, 42.0, 0.0, Color(0.62, 0.95, 1.0), 0.26, false, false)
 		# 墨金书法斩 · 突刺枪芒
 		main.vfx.slash_card("slash_thrust", position, face_dir, 5.0, false, 0.24, Color(1.0, 0.97, 0.88), 0.0, 1.0, 0.9)
 		main.sfx("sfx_slash", 0.62, 0.86)
@@ -1024,6 +1043,9 @@ func _cast_sword_combo() -> void:
 
 ## 挥剑命中帧：墨金书法斩 · 斜劈（正手金弧）/ 反撩（反手镜像金弧）+ 弧形判定 + 破风声
 func _sword_slash_hit(step: int, tilt: float, base_dmg: float) -> void:
+	if main.gh != null:
+		main.gh.slash(position + Vector3(0, 1.08, 0) + face_dir * 0.25, face_dir, 3.2, 128.0, -24.0 if step == 0 else 22.0,
+			Color(0.72, 0.94, 1.0) if step == 0 else Color(1.0, 0.84, 0.45), 0.3, step == 1, false)
 	main.vfx.slash_card("slash_gold", position, face_dir, 3.8, step == 1, 0.30, Color(1.0, 0.97, 0.9), 16.0 if step == 0 else -16.0)
 	main.melee_arc(position + face_dir * 0.35, face_dir, 2.95, 72.0, base_dmg * 1.15, {
 		"kind": "slash", "hit_vfx": "slash", "knock": 4.2, "big": false, "tilt": tilt, "arc_span": 132.0,
@@ -1039,7 +1061,12 @@ func _cast_thunder() -> void:
 	if off.length() > 11.5:
 		off = off.normalized() * 11.5
 	target = position + off
-	play_action("Cast", 0.55, 1.05)
+	play_action("U_Throw", 0.44, 1.75)
+	face_dir = (target - position).normalized() if Vector2(target.x - position.x, target.z - position.z).length() > 0.2 else face_dir
+	_cloth_kick(Vector3(0, 2.2, 0) - face_dir * 1.4)
+	if main.gh != null:
+		main.gh.seal(target, thunder_radius * 0.92, Color(0.65, 0.9, 1.0), 0.5, 4, 1.4)
+		main.gh.cast_ring(position + Vector3(0, 1.5, 0), Color(0.65, 0.88, 1.0), 2.2, 0.32)
 	main.cast_thunder(target, thunder_radius, thunder_dmg * thunder_mult * mult(), 0.42)
 
 
@@ -1048,7 +1075,11 @@ func _cast_swords() -> void:
 	swords_active = swords_duration
 	swords_tick = 0.0
 	swords_glow_t = 0.0
-	play_action("Cast", 0.45, 1.15)
+	play_action("U_Spell_Enter", 0.34, 1.5)
+	_cloth_kick(Vector3(0, 2.4, 0) + face_dir * 0.8)
+	if main.gh != null:
+		main.gh.seal(position, swords_radius + 0.6, Color(0.45, 0.85, 1.0), 2.2, 8, 0.35)
+		main.gh.cast_ring(position + Vector3(0, 1.2, 0), Color(0.45, 0.85, 1.0), swords_radius * 2.2, 0.5)
 	main.sfx("sfx_sword_ring", 0.8)
 	_spawn_swords()
 
@@ -1139,11 +1170,14 @@ func _cast_dash(mv: Vector3) -> void:
 	dash_trail_t = 0.0
 	dash_hit.clear()
 	invuln_t = maxf(invuln_t, 0.34)
-	play_action("Dash", 0.36, 1.0)
+	if _sword_in_hand:
+		play_action("U_Sword_Dash", 0.25, 2.2)
+	else:
+		play_action("U_Roll", 0.28, 2.6)
 	main.sfx("sfx_dash", 0.7)
 	main.vfx.flip(14, position + Vector3(0, 0.9, 0), 2.2, true, Color(0.75, 0.96, 1.0, 0.9), 40.0)
 	main.vfx.slash_arc(position, dash_dir, 2.2, 190.0, Color(0.62, 0.9, 1.0), 0.0, 0.26)
-	_cloth_kick(Vector3(0.0, 0.9, 0.0) - dash_dir * 2.4)
+	_cloth_kick(Vector3(0.0, 1.5, 0.0) - dash_dir * 3.8)
 
 
 func _dash_hit_enemies() -> void:
@@ -1172,7 +1206,77 @@ func _cast_meteor() -> void:
 			best = e
 	if best == null:
 		return
+	play_action("U_Throw", 0.15, 2.6)
 	main.cast_thunder(best.position, 2.3, 34.0 * thunder_mult * mult(), 0.1, {"meteor": true, "silent": true})
+
+
+## Shift / V 重击：平时为蓄力拧腰勾拳（U_Melee_Hook），拔剑后为裂空斩（U_Sword_Heavy）
+func _cast_heavy_strike() -> void:
+	heavy_t = 0.78 if not _sword_in_hand else 1.05
+	var base_dmg: float = atk_dmg * qi_mult * mult()
+	lunge_t = 0.12
+	lunge_dir = face_dir
+	lunge_speed = 8.8
+	if _sword_in_hand:
+		sword_stance_t = minf(SWORD_STANCE_TIME + 1.0, sword_stance_t + 0.4)
+		play_action("U_Sword_Heavy", 0.48, 1.55)
+		_cloth_kick(-face_dir * 3.2 + Vector3(0.0, 1.3, 0.0) + face_dir.cross(Vector3.UP) * 1.8)
+		_schedule_hit(0.24, _heavy_sword_hit.bind(base_dmg))
+	else:
+		atk_t = 0.46
+		play_action("U_Melee_Hook", 0.36, 1.3)
+		_cloth_kick(-face_dir * 2.8 + Vector3(0.0, 1.1, 0.0) + face_dir.cross(Vector3.UP) * 1.6)
+		_schedule_hit(0.15, _heavy_fist_hit.bind(base_dmg))
+
+
+func _heavy_fist_hit(base_dmg: float) -> void:
+	main.sfx("sfx_boss_slam", 0.32, 1.55)
+	var n: int = main.melee_arc(position + face_dir * 1.05, face_dir, 2.85, 70.0, base_dmg * 2.45, {
+		"kind": "fist", "hit_vfx": "fist", "knock": 9.2, "big": true, "fist": true,
+	})
+	if main.gh != null:
+		main.gh.slash(position + Vector3(0, 1.05, 0) + face_dir * 0.35, face_dir, 2.3, 92.0, -18.0, Color(1.0, 0.78, 0.38), 0.28, false, false)
+		main.gh.fire_ring(position + face_dir * 1.1, 2.8, Color(0.85, 0.38, 0.06), Color(1.0, 0.8, 0.36), 0.42, 2)
+		main.gh.emit_particles(position + face_dir * 1.1 + Vector3(0, 0.9, 0), "flare_01.png", Color(1.0, 0.88, 0.55), 8, 6.5, 0.3, 0.5, face_dir, 50.0, -4.0)
+	main.vfx.impact(position + face_dir * 1.2 + Vector3(0, 1.0, 0), face_dir, Color(1.0, 0.86, 0.5), true)
+	main.punch(0.3)
+	if n > 0:
+		_add_sword_charge(2)
+
+
+func _heavy_sword_hit(base_dmg: float) -> void:
+	main.sfx("sfx_slash", 0.62, 0.88)
+	if main.gh != null:
+		main.gh.slash(position + Vector3(0, 1.1, 0) + face_dir * 0.3, face_dir, 4.0, 150.0, -32.0, Color(0.62, 0.94, 1.0), 0.36, false, true)
+	main.vfx.slash_card("slash_thrust", position, face_dir, 5.6, false, 0.3, Color(0.9, 0.98, 1.0), 0.0, 1.1, 0.0)
+	main.vfx.thrust_streak(position, face_dir, 6.0, Color(0.7, 0.95, 1.0), 0.26)
+	main.melee_arc(position + face_dir * 0.6, face_dir, 3.5, 80.0, base_dmg * 2.5, {
+		"kind": "slash", "hit_vfx": "slash", "knock": 7.5, "big": true, "tilt": -28.0, "arc_span": 150.0,
+	})
+	main.punch(0.28)
+	_cloth_kick(-face_dir * 2.0 + Vector3(0, 0.8, 0))
+
+
+## C 键格挡：提臂架剑/架掌（U_Sword_Block），短时无敌 + 护体气环震开近身妖物
+func _cast_parry() -> void:
+	parry_t = 1.35
+	play_action("U_Sword_Block", 0.38, 2.4)
+	invuln_t = maxf(invuln_t, 0.52)
+	_cloth_kick(face_dir * 2.4 + Vector3(0, 1.2, 0))
+	main.sfx("sfx_sword_ring", 0.55, 1.3)
+	if main.gh != null:
+		main.gh.cast_ring(position + Vector3(0, 1.1, 0), Color(0.5, 0.9, 1.0), 3.0, 0.45)
+		main.gh.fire_ring(position, 3.2, Color(0.2, 0.6, 1.0), Color(0.7, 0.95, 1.0), 0.45)
+	main.vfx.ring_pulse(position, 2.8, Color(0.55, 0.92, 1.0, 0.95), 0.35)
+	main.area_damage(position, 3.0, atk_dmg * qi_mult * mult() * 0.6, {
+		"kind": "parry", "hit_vfx": "qi", "knock": 6.5, "dir": face_dir, "color": Color(0.65, 0.92, 1.0),
+	})
+	vfx_float_guard()
+
+
+func vfx_float_guard() -> void:
+	if main.vfx != null:
+		main.vfx.float_text(position + Vector3(0, 2.0, 0), "架招 · 护身气劲", Color("a8e8ff"), 0.9)
 
 
 # ===========================================================================
@@ -1313,10 +1417,10 @@ func play_loop(name: String, blend: float = 0.2) -> void:
 	cur_anim = name
 
 
-func play_action(name: String, lock: float, speed: float = 1.0) -> void:
+func play_action(name: String, lock: float, speed: float = 1.0, force: bool = false) -> void:
 	if dead or anim == null:
 		return
-	if action_lock > 0.0:
+	if action_lock > 0.0 and not force:
 		return
 	if not anim.has_animation(name):
 		return
@@ -1346,6 +1450,13 @@ func _update_anim() -> void:
 		else:
 			want = "Run"
 			sp = clampf(spd / NAT_RUN, 0.68, 2.6)
+	if want == "Idle":
+		if swords_active > 0.0 and anim.has_animation("U_Spell_Idle"):
+			want = "U_Spell_Idle"
+		elif hub_mode and skin == "yanzhao" and anim.has_animation("U_Lantern_Idle"):
+			want = "U_Lantern_Idle"
+		elif _sword_in_hand and sword_stance_t > 0.0 and anim.has_animation("U_IdleArms"):
+			want = "U_IdleArms"
 	if cur_anim != want or not anim.is_playing():
 		play_loop(want, 0.14)
 	if want != "Idle":

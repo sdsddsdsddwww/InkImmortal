@@ -431,7 +431,7 @@ func _build_menu() -> void:
 	menu_runs_label = _lbl("", 18, C_TEXT_DIM, FONT_BODY)
 	best_row.add_child(menu_runs_label)
 
-	var ctrl := _lbl("山门：WASD 闲逛 · F 交互　｜　战斗：WASD 移动 · 鼠标瞄准 · 左键 拳脚三连（攒剑意）· 剑意满按 R / 右键 拔剑出鞘 · 出鞘后左键 剑三连 · Q 天雷诀 · E 万剑归宗 · 空格 御风步 · Esc 暂歇", 15, C_TEXT_DIM, FONT_BODY)
+	var ctrl := _lbl("山门：WASD 闲逛 · F 交互　｜　战斗：WASD 移动 · 鼠标瞄准 · 左键 拳脚三连（攒剑意）· 剑意满按 R / 右键 拔剑出鞘 · 出鞘后左键 剑三连 · Q 天雷诀 · E 万剑归宗 · 空格 御风步 · Shift 重击 · C 格挡 · Esc 暂歇", 15, C_TEXT_DIM, FONT_BODY)
 	ctrl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ctrl.custom_minimum_size = Vector2(560, 0)
 	v.add_child(ctrl)
@@ -459,7 +459,7 @@ func _build_menu() -> void:
 	cv.add_child(tr)
 	menu_hero_name = _lbl("云逸 · 暗夜剑修", 30, C_GOLD, FONT_BRUSH)
 	cv.add_child(menu_hero_name)
-	menu_hero_desc = _lbl("手绘设定 → Blender 写实建模 · 20 骨骼 · 18 段动作", 15, C_TEXT_DIM, FONT_BODY)
+	menu_hero_desc = _lbl("手绘设定 → Blender 写实建模 · 20 骨骼 · 39 段动作", 15, C_TEXT_DIM, FONT_BODY)
 	menu_hero_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cv.add_child(menu_hero_desc)
 
@@ -612,7 +612,7 @@ func _build_hub_hud() -> void:
 		row.add_child(l)
 		hub_equip_labels.append(l)
 
-	var hint2 := _lbl("WASD 闲逛　·　靠近静修台 / 铸剑炉 / 墨宝阁 / 师魂 / 传送阵后按 F 交互　·　Esc 暂歇", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.86))
+	var hint2 := _lbl("WASD 闲逛　·　靠近静修台 / 铸剑炉 / 墨宝阁 / 师魂 / 传送阵 / 剑冢与陵墓秘境按 F 交互　·　Esc 暂歇", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.86))
 	hint2.anchor_left = 0.0
 	hint2.anchor_top = 1.0
 	hint2.anchor_right = 1.0
@@ -1054,7 +1054,7 @@ func _build_hud() -> void:
 		pnl.add_child(badge)
 		skill_slots.append({"cd_rect": cd_rect, "cd_label": cd_label, "panel": pnl, "glyph": glyph, "key": key, "badge": badge})
 
-	hint_label = _lbl("Esc 暂歇　·　鼠标指向决定天雷与镇岳印落点　·　1 / 2 释放墨宝主动技", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.88))
+	hint_label = _lbl("左键 拳脚/剑 · R 拔剑 · Shift 重击 · C 格挡 · 1/2 墨宝 · Esc 暂歇", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.88))
 	hud_pet_label = _lbl("墨灵", 18, Color("e8d6b0"), FONT_BRUSH, 8, Color(0.04, 0.03, 0.07, 0.92))
 	hud_pet_label.anchor_left = 0.5
 	hud_pet_label.anchor_right = 0.5
@@ -1073,7 +1073,7 @@ func _build_hud() -> void:
 	hint_label.anchor_bottom = 1.0
 	hint_label.offset_left = 24.0
 	hint_label.offset_top = -208.0
-	hint_label.offset_right = 420.0
+	hint_label.offset_right = 880.0
 	hint_label.offset_bottom = -182.0
 	hud_root.add_child(hint_label)
 
@@ -1480,7 +1480,7 @@ func _build_pause() -> void:
 		_click()
 		title_pressed.emit())
 	v.add_child(b3)
-	var ctrl := _lbl("WASD 移动 · 鼠标瞄准 · 左键 拳脚三连／出鞘后剑三连 · 剑意满 R/右键 拔剑 · Q 天雷诀 · E 万剑归宗 · 空格 御风步", 15, C_TEXT_DIM, FONT_BODY)
+	var ctrl := _lbl("WASD 移动 · 鼠标瞄准 · 左键 拳脚三连／出鞘后剑三连 · 剑意满 R/右键 拔剑 · Q 天雷诀 · E 万剑归宗 · 空格 御风步 · Shift 重击 · C 格挡", 15, C_TEXT_DIM, FONT_BODY)
 	ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ctrl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(ctrl)

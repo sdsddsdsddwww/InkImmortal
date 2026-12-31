@@ -19,6 +19,8 @@ const HUB_POINTS := {
 	"forge": Vector3(7.6, 0.0, -0.8),
 	"portal": Vector3(0.0, 0.0, 6.6),
 	"relics": Vector3(-7.0, 0.0, 4.8),
+	"secret_sword": Vector3(8.8, 0.0, -5.8),
+	"secret_crypt": Vector3(-11.6, 0.0, -5.4),
 }
 
 ## 环境氛围（由 main._apply_mood 灌入 Environment / 灯光）
@@ -47,6 +49,8 @@ const MOODS := {
 		"sun": Color(0.95, 0.46, 0.42), "sun_e": 0.60, "sun_rot": Vector3(-50.0, 176.0, 0.0),
 		"fill": Color(0.55, 0.62, 1.0), "fill_e": 0.08,
 	},
+	"swordtomb": {"bg": Color(0.016, 0.028, 0.05), "amb": Color(0.32, 0.46, 0.66), "amb_e": 0.35, "fog": Color(0.035, 0.075, 0.13), "fog_d": 0.0115, "exposure": 1.06, "sun": Color(0.56, 0.8, 1.0), "sun_e": 0.82, "sun_rot": Vector3(-48, 132, 0), "fill": Color(1.0, 0.62, 0.32), "fill_e": 0.07},
+	"crypt": {"bg": Color(0.016, 0.032, 0.028), "amb": Color(0.28, 0.5, 0.42), "amb_e": 0.36, "fog": Color(0.03, 0.085, 0.062), "fog_d": 0.012, "exposure": 1.06, "sun": Color(0.5, 0.96, 0.74), "sun_e": 0.75, "sun_rot": Vector3(-45, 160, 0), "fill": Color(1.0, 0.56, 0.24), "fill_e": 0.08},
 }
 
 var biome := "hub"
@@ -746,7 +750,7 @@ func build_hub() -> void:
 	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(1.0, 0.86, 0.5, 0.8), true, 12, 3.0, Vector3(1.4, 0.8, 1.4), Vector3(rl_c.x, 1.2, rl_c.z), Vector3.UP, 60.0, 0.1, 0.4, 0.08, 0.18, Vector3(0, 0.3, 0))
 
 	# ---- side props ----
-	for p in [Vector2(-12.6, -2.0), Vector2(-12.4, 4.4), Vector2(12.6, -2.6), Vector2(12.6, 4.2), Vector2(-10.2, -8.6), Vector2(10.4, -8.6)]:
+	for p in [Vector2(-12.6, -2.0), Vector2(-12.4, 4.4), Vector2(13.6, -1.4), Vector2(12.6, 4.2), Vector2(-10.2, -8.6), Vector2(10.4, -8.6)]:
 		_place("bamboo.glb", Vector3(p.x, 0.0, p.y), randf_range(0.0, 360.0), randf_range(1.05, 1.3))
 	for m in [[-13.6, -7.2, 1.15, 20.0], [13.8, -7.0, 1.1, 140.0], [-14.6, 2.2, 0.95, 250.0], [14.4, 1.6, 1.0, 60.0]]:
 		_place("maple.glb", Vector3(float(m[0]), 0.0, float(m[1])), float(m[3]), float(m[2]))
@@ -775,6 +779,22 @@ func build_hub() -> void:
 	_place("scene_guixu.glb", Vector3(0.0, 1.1, -20.6), 0.0, 1.95)
 	_place("scene_guixu.glb", Vector3(-11.6, 0.8, -18.4), -16.0, 0.95)
 	_place("scene_guixu.glb", Vector3(11.8, 0.6, -18.2), 18.0, 0.90)
+	_build_hub_secret_portals()
+	# ---- GitHub KayKit CC0 山门器物点缀（酒坛/木箱/长案烛台/战旗/灯柱，避让 7 处功能点）----
+	for bp in [Vector3(-13.6, 0.0, 2.2), Vector3(13.4, 0.0, 1.8), Vector3(13.2, 0.0, -9.6), Vector3(-13.2, 0.0, -10.8)]:
+		_kk("kk_barrel", bp, 25.0, 0.42)
+		_kk("kk_keg", bp + Vector3(0.95, 0.0, -0.55), -40.0, 0.34)
+		_kk("kk_crates", bp + Vector3(-0.75, 0.0, 1.15), 12.0, 0.36)
+	_kk("kk_banner_red", Vector3(-6.2, 0.02, -12.6), 0.0, 1.05)
+	_kk("kk_banner_red", Vector3(6.2, 0.02, -12.6), 0.0, 1.05)
+	_kk("kk_banner_blue", Vector3(-11.0, 0.02, 8.4), 40.0, 0.95)
+	_kk("kk_banner_blue", Vector3(11.0, 0.02, 8.4), -40.0, 0.95)
+	# 墨宝阁外茶案：桌面高 1.886*s
+	var mt: Node3D = _kk("kk_table_med", Vector3(-10.8, 0.02, 1.4), 22.0, 0.5)
+	_kk("kk_candle_triple", Vector3(-10.8, 1.886 * 0.5, 1.4), 0.0, 0.42)
+	_kk("kk_coins_m", Vector3(-10.4, 1.886 * 0.5, 1.85), 0.0, 0.32)
+	_kk("kk_lantern", Vector3(-11.3, 1.886 * 0.5, 1.05), 0.0, 0.62)
+	_kk("kk_chest_gold", Vector3(12.4, 0.02, -7.4), -35.0, 0.52)
 
 	# ---- particles ----
 	_motes(TEX + "soft_circle.png", Color(1.0, 0.55, 0.25, 0.85), true, 26, 7.0, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.25, 0.8, 0.07, 0.16, Vector3(0.15, 0.45, 0.05))
@@ -797,12 +817,17 @@ func build_arena(b: String) -> void:
 			_build_bamboo()
 		"palace":
 			_build_palace()
+		"swordtomb":
+			_build_swordtomb()
+		"crypt":
+			_build_crypt()
 		_:
 			_build_bagua()
 
 
 func _build_bagua() -> void:
 	_build_platform(Color(0.30, 0.29, 0.40), Color("221f30"), Color("181624"), Color(0.82, 0.74, 0.98), -0.27, "light/cloud_bagua.png")
+	_kk_dress_bagua()
 	# 四面高墙 + 四角角楼 + 前景柱：把露天圆台改造成「哈迪斯式暗夜石室大殿」
 	_build_walls(15.7, 2.7, Color(0.105, 0.10, 0.15), Color(0.185, 0.18, 0.26), Color(0.62, 0.42, 1.0), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.8)
 	_build_foreground_framing(Color(1.0, 0.52, 0.24))
@@ -854,6 +879,7 @@ func _build_bagua() -> void:
 
 func _build_bamboo() -> void:
 	_build_platform(Color(0.22, 0.30, 0.29), Color("172422"), Color("101b1a"), Color(0.95, 0.70, 0.70), -0.27, "light/cloud_bamboo.png")
+	_kk_dress_bamboo()
 	_build_walls(15.7, 2.5, Color(0.085, 0.12, 0.115), Color(0.15, 0.21, 0.20), Color(0.42, 0.95, 0.78), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.4)
 	_build_foreground_framing(Color(0.55, 1.0, 0.72), 0.3)
 	_ground_disc(TEX + "rune_circle.png", Color(0.45, 0.95, 0.80, 0.42), 13.0, 0.04, true)
@@ -902,6 +928,7 @@ func _build_bamboo() -> void:
 
 func _build_palace() -> void:
 	_build_platform(Color(0.33, 0.24, 0.25), Color("281b22"), Color("1d1419"), Color(0.95, 0.76, 0.68), -0.27, "light/cloud_palace.png")
+	_kk_dress_palace()
 	_build_walls(15.7, 3.1, Color(0.13, 0.085, 0.095), Color(0.23, 0.15, 0.16), Color(1.0, 0.35, 0.28), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 7.6)
 	_build_foreground_framing(Color(1.0, 0.36, 0.22), 0.3)
 	_ground_disc(TEX + "bagua_disc.png", Color(0.38, 0.25, 0.26, 0.94), 15.2, 0.03, false, 1.0, LIGHT + "bagua_disc_n.png")
@@ -948,3 +975,194 @@ func _build_palace() -> void:
 	_motes(TEX + "soft_circle.png", Color(1.0, 0.42, 0.20, 0.9), true, 30, 6.0, Vector3(13.0, 0.5, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP, 20.0, 0.3, 0.95, 0.07, 0.17, Vector3(0.14, 0.55, 0.04))
 	_motes(TEX + "soft_circle.png", Color(0.70, 0.14, 0.12, 0.22), true, 14, 9.0, Vector3(12.0, 0.8, 8.0), Vector3(0.0, 1.0, 0.0), Vector3.UP, 40.0, 0.15, 0.5, 1.8, 3.4, Vector3(0.12, 0.05, 0.04))
 	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(1.0, 0.45, 0.35, 0.7), true, 14, 4.5, Vector3(12.0, 1.8, 8.0), Vector3(0.0, 2.2, 0.0), Vector3.UP, 180.0, 0.1, 0.4, 0.08, 0.18, Vector3(0.0, 0.2, 0.0))
+
+
+# ===========================================================================
+# GitHub KayKit（CC0）场景资产构建工具与两大秘境 + 主线布景扩展
+# ===========================================================================
+func _kk(file: String, pos: Vector3, rot_y: float = 0.0, s: float = 1.0, tilt_x: float = 0.0, tilt_z: float = 0.0) -> Node3D:
+	var n: Node3D = _place("kaykit/" + file + ".glb", pos, rot_y, s)
+	if tilt_x != 0.0 or tilt_z != 0.0:
+		n.rotation_degrees.x = tilt_x
+		n.rotation_degrees.z = tilt_z
+	return n
+
+
+func _build_hub_secret_portals() -> void:
+	# 东北 · 剑冢秘境入口：断剑环绕的青玉碑
+	var sp: Vector3 = HUB_POINTS["secret_sword"]
+	_ground_disc(TEX + "rune_circle.png", Color(0.42, 0.86, 1.0, 0.72), 5.2, 0.035, true, 1.0, TEX + "rune_circle.png")
+	_cylinder(1.15, 1.35, 0.22, sp + Vector3(0, 0.08, 0), _flat_mat(Color("223247"), 0.8), 24)
+	_kk("kk_shrine", sp + Vector3(0.0, 0.19, -0.45), 180.0, 1.05)
+	for i in 10:
+		var ang := TAU * float(i) / 10.0
+		var r := 2.05
+		_kk("kk_sword_broken", sp + Vector3(cos(ang) * r, -0.05, sin(ang) * r), rad_to_deg(ang) + 90.0, 0.62 + 0.08 * float(i % 3), -14.0 + 4.0 * float(i % 3), 8.0 * sin(ang * 2.0))
+	_kk("kk_banner_blue", sp + Vector3(1.95, 0.0, -1.75), -135.0, 0.95)
+	_kk("kk_pillar", sp + Vector3(-2.3, 0.0, -1.6), 15.0, 0.85)
+	_fire_light(sp + Vector3(0, 2.4, 0.6), Color(0.4, 0.86, 1.0), 3.2, 8.5, false, 1.6, 0.0)
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.45, 0.92, 1.0, 0.9), true, 18, 6.0, Vector3(1.6, 0.3, 1.6), sp + Vector3(0, 0.6, 0), Vector3(0, 1, 0), 22.0, 0.3, 0.8, 0.08, 0.16)
+
+	# 西北 · 黄泉陵墓秘境入口：古石函、残碑与幽冥鬼火
+	var cp: Vector3 = HUB_POINTS["secret_crypt"]
+	_ground_disc(TEX + "rune_circle.png", Color(0.36, 1.0, 0.66, 0.72), 5.2, 0.035, true, 1.0, TEX + "rune_circle.png")
+	_cylinder(1.15, 1.35, 0.22, cp + Vector3(0, 0.08, 0), _flat_mat(Color("1d2c26"), 0.8), 24)
+	_kk("kk_shrine_candles", cp + Vector3(0.0, 0.19, -0.45), 0.0, 1.05)
+	_kk("kk_coffin_dec", cp + Vector3(0.15, 0.19, 0.62), 90.0, 0.42)
+	_kk("kk_gravestone", cp + Vector3(-1.85, 0.0, -0.9), 22.0, 0.8, 0.0, 7.0)
+	_kk("kk_grave_a", cp + Vector3(1.95, 0.0, -0.7), -24.0, 0.72, 0.0, -8.0)
+	_kk("kk_tree_dead_m", cp + Vector3(-2.15, -0.05, -2.05), 40.0, 0.9)
+	_kk("kk_skull_candle", cp + Vector3(1.35, 0.0, 1.55), 0.0, 0.65)
+	_kk("kk_skull_candle", cp + Vector3(-1.45, 0.0, 1.45), 30.0, 0.62)
+	_fire_light(cp + Vector3(0, 2.2, 0.7), Color(0.32, 1.0, 0.62), 3.3, 8.5, false, 1.7, 0.0)
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.4, 1.0, 0.65, 0.9), true, 20, 6.5, Vector3(2.0, 0.4, 2.0), cp + Vector3(0, 0.4, 0), Vector3(0, 1, 0), 26.0, 0.35, 0.9, 0.07, 0.15)
+
+
+func _kk_dress_bagua() -> void:
+	# 八卦台外圈：兵器祭架、残剑、石龛与石柱
+	for i in 8:
+		var a := TAU * (float(i) + 0.5) / 8.0
+		var bp := Vector3(cos(a) * 12.6, 0.02, sin(a) * 12.6)
+		_kk("kk_pillar_dec", bp, rad_to_deg(a) + 90.0, 1.0)
+		if i % 2 == 0:
+			_kk("kk_banner_red", bp + Vector3(cos(a + 0.2) * 1.6, 0, sin(a + 0.2) * 1.6), rad_to_deg(a) + 180.0, 1.0)
+		else:
+			_kk("kk_sword_shield", bp * 0.92, rad_to_deg(a) + 90.0, 0.95)
+	for i in 12:
+		var a2 := TAU * (float(i) + 0.2) / 12.0
+		_kk("kk_sword_broken", Vector3(cos(a2) * 11.3, -0.05, sin(a2) * 11.3), rad_to_deg(a2), 0.58, -16.0, 7.0 * sin(float(i)))
+	_kk("kk_shrine", Vector3(-13.8, 0.0, -6.4), 90.0, 1.0)
+	_kk("kk_shrine", Vector3(13.8, 0.0, -6.4), -90.0, 1.0)
+
+
+func _kk_dress_bamboo() -> void:
+	# 竹影迷阵：酒坛堆、竹篓木箱、残桌与战旗
+	for bp in [Vector3(-11.8, 0.0, -8.4), Vector3(12.2, 0.0, -8.6), Vector3(-11.6, 0.0, 8.8), Vector3(12.0, 0.0, 8.6)]:
+		_kk("kk_barrel", bp, 20.0, 0.4)
+		_kk("kk_barrel_dec", bp + Vector3(0.9, 0, 0.6), -30.0, 0.34)
+		_kk("kk_keg", bp + Vector3(-0.8, 0, 0.7), 55.0, 0.32)
+	_kk("kk_table_broken", Vector3(-9.8, 0.02, -11.8), 35.0, 0.65)
+	_kk("kk_table_broken", Vector3(10.2, 0.02, 11.6), -145.0, 0.62)
+	_kk("kk_banner_blue", Vector3(-13.4, 0.0, 0.6), 90.0, 1.0)
+	_kk("kk_banner_blue", Vector3(13.4, 0.0, -0.6), -90.0, 1.0)
+
+
+func _kk_dress_palace() -> void:
+	# 赤霄妖殿：朱红战旗、金柜与刑架石柱
+	for i in 8:
+		var a := TAU * float(i) / 8.0 + 0.39
+		var bp := Vector3(cos(a) * 12.8, 0.02, sin(a) * 12.8)
+		_kk("kk_banner_red", bp, rad_to_deg(a) + 180.0, 1.1)
+		if i % 2 == 0:
+			_kk("kk_pillar", bp * 1.04, rad_to_deg(a), 1.1)
+	_kk("kk_chest_gold", Vector3(-11.2, 0.02, -11.2), 45.0, 0.6)
+	_kk("kk_chest_gold", Vector3(11.2, 0.02, -11.2), -45.0, 0.6)
+
+
+func _build_swordtomb() -> void:
+	# ================= 秘境一：万剑冢 =================
+	_build_platform(Color("1c2b40"), Color("4d8ab8"), Color("121c2c"), Color("0c2238"), -0.27, "light/cloud_palace.png", 1.5)
+	_build_walls(15.7, 2.8, Color("263852"), Color("486b91"), Color("5ab4ff"), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.6)
+	_build_backdrop([Color("102238"), Color("1a3858"), Color("0d1b30"), Color("08121f")])
+	_build_foreground_framing(Color(0.45, 0.86, 1.0), 0.22)
+	_ground_disc(TEX + "bagua_disc.png", Color(0.52, 0.78, 1.0, 0.5), 15.0, 0.03, false, 1.0, LIGHT + "bagua_disc_n.png")
+	_ground_disc(TEX + "rune_circle.png", Color(0.45, 0.88, 1.0, 0.65), 9.4, 0.05, true, 1.0, TEX + "rune_circle.png")
+	_ground_disc(TEX + "glow_ring.png", Color(0.4, 0.85, 1.0, 0.55), 21.0, 0.04, true)
+	# 北位巨型断剑石门：KayKit 拱门 + 插地残剑群
+	_kk("kk_arch_gate", Vector3(0.0, 0.0, -13.6), 0.0, 1.45)
+	_kk("kk_sword_gold", Vector3(0.0, 0.1, -14.6), 0.0, 1.5)
+	for sx in [-1.0, 1.0]:
+		_kk("kk_pillar_dec", Vector3(sx * 4.4, 0.0, -12.8), 0.0, 1.2)
+		_kk("kk_banner_blue", Vector3(sx * 6.1, 0.0, -13.2), 0.0, 1.1)
+	# 三圈插地古剑（六十余柄，剑冢核心视觉）
+	for ring_i in 3:
+		var rr: float = float([11.2, 12.5, 13.8][ring_i])
+		var cnt: int = int([26, 32, 38][ring_i])
+		for j in cnt:
+			var a := TAU * (float(j) + float(ring_i) * 0.33) / float(cnt)
+			# 北面正中留给巨门
+			var p := Vector3(cos(a) * rr, -0.06 - 0.04 * float((j + ring_i) % 3), sin(a) * rr)
+			if p.z < -11.5 and absf(p.x) < 3.6:
+				continue
+			var tilt := -18.0 + float((j * 7) % 15)
+			_kk("kk_sword_broken" if (j + ring_i) % 4 != 0 else "kk_sword_shield", p, rad_to_deg(a) + 90.0, 0.62 + 0.1 * float((j + ring_i) % 4), tilt, 8.0 * sin(a * 3.0))
+	# 四角名剑金碑（金剑大模型放大做剑碑）
+	for bp in [Vector3(-9.2, 0.0, -9.2), Vector3(9.2, 0.0, -9.2), Vector3(-9.2, 0.0, 9.2), Vector3(9.2, 0.0, 9.2)]:
+		_cylinder(0.85, 1.05, 0.32, bp + Vector3(0, 0.12, 0), _flat_mat(Color("2a3c56"), 0.85), 20)
+		_kk("kk_sword_gold", bp + Vector3(0, 0.26, 0), 45.0, 1.25)
+		_kk("kk_shrine", bp + Vector3(signf(bp.x) * 1.3, 0.0, 0.0), 0.0, 0.85)
+	# 剑匠旧营地残迹（残桌、酒坛、木箱、钱堆）
+	_kk("kk_table_broken", Vector3(-12.4, 0.0, 4.2), 65.0, 0.72)
+	_kk("kk_crates", Vector3(-13.4, 0.0, 6.2), 15.0, 0.46)
+	_kk("kk_trunk", Vector3(-11.4, 0.0, 6.0), -20.0, 0.8)
+	_kk("kk_barrel", Vector3(12.8, 0.0, -5.2), 10.0, 0.4)
+	_kk("kk_boxes", Vector3(13.3, 0.0, -3.4), -25.0, 0.36)
+	_kk("kk_coins_l", Vector3(0.0, 0.02, -11.2), 0.0, 0.65)
+	# 冷青剑火火盆
+	for i in 4:
+		var a2 := TAU * float(i) / 4.0 + PI * 0.25
+		_brazier(Vector3(cos(a2) * 6.4, 0.0, sin(a2) * 6.4), 0.92, Color(0.42, 0.88, 1.0), 2.5, 10.0, i == 0, 0.8, 0.5)
+	_moon(Vector3(-18.0, 25.0, -38.0), 11.0, Color(0.5, 0.8, 1.0))
+	_ground_mist(Color(0.36, 0.78, 1.0), 0.1, 4)
+	_mist_walls(Color(0.32, 0.72, 1.0), 0.18)
+	_roam_glow(Color(0.42, 0.86, 1.0), Vector3(0, 0, 0), 7.2, 5.8, 2.8, 0.5, 1.8, 11.0)
+	_banner(Vector3(-7.4, 2.2, -14.86), Vector2(1.0, 2.0), Color(0.08, 0.18, 0.34), Color(0.55, 0.88, 1.0), 0.0)
+	_banner(Vector3(7.4, 2.2, -14.86), Vector2(1.0, 2.0), Color(0.08, 0.18, 0.34), Color(0.55, 0.88, 1.0), 0.0)
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.5, 0.9, 1.0, 0.85), true, 46, 8.0, Vector3(16.0, 0.8, 12.0), Vector3(0.0, 6.0, -1.0), Vector3(0.05, -1.0, 0.05), 20.0, 0.4, 1.2, 0.08, 0.18)
+
+
+func _build_crypt() -> void:
+	# ================= 秘境二：黄泉陵墓 =================
+	_build_platform(Color("1b2a24"), Color("4d8a6c"), Color("121e19"), Color("0a1c16"), -0.27, "light/cloud_palace.png", 1.4)
+	_build_walls(15.7, 2.8, Color("23332c"), Color("3d5c4d"), Color("48d896"), ["N", "S", "E", "W"], [[-1, -1], [1, -1], [-1, 1], [1, 1]], 6.6)
+	_build_backdrop([Color("0f2620"), Color("1a4236"), Color("0b1d18"), Color("06110e")])
+	_build_foreground_framing(Color(0.42, 1.0, 0.68), 0.32)
+	_ground_disc(TEX + "rune_circle.png", Color(0.36, 0.95, 0.62, 0.55), 12.0, 0.035, true, 1.0, TEX + "rune_circle.png")
+	_ground_disc(TEX + "soft_circle.png", Color(0.25, 0.75, 0.5, 0.3), 18.0, 0.025, true)
+	# 正北 KayKit 石墓陵寝（缩放至 3.84m 高，作为秘境主地标）
+	_kk("kk_crypt", Vector3(0.0, 0.0, -12.6), 0.0, 0.48)
+	_kk("kk_arch_gate", Vector3(0.0, 0.0, -9.6), 0.0, 0.92)
+	# 围栏围出陵寝外围（南/东/西三段矮栏，留出战斗场）
+	for sx in [-1.0, 1.0]:
+		for k in 3:
+			_kk("kk_fence", Vector3(sx * (5.6 + float(k) * 3.0), 0.0, -13.4), 0.0, 0.78)
+	_kk("kk_fence_pillar", Vector3(-3.6, 0.0, -13.4), 0.0, 0.85)
+	_kk("kk_fence_pillar", Vector3(3.6, 0.0, -13.4), 0.0, 0.85)
+	# 墓碑阵（东西两侧错列排布，微微歪斜的古碑）
+	for side in [-1.0, 1.0]:
+		for j in 5:
+			var zz := -6.8 + float(j) * 3.3
+			var fname := "kk_grave_a" if j % 2 == 0 else "kk_grave_b"
+			_kk(fname, Vector3(side * (11.4 + 0.4 * float(j % 2)), -0.03, zz), -side * 78.0, 0.74, -3.0, side * (5.0 if j % 2 == 0 else -6.0))
+			_kk("kk_gravestone", Vector3(side * 12.8, -0.02, zz + 1.2), -side * 82.0, 0.78, 0.0, side * -5.0)
+	# 棺木与石函散布在外圈（低矮不遮视野）
+	for bp in [Vector3(-8.6, 0.0, -3.4), Vector3(8.8, 0.0, -2.8), Vector3(-8.4, 0.0, 5.6), Vector3(8.6, 0.0, 5.4)]:
+		_kk("kk_coffin_dec", bp, 22.0 if bp.x < 0 else -24.0, 0.52)
+		_kk("kk_candle_triple", bp + Vector3(0.9, 0.0, 0.6), 0.0, 0.5)
+	_kk("kk_coffin", Vector3(-5.6, 0.0, -11.4), 14.0, 0.5)
+	_kk("kk_coffin", Vector3(5.6, 0.0, -11.4), -18.0, 0.5)
+	# 枯死鬼树环绕外墙内侧
+	for i in 8:
+		var a := TAU * float(i) / 8.0 + 0.22
+		var tp := Vector3(cos(a) * 13.6, -0.05, sin(a) * 13.6)
+		if tp.z < -10.0 and absf(tp.x) < 5.5:
+			continue
+		_kk("kk_tree_dead_l" if i % 2 == 0 else "kk_tree_dead_m", tp, rad_to_deg(a) + 30.0, 1.05)
+	# 骷髅烛、神龛烛台与白骨散件点缀
+	for bp in [Vector3(-7.2, 0.0, -7.4), Vector3(7.4, 0.0, -7.2), Vector3(-6.6, 0.0, 8.4), Vector3(6.8, 0.0, 8.6)]:
+		_kk("kk_shrine_candles", bp, 0.0, 0.85)
+		_kk("kk_skull_candle", bp + Vector3(1.1, 0.0, 0.5), 20.0, 0.6)
+		_kk("kk_bones_a", bp + Vector3(-1.1, 0.03, 0.6), 45.0, 1.2)
+		_kk("kk_ribcage", bp + Vector3(0.4, 0.02, -1.15), -30.0, 1.0)
+	# 幽绿鬼火火盆
+	for i in 4:
+		var a2 := TAU * float(i) / 4.0 + PI * 0.25
+		_brazier(Vector3(cos(a2) * 6.5, 0.0, sin(a2) * 6.5), 0.95, Color(0.32, 1.0, 0.62), 2.7, 10.5, i == 0, 0.85, 0.45)
+	_moon(Vector3(14.0, 24.0, -38.0), 10.0, Color(0.42, 1.0, 0.72))
+	_ground_mist(Color(0.32, 0.95, 0.62), 0.12, 4)
+	_mist_walls(Color(0.28, 0.88, 0.58), 0.2)
+	_roam_glow(Color(0.36, 1.0, 0.66), Vector3(0, 0, 0), 6.8, 5.6, 2.6, 0.46, 1.85, 11.0)
+	_banner(Vector3(-7.4, 2.2, -14.86), Vector2(1.0, 2.0), Color(0.06, 0.22, 0.15), Color(0.48, 0.95, 0.68), 0.0)
+	_banner(Vector3(7.4, 2.2, -14.86), Vector2(1.0, 2.0), Color(0.06, 0.22, 0.15), Color(0.48, 0.95, 0.68), 0.0)
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.4, 1.0, 0.65, 0.88), true, 52, 8.0, Vector3(16.0, 1.0, 12.0), Vector3(0.0, 5.5, 0.0), Vector3(0.0, 1.0, 0.0), 24.0, 0.4, 1.1, 0.08, 0.18)
+

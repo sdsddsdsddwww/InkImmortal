@@ -307,3 +307,57 @@ $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cac
 - 角色为分段刚性蒙皮（每部件一个顶点组）+ 关键姿态插值 + 程序化摆动；在暗色写实低多边形风格下轮廓清晰，便于 Blender 脚本稳定重建与批量烘焙。
 - 顿悟、暂歇、结算期间世界完全冻结（实体由 `main.gd` 手动 `tick(dt)` 驱动）。
 - 本机核显 Intel UHD 630 下帧率约 22–42 fps；命中顿帧时画面会短暂停住属刻意设计。
+
+
+## P5 大型更新：GitHub 场景与技能特效资源库 + 19 段 UAL 动作重定向 + 山门两大秘境
+
+### 1. GitHub 开源素材来源与授权（均 CC0 / MIT 可商用，许可证全文见 `docs/licenses/`）
+
+| 素材库 | GitHub 仓库 | 许可证 | 在本作中的用途 |
+| --- | --- | --- | --- |
+| KayKit Dungeon Remastered 1.0 | `KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0` | CC0 1.0 | 石柱、神龛石碑、石拱门、宝箱、酒坛、木箱、长桌烛台、金币、武器架、断剑、战旗等 3D 场景道具（`assets/models/kaykit/kk_*.glb`，已合并内嵌贴图并统一底面 y=0 与 XY 居中） |
+| KayKit Halloween Bits 1.0 | `KayKit-Game-Assets/KayKit-Halloween-Bits-1.0` | CC0 1.0 | 黄泉陵墓与陵墓入口的石墓陵寝（crypt）、墓碑、棺木、骷髅烛、枯树、骸骨、矮围栏等道具 |
+| Kenney Particle Pack | `Calinou/kenney-particle-pack` | CC0 1.0 | 34 张高清粒子/火星/火焰/烟雾/魔法贴图（`assets/vfx/kenney/*.png`），用于刀光刃口火星、命中飞溅火星、尘土碎屑、灵技与丹药爆发等 |
+| Quaternius Universal Animation Library（UAL1 / UAL2） | `J-Ponzo/gltf-universal-animation-library`、`IAFahim/humanoid-clips` | CC0 1.0 | 19 段高细节人体动作经 Blender 参考姿态重定向（`tools/ual_retarget.py`）到云逸（`hero_ml.glb`）与晏昭（`hero_ml_yz.glb`）骨架，每模型共 39 段动画 |
+| EDGEFLUX / ARCFLUX / PYROLUX / GLACILUX | `kai777123/godot-4-free-vfx`（作者 gennai） | MIT | 3D 弯月刀光与十字裂空斩（EDGEFLUX）、分叉天雷与地面雷痕（ARCFLUX）、火焰冲击环（PYROLUX）、GPU 冰刺新星（GLACILUX），着色器在 `shaders/vfx_lib/` |
+| Magic Cast VFX Lite | `seloc0des/godot-magic-cast-vfx-lite`（Sean Elovirta） | MIT | 施法冲击环 `magic_ring` 与溶解爆发 `magic_burst` 着色器 |
+| VFX Shaders Lite | `dimensionalmios/godot-vfx-shaders-lite`（Dimension Almios） | MIT | 3D 地面符文法阵 `magic_circle.gdshader`（由 canvas_item 改编为 spatial 地面旋转绘制） |
+
+转换工具：`tools/convert_kaykit.py`（KayKit GLB/贴图合并与枢轴规范化），`tools/ual_retarget.py`（参考姿态匹配 + 动作烘焙 + Blender 预览拼图输出）。
+**GL Compatibility 兼容适配**（必须保持 GL Compatibility 渲染器）：
+- EDGEFLUX `.gdshaderinc` 的 `#include` 原仓库路径已改为工程内 `res://shaders/vfx_lib/edgeflux_common.gdshaderinc`。
+- ARCFLUX 条带原 `skip_vertex_transform` 在 GL Compatibility 下会跳过投影矩阵导致雷带被裁碎，已改为世界空间面向镜头计算宽度再经 `inverse(MODEL_MATRIX)` 走标准管线。
+- PYROLUX 火环与 ARCFLUX 地面雷痕改为 `blend_add` 且 `ALPHA = 1.0`（Godot `blend_add` 公式为 `ALBEDO * ALPHA + 背景`，原 `blend_premul_alpha` 下 `ALPHA=0` 会导致加色混合不可见）。
+- PYROLUX 火环通过 `em_origin` 传环心世界坐标、`em_x/y/z` 传单位轴，避免引擎内部缩放系数二次放大半径。
+
+### 2. 19 段新增 `U_*` 动作分配（丰富技能释放体态）
+
+| 触发 | 动作名 | 表现 |
+| --- | --- | --- |
+| `Q` 天雷诀 | `U_Throw` | 扬手甩出引雷诀，目标点浮现青色引雷法阵，落下 ARCFLUX 分叉天雷与余烬雷痕；雷链改为敌间真实分叉电弧 |
+| `E` 万剑归宗 | `U_Spell_Enter` + 循环 `U_Spell_Idle` | 掐诀起势，脚下展开八角符文阵，剑阵持续期间角色保持掐剑诀站姿 |
+| `Space` 御风步 | 徒手 `U_Roll` / 持剑 `U_Sword_Dash` | 徒手贴地翻滚、持剑低身突进（原位移无敌参数不变） |
+| `Shift` / `V` 重击 | 徒手 `U_Melee_Hook` / 持剑 `U_Sword_Heavy` | 徒手蓄力拧腰勾拳（金色拳风火环 + 2.45 倍伤害）；持剑裂空十字斩（EDGEFLUX 十字刀光 + 2.5 倍伤害） |
+| `C` 格挡架招 | `U_Sword_Block` | 提臂架剑/架掌，短时无敌 + 护体气环震开近身敌人 |
+| 拔剑后站桩 | 循环 `U_IdleArms` | 持剑戒备站姿（替代徒手待机） |
+| 晏昭在山门闲逛 | 循环 `U_Lantern_Idle` | 提灯夜游站姿 |
+| `1`/`2` 朱雀燎原 | `U_Spell_Shoot` | 双掌前推神火 + PYROLUX 双层火环 + 火焰粒子 |
+| `1`/`2` 白虎啸风 | `U_Sword_RegA/B/C` 三段连斩 | 临时亮剑连斩三刀 + 3 道金色 EDGEFLUX 刀光（末段金色冲击环），结束后收剑 |
+| `1`/`2` 青木缚 | `U_Spell_Enter` | 结印 + 内外双层反向绿色符文法阵 |
+| `1`/`2` 玄冥潮 | `U_Throw` | 挥袖掀寒潮 + GLACILUX GPU 冰刺新星环绕刺出 |
+| `1`/`2` 镇岳山印 | `U_Ninja_Start` → `U_Ninja_Land` | 跃身蓄势 → 山印落地震拳（火土冲击环 + 地面雷纹 + 碎土飞溅） |
+| 服丹 | `U_Consume` | 仰头吞服丹药 + 丹香金色星芒与灵环 |
+| 墨灵灵技 | `U_Interact` | 扬臂引导灵力 + 墨灵脚下灵力法阵与爆发 |
+| 秘境通关 | `U_ChestOpen` | 开启宝匣动作 + 金色八角法阵庆祝 |
+
+- 原 `Punch1/Punch2/Kick3`（拳脚三连）、`Attack1/Attack2/Attack3`（剑三连）、`DrawSword` 保持不变，稳定兼容原战斗节奏与回归测试；在其上叠加 EDGEFLUX 3D 刀光、命中火星粒子与披帛甩动。
+- 披帛物理（承诺①）：布料受击冲量系数 `22 → 30`，拳脚/剑招出招与命中反冲的披帛甩动向量同步放大；妖将 Boss 砸地新增火环、地面雷纹、碎土，并按玩家相对震中的方向给披帛一记向外掀飞的气浪风压（实测峰值布料加速度冲量 `extra ≈ 113`，正常拳招 `≈ 76`）。
+- 特效层带并发上限保护（`GhVfx` 子节点 >330 自动截断低优先级刀光/法阵），GTX 1650 上秘境常态稳在 56–60 FPS。
+
+### 3. 山门新增两大秘境（复用主线波次与结算管线，随时可去试炼）
+
+- **入口一（东北院心）**：「剑冢秘境」石碑（`F` 进入），周围插满断剑、青玉光柱，冷青剑冢氛围。场景含六十余柄插地断剑三圈剑阵、KayKit 石门巨拱与金剑碑、四角剑龛、剑匠残桌酒坛营地与冷青剑火。
+- **入口二（西北院角）**：「黄泉陵墓」古石函（`F` 进入），幽绿鬼火与古墓残碑。场景含 KayKit 石墓陵寝建筑、石拱门、墓碑阵、棺木、枯死鬼树、骷髅烛与白骨。
+- **战斗与奖励**：进入后装配山门已装墨宝与墨灵（保留全部山门修炼与装备持久加成），清光秘境妖物后触发 `U_ChestOpen` 开箱动作与金色法阵，**灵石 +50 直接存入山门库房并持久化保存、气血完全恢复**，2.2 秒后自动返回山门；通关结算窗口内不会弹出「顿悟」打断开箱庆祝，定时器基于真实时钟（不受择宝面板冻结影响）。
+- 主线三座战斗场景（八卦玄台、血月竹林、赤霄妖殿）与山门也已点缀 KayKit 石柱、战旗、武器架、酒坛、木箱堆、烛台长案与金柜等 CC0 模型。
+- 实机验收脚本：`tests/photo_p5.gd`（全动作与特效抓图）、`tests/boss_slam_probe.gd`（Boss 风压披帛冲量数值验证）、`tests/retake_p5.gd`（干净成品截图补拍）。

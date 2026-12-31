@@ -17,13 +17,15 @@ const CULT_BASE := 40
 const CULT_STEP := 30
 const CULT_NAMES := ["初入山门", "引气入体", "炼气小成", "炼气大成", "筑基初期", "筑基大成", "金丹初成", "金丹圆满", "元婴初现", "元婴圆满", "化神一线"]
 
-const HUB_RADIUS := {"master": 2.7, "cultivate": 2.6, "forge": 3.0, "portal": 3.0, "relics": 2.7}
+const HUB_RADIUS := {"master": 2.7, "cultivate": 2.6, "forge": 3.0, "portal": 3.0, "relics": 2.7, "secret_sword": 2.3, "secret_crypt": 2.6}
 const HUB_PROMPTS := {
 	"master": "F · 参拜师魂 · 玄清真人",
 	"cultivate": "F · 静修台 · 打坐修炼",
 	"forge": "F · 铸剑炉 · 炼器升级",
 	"portal": "F · 古传送阵 · 入妖渊",
 	"relics": "F · 墨宝阁 · 装配墨宝 / 墨灵化形",
+	"secret_sword": "F · 剑冢秘境 · 百兵试炼（胜则灵石 +50）",
+	"secret_crypt": "F · 黄泉陵墓 · 古墓除煞（胜则灵石 +50）",
 }
 ## 《墨境》式构筑常量
 const RELIC_SLOTS := 2
@@ -122,6 +124,12 @@ var hero: Hero = null
 var master: Hero = null
 var arena: InkArena = null
 var vfx: GameVFX = null
+const GH_VFX_SCRIPT = preload("res://scripts/vfx_lib/gh_vfx.gd")
+var gh = null
+var secret_active := false
+var secret_biome := ""
+var secret_spawn_interval := 0.5
+var _hit_cloth_cd := 0.0
 var cam: Camera3D = null
 var sun: DirectionalLight3D = null
 var fill_light: DirectionalLight3D = null
@@ -250,6 +258,8 @@ func _setup_input() -> void:
 		"interact": [KEY_F],
 		"relic_1": [KEY_1],
 		"relic_2": [KEY_2],
+		"heavy_strike": [KEY_SHIFT, KEY_V],
+		"parry": [KEY_C],
 	}
 	for action in keys:
 		if not InputMap.has_action(action):
@@ -380,6 +390,10 @@ func _build_world() -> void:
 	vfx = GameVFX.new()
 	vfx.name = "VFX"
 	add_child(vfx)
+
+	gh = GH_VFX_SCRIPT.new()
+	gh.name = "GhVFX"
+	add_child(gh)
 
 	hero = Hero.new()
 	hero.name = "Hero"
@@ -770,7 +784,7 @@ func _push_hud() -> void:
 		"hp_max": hero.hp_max,
 		"shield": hero.shield,
 		"shield_max": hero.shield_max,
-		"wave_title": ("渡劫 · 天雷试炼" if trib_active else str(w["title"])),
+		"wave_title": ("剑冢秘境 · 万剑冢" if secret_active and secret_biome == "swordtomb" else ("黄泉陵墓 · 古墓除煞" if secret_active else ("渡劫 · 天雷试炼" if trib_active else str(w["title"])))),
 		"wave_sub": sub,
 		"boss_on": boss_on,
 		"boss_name": boss.display_name if boss_on else "",
@@ -887,7 +901,7 @@ func _push_hub_hud() -> void:
 # MOOD / BIOME
 # ===========================================================================
 func _apply_mood(name: String) -> void:
-	var m: Dictionary = InkArena.MOODS[name]
+	var m: Dictionary = InkArena.MOODS.get(name, InkArena.MOODS["bagua"])
 	env.background_color = m["bg"]
 	env.ambient_light_color = m["amb"]
 	env.ambient_light_energy = float(m["amb_e"])
@@ -1141,6 +1155,10 @@ func _hub_interact(id: String) -> void:
 			_open_portal()
 		"relics":
 			_open_relics()
+		"secret_sword":
+			enter_secret_realm("swordtomb")
+		"secret_crypt":
+			enter_secret_realm("crypt")
 
 
 func _hub_interact_nearest() -> void:
@@ -1474,6 +1492,10 @@ func _clear_run() -> void:
 	trib_t = 0.0
 	trib_bolt_t = 0.0
 	trib_wave = 0
+	secret_active = false
+	secret_biome = ""
+	if gh != null:
+		gh.clear_all()
 	wave_elite = false
 	next_wave_elite = false
 	relic_cd = [0.0, 0.0]
@@ -1580,7 +1602,7 @@ func _tick_wave(dt: float) -> void:
 	if wave_spawn_idx < wave_spawns.size():
 		wave_spawn_t -= dt
 		if wave_spawn_t <= 0.0:
-			wave_spawn_t = float(w["time"])
+			wave_spawn_t = secret_spawn_interval if secret_active else float(w["time"])
 			var entry = wave_spawns[wave_spawn_idx]
 			wave_spawn_idx += 1
 			_spawn_from_entry(entry)
@@ -1633,6 +1655,9 @@ func spawn_enemy(kind: String, pos: Vector3, opts: Dictionary = {}) -> Enemy:
 
 
 func _wave_cleared() -> void:
+	if secret_active:
+		_secret_realm_cleared()
+		return
 	wave_active = false
 	if wave_index >= WAVES.size() - 1:
 		return
@@ -1650,6 +1675,116 @@ func _wave_cleared() -> void:
 	else:
 		ui.banner("妖潮暂退", "调息凝气 · 气血 +18 · 灵石 +12", 1.0)
 	schedule(1.05, _open_route)
+
+
+# ===========================================================================
+# 山门秘境试炼（GitHub KayKit 场景模型构建的全新空间：剑冢秘境 / 黄泉陵墓）
+# 入口：山门西北「黄泉裂隙」与东北「剑冢石碑」，按 F 进入；破境后携 50 灵石凯旋归山。
+# ===========================================================================
+func enter_secret_realm(b: String) -> void:
+	if b != "swordtomb" and b != "crypt":
+		return
+	if hero == null or hero.dead:
+		return
+	_clear_run()
+	dialog_open = false
+	ui.hide_dialog()
+	ui.hide_menu()
+	ui.hide_pause()
+	ui.hide_result()
+	ui.hide_draft()
+	ui.hide_hub_hud()
+	ui.hide_prompt()
+	ui.show_hud()
+	if master != null:
+		master.visible = false
+	hero.visible = true
+	state = "playing"
+	current_biome = ""
+	secret_active = true
+	secret_biome = b
+	wave_index = 0
+	kills = 0
+	combo = 0
+	run_time = 0.0
+	run_lingshi = 0
+	relics.clear()
+	for rid in _hub_relic_eq():
+		if relics.size() < RELIC_SLOTS:
+			relics.append(rid)
+	relic_lv.clear()
+	for rid in relics:
+		relic_lv[rid] = 1
+	relic_cd = [0.0, 0.0]
+	for rid in relics:
+		_relic_passive_add(str(rid), 1, 1.0)
+	_sync_run_pet()
+	hero.reset_run()
+	hero.input_enabled = true
+	hero.position = Vector3(0.0, 0.0, 7.0)
+	hero.face_dir = Vector3(0.0, 0.0, -1.0)
+	hero.rotation = Vector3(0.0, PI, 0.0)
+	cam_focus = hero.position
+	_set_biome(b)
+	if b == "swordtomb":
+		wave_spawns = [
+			"puppet", "wolf", "wisp", "puppet", {"k": "puppet", "elite": true},
+			"puppet", "wolf", "wisp", "puppet", "wolf",
+			{"k": "puppet", "elite": true}, "wisp", "puppet", "wolf", "wisp",
+			{"k": "wolf", "elite": true}, "puppet", "puppet", "wisp", {"k": "puppet", "elite": true},
+		]
+		secret_spawn_interval = 0.55
+		ui.banner("秘境 · 万剑冢", "百兵断剑聚怨成灵 · 破境可夺灵石五十", 2.2)
+	else:
+		wave_spawns = [
+			"wisp", "wolf", "puppet", "wisp", {"k": "wolf", "elite": true},
+			"wolf", "puppet", "wisp", "wisp", "puppet",
+			{"k": "wisp", "elite": true}, "wolf", "puppet", "wolf", "wisp",
+			{"k": "puppet", "elite": true}, "wolf", "wisp", "puppet", {"k": "wolf", "elite": true},
+		]
+		secret_spawn_interval = 0.5
+		ui.banner("秘境 · 黄泉陵墓", "幽冥古冢阴煞横行 · 破境可夺灵石五十", 2.2)
+	wave_active = true
+	wave_clearing = false
+	wave_spawn_idx = 0
+	wave_spawn_t = 0.45
+	next_wave_elite = false
+	wave_elite = false
+	sfx("sfx_wave", 0.65, 0.9)
+	if gh != null:
+		gh.seal(hero.position, 2.6, Color(0.6, 0.88, 1.0), 1.2, 6, 0.7)
+		gh.cast_ring(hero.position + Vector3(0, 1.0, 0), Color(0.6, 0.88, 1.0), 4.2, 0.55)
+	hero.play_action("U_Interact", 0.4, 2.1)
+	cam_focus = hero.position
+
+
+func _secret_realm_cleared() -> void:
+	wave_active = false
+	wave_clearing = true
+	var gain: int = 50
+	hub_state["lingshi"] = int(hub_state.get("lingshi", 0)) + gain
+	hero.heal(hero.hp_max)
+	hero.play_action("U_ChestOpen", 1.05, 1.35, true)
+	if gh != null:
+		gh.seal(hero.position, 3.6, Color(1.0, 0.82, 0.36), 1.9, 8, 0.6)
+		gh.fire_ring(hero.position, 5.6, Color(0.8, 0.52, 0.1), Color(1.0, 0.88, 0.42), 0.75)
+		gh.burst(hero.position + Vector3(0, 1.3, 0), "star_06.png", Color(1.0, 0.94, 0.6), Color(1.0, 0.62, 0.18), 4.2, 1.0, 2.0)
+		gh.emit_particles(hero.position + Vector3(0, 0.9, 0), "star_04.png", Color(1.0, 0.9, 0.5), 24, 6.0, 0.8, 0.26, Vector3.UP, 65.0, -3.0)
+	vfx.ring_pulse(hero.position, 4.0, Color(1.0, 0.85, 0.45, 0.95), 0.6)
+	vfx.level_up(hero.position)
+	sfx("sfx_levelup", 0.8, 1.05)
+	ui.banner("秘境已破 · 宝光入囊", "灵石 +50 入山门库房 · 气血尽复 · 旋即归山", 2.0)
+	pending_drafts = 0
+	_save()
+	var sbiome: String = secret_biome
+	get_tree().create_timer(2.2, true, false, true).timeout.connect(func() -> void:
+		if sbiome == "" or secret_biome != sbiome:
+			return
+		pending_drafts = 0
+		draft_cards.clear()
+		secret_active = false
+		_enter_hub()
+	)
 
 
 # ===========================================================================
@@ -2169,6 +2304,9 @@ func _thunder_impact(p: Vector3, radius: float, dmg: float, flags: Dictionary) -
 	var small: bool = bool(flags.get("small", false))
 	var meteor: bool = bool(flags.get("meteor", false))
 	var gold := Color(1.0, 0.86, 0.45)
+	if gh != null:
+		var sky_p := p + Vector3(rng.randf_range(-1.3, 1.3), 13.5, rng.randf_range(-1.3, 1.3))
+		gh.bolt(sky_p, p, gold if not meteor else Color(0.62, 0.94, 1.0), 0.13 if small else 0.23, 0.42 if small else 0.58, not small)
 	if small:
 		vfx.thunder_strike(p, radius * 0.85, gold)
 		sfx("sfx_thunder", 0.3, 1.35)
@@ -2197,7 +2335,7 @@ func _thunder_impact(p: Vector3, radius: float, dmg: float, flags: Dictionary) -
 		var n: int = mini(hero.thunder_chains, cands.size())
 		for ci in n:
 			var te: Enemy = cands[ci][1]
-			_chain_strike(te.position, dmg * 0.5, 0.14 + 0.16 * float(ci))
+			_chain_strike(te.position, dmg * 0.5, 0.14 + 0.16 * float(ci), p)
 
 	# 雷罚
 	if not small and not bool(flags.get("no_punish", false)) and hero.thunder_punish > 0 and state == "playing":
@@ -2219,9 +2357,11 @@ func _punish_bolt(tp: Vector3, radius: float, dmg: float, delay: float, idx: int
 		area_damage(tp, radius, dmg, {"kind": "thunder", "hit_vfx": "spark", "color": c, "small": true}))
 
 
-func _chain_strike(to: Vector3, dmg: float, delay: float) -> void:
+func _chain_strike(to: Vector3, dmg: float, delay: float, from_pos: Vector3 = Vector3.ZERO) -> void:
 	schedule(delay, func() -> void:
 		var c := Color(0.72, 0.9, 1.0)
+		if gh != null and from_pos.length_squared() > 0.01:
+			gh.bolt(from_pos + Vector3(0, 0.9, 0), to + Vector3(0, 0.85, 0), c, 0.11, 0.34, false)
 		vfx.lightning(to, c, 4.0)
 		vfx.flip(7, to + Vector3(0.0, 0.7, 0.0), 2.4, true, Color(0.75, 0.93, 1.0, 0.9), 40.0)
 		sfx("sfx_thunder", 0.32, 1.42)
@@ -2304,6 +2444,21 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 		_:
 			vfx.spark(pos + Vector3(0.0, 1.0, 0.0), Color(0.95, 0.9, 0.82, 0.9), 4, 4.0, 0.3, 0.2, vfx.spr("sparkle"))
 			num_size = 0.85
+	if gh != null:
+		if hv == "fist":
+			gh.emit_particles(pos + Vector3(0, 0.95, 0), "spark_02.png", Color(1.0, 0.88, 0.55), 10 if big else 5, 7.5, 0.28, 0.18, dirv, 65.0, -12.0)
+			if big or crit:
+				gh.cast_ring(pos + Vector3(0, 0.95, 0), Color(1.0, 0.82, 0.45), 2.0, 0.26)
+		elif hv == "slash":
+			gh.emit_particles(pos + Vector3(0, 1.0, 0), "spark_04.png", Color(0.82, 0.95, 1.0) if not big else Color(1.0, 0.85, 0.5), 8 if big else 4, 8.0, 0.3, 0.2, dirv, 60.0, -10.0)
+	if hero != null and (hv == "fist" or hv == "slash") and game_time - _hit_cloth_cd > 0.08:
+		_hit_cloth_cd = game_time
+		var push_d: Vector3 = dirv
+		push_d.y = 0.0
+		if push_d.length_squared() < 0.01:
+			push_d = hero.face_dir
+		push_d = push_d.normalized()
+		hero._cloth_kick(-push_d * (1.6 if big else 1.05) + Vector3(0, 0.75, 0) + push_d.cross(Vector3.UP) * (0.7 if crit else -0.5))
 	var tcol: Color = Color("ffd24a") if crit else num_col
 	vfx.float_text(pos + Vector3(0.0, 0.55, 0.0), str(int(round(amt))) + ("!" if crit else ""), tcol, num_size, crit)
 	if big and kind == "thunder":
@@ -2579,7 +2734,7 @@ func on_level_up() -> void:
 		vfx.float_text(hero.position, "突破 · " + hero.realm(), Color(1.0, 0.9, 0.6), 1.15, true)
 	sfx("sfx_levelup", 0.78)
 	ui.flash(Color(1.0, 0.9, 0.62), 0.26, 0.45)
-	if state == "playing":
+	if state == "playing" and not (current_biome in ["swordtomb", "crypt"] and wave_clearing):
 		_open_draft()
 
 
@@ -2829,8 +2984,13 @@ func _apply_elixir(id: String) -> void:
 		"juling":
 			hero.thunder_cd *= 0.8
 			hero.swords_cd *= 0.8
+	hero.play_action("U_Consume", 0.55, 1.85)
 	sfx("sfx_levelup", 0.6, 1.15)
 	vfx.ring_pulse(hero.position, 2.2, Color(0.55, 0.95, 0.65, 0.9), 0.5)
+	if gh != null:
+		gh.cast_ring(hero.position + Vector3(0, 1.0, 0), Color(1.0, 0.86, 0.42), 2.8, 0.65)
+		gh.burst(hero.position + Vector3(0, 1.45, 0), "star_04.png", Color(1.0, 0.95, 0.65), Color(0.4, 0.92, 0.6), 2.5, 0.75, 1.8)
+		gh.emit_particles(hero.position + Vector3(0, 0.4, 0), "magic_02.png", Color(1.0, 0.9, 0.5), 16, 2.2, 1.0, 0.2, Vector3.UP, 40.0, 2.0)
 	vfx.float_text(hero.position + Vector3(0.0, 1.9, 0.0), "服丹 · " + str(e.get("name", "")), Color(0.78, 0.95, 0.8), 1.0)
 
 
@@ -2966,7 +3126,13 @@ func pet_cast_ult(p: InkPet) -> bool:
 	var col: Color = p.form_color()
 	var radius: float = 4.8 * (1.25 if str(p.form.get("tier", "")) == "相生形态" else 1.0)
 	var dmg: float = _pet_dmg(240.0)
+	hero.play_action("U_Interact", 0.42, 2.1)
+	_cloth_kick_pet(col)
 	vfx.ring_pulse(p.position, 3.0, Color(col.r, col.g, col.b, 0.95), 0.5)
+	if gh != null:
+		gh.seal(hero.position, radius * 0.95, col, 1.3, 5, 0.85)
+		gh.cast_ring(p.position + Vector3(0, 0.4, 0), col, radius * 1.15, 0.55)
+		gh.burst(p.position + Vector3(0, 0.6, 0), "magic_03.png", Color(1, 1, 1).lerp(col, 0.4), col, radius * 1.2, 0.6, 2.8)
 	vfx.ring_pulse(hero.position, radius, Color(col.r, col.g, col.b, 0.9), 0.6)
 	vfx.add_card("real_star_flare", p.position + Vector3(0.0, 0.3, 0.0), Vector3.ZERO, radius * 1.5, 0.42, Color(minf(1.0, col.r + 0.2), minf(1.0, col.g + 0.2), minf(1.0, col.b + 0.2)), 40.0, 0.5, 0.0)
 	vfx.flip(7, p.position + Vector3(0.0, 0.4, 0.0), radius * 0.9, true, Color(col.r, col.g, col.b, 0.9), 40.0)
@@ -2982,6 +3148,11 @@ func pet_cast_ult(p: InkPet) -> bool:
 	punch(0.22)
 	vfx.float_text(p.position + Vector3(0.0, 1.25, 0.0), "灵技 · " + str(p.form.get("ult", "墨灵弹")), Color(minf(1.0, col.r + 0.2), minf(1.0, col.g + 0.2), minf(1.0, col.b + 0.2)), 1.05, true)
 	return true
+
+
+func _cloth_kick_pet(col: Color) -> void:
+	if hero != null:
+		hero._cloth_kick(Vector3(0.0, 2.2, 0.0) - hero.face_dir * 1.4)
 
 
 # ---- 墨宝主动技（1 / 2 键）----
@@ -3039,6 +3210,13 @@ func _cast_zhuque(lv: int) -> void:
 		damage_enemy(e, dm, {"kind": "relic", "hit_vfx": "spark", "color": col, "big": stacks >= 2, "dir": (e.position - hero.position)})
 		hit_any += 1
 		stacks_total += stacks
+	hero.play_action("U_Spell_Shoot", 0.30, 1.7)
+	hero._cloth_kick(-hero.face_dir * 2.4 + Vector3(0, 1.6, 0))
+	if gh != null:
+		gh.fire_ring(hero.position, radius * 0.95, Color(0.9, 0.12, 0.02), Color(1.0, 0.6, 0.12), 0.72)
+		gh.fire_ring(hero.position, radius * 0.62, Color(1.0, 0.3, 0.04), Color(1.0, 0.9, 0.5), 0.5, 2)
+		gh.burst(hero.position + hero.face_dir * 1.5 + Vector3(0, 1.15, 0), "flame_05.png", Color(1.0, 0.88, 0.42), col, radius * 1.2, 0.52, 3.2)
+		gh.emit_particles(hero.position + Vector3(0, 0.5, 0), "flame_03.png", Color(1.0, 0.72, 0.3), 28, 6.0, 0.7, 0.55, Vector3.UP, 85.0, -2.0)
 	vfx.add_card("real_star_flare", hero.position + Vector3(0.0, 0.8, 0.0), Vector3.ZERO, 5.4, 0.4, Color(1.0, 0.62, 0.32), 30.0, 0.9, 0.0)
 	vfx.pack_card("magic_flame_swirl", hero.position, Vector3.ZERO, 5.6, 0.5, Color(1.0, 0.6, 0.3), 40.0, 0.25, 0.0)
 	vfx.ring_pulse(hero.position, radius, Color(col.r, col.g, col.b, 0.9), 0.5)
@@ -3050,14 +3228,35 @@ func _cast_zhuque(lv: int) -> void:
 
 func _cast_baihu(lv: int) -> void:
 	var dmg: float = _relic_dmg(100.0 + 25.0 * float(lv - 1))
+	var prev_hand: bool = hero._sword_in_hand
+	if hero.sword_mesh != null:
+		hero.sword_mesh.visible = true
+	if hero.sheath_mesh != null:
+		hero.sheath_mesh.visible = false
+	schedule(1.2, func() -> void:
+		if is_instance_valid(hero) and not prev_hand and hero.sword_stance_t <= 0.0 and hero.sword_mesh != null:
+			hero._set_sword_in_hand(false)
+	)
+	var acts := ["U_Sword_RegA", "U_Sword_RegB", "U_Sword_RegC"]
+	var locks := [0.26, 0.26, 0.44]
+	var spds := [2.2, 2.3, 2.7]
+	var tilts := [-28.0, 32.0, 8.0]
 	for i in 3:
 		var idx := i
-		schedule(0.1 * float(idx), func() -> void:
+		schedule(0.14 * float(idx), func() -> void:
 			if state != "playing" or hero == null or hero.dead:
 				return
 			var dd: Vector3 = hero.face_dir
 			dd.y = 0.0
 			dd = dd.normalized() if dd.length() > 0.1 else Vector3.FORWARD
+			hero.rotation.y = atan2(dd.x, dd.z)
+			hero.play_action(acts[idx], locks[idx], spds[idx], idx > 0)
+			if gh != null:
+				gh.slash(hero.position + Vector3(0, 1.08, 0) + dd * 0.3, dd, 3.6 + 0.35 * float(idx), 138.0 if idx < 2 else 155.0,
+					tilts[idx], Color(1.0, 0.86, 0.48), 0.32, idx == 1, idx == 2)
+				if idx == 2:
+					gh.fire_ring(hero.position, 4.6, Color(0.85, 0.55, 0.1), Color(1.0, 0.88, 0.45), 0.5)
+			hero._cloth_kick(-dd * 2.8 + Vector3(0, 1.2, 0) + dd.cross(Vector3.UP) * (-1.6 if idx == 1 else 1.6))
 			melee_arc(hero.position, dd, 5.6, 86.0, dmg, {"kind": "relic", "hit_vfx": "slash", "big": idx == 2, "dir": dd})
 			vfx.slash_card("slash_gold", hero.position, dd, 4.8 + 0.5 * float(idx), idx % 2 == 0, 0.3, Color(1.0, 0.88, 0.55), -18.0 + 18.0 * float(idx), 1.05, 0.6)
 			sfx("sfx_slash", 0.5, 1.05 + 0.06 * float(idx)))
@@ -3078,6 +3277,13 @@ func _cast_qingmu(lv: int) -> void:
 		_note_abnormal_n(e, 2)
 		vfx.ring_pulse(e.position, 1.5, Color(col.r, col.g, col.b, 0.85), 0.4)
 		n += 1
+	hero.play_action("U_Spell_Enter", 0.34, 1.5)
+	if gh != null:
+		gh.seal(hero.position, 6.3, col, 1.7, 6, 0.4)
+		gh.seal(hero.position, 4.3, col.lerp(Color(0.8, 1.0, 0.7), 0.4), 1.7, 3, -0.65)
+		gh.cast_ring(hero.position + Vector3(0, 1.2, 0), col, 7.2, 0.55)
+		gh.burst(hero.position + Vector3(0, 1.15, 0), "twirl_03.png", Color(0.85, 1.0, 0.65), col, 4.8, 0.6, 2.6)
+		gh.emit_particles(hero.position + Vector3(0, 0.3, 0), "magic_02.png", col, 22, 3.2, 1.2, 0.24, Vector3.UP, 80.0, 1.5)
 	vfx.pack_card("magic_poison_cloud", hero.position, Vector3.ZERO, 6.4, 0.6, Color(0.55, 0.92, 0.6), 20.0, 0.22, 0.0)
 	vfx.ring_pulse(hero.position, 6.5, Color(col.r, col.g, col.b, 0.85), 0.55)
 	sfx("sfx_wave", 0.5, 1.2)
@@ -3089,6 +3295,12 @@ func _cast_xuanming(lv: int) -> void:
 	var col: Color = MoJing.relic_color("xuanming")
 	var dmg: float = _relic_dmg(110.0 + 30.0 * float(lv - 1))
 	var radius := 5.2
+	hero.play_action("U_Throw", 0.32, 2.6)
+	if gh != null:
+		gh.ice_nova(hero.position, radius, 1.8, Color(0.16, 0.44, 0.82), Color(0.5, 0.9, 1.0))
+		gh.seal(hero.position, radius, Color(0.45, 0.85, 1.0), 1.4, 6, -0.5)
+		gh.burst(hero.position + Vector3(0, 1.0, 0), "circle_05.png", Color(0.85, 0.96, 1.0), col, radius * 1.5, 0.5, 2.0)
+		gh.emit_particles(hero.position + Vector3(0, 0.4, 0), "magic_04.png", Color(0.7, 0.92, 1.0), 26, 6.5, 0.85, 0.3, Vector3.UP, 85.0, -5.0)
 	vfx.pack_card("magic_ice_lotus", hero.position, Vector3.ZERO, 6.0, 0.6, Color(0.55, 0.80, 1.0), 60.0, 0.22, 0.0)
 	vfx.ring_pulse(hero.position, radius, Color(col.r, col.g, col.b, 0.9), 0.55)
 	sfx("sfx_dash", 0.6, 0.8)
@@ -3120,10 +3332,20 @@ func _cast_zhenyue(lv: int) -> void:
 	if off.length() < 0.5:
 		off = Vector3(0.0, 0.0, 3.5)
 	tp = hero.position + off
+	hero.play_action("U_Ninja_Start", 0.28, 1.7)
+	if gh != null:
+		gh.seal(tp, 3.3, col, 0.42, 3, 1.4)
 	vfx.telegraph(tp, 3.3, 0.35, Color(0.85, 0.7, 0.4))
 	schedule(0.35, func() -> void:
 		if state != "playing":
 			return
+		hero.play_action("U_Ninja_Land", 0.36, 2.4, true)
+		if gh != null:
+			gh.fire_ring(tp, 3.6, Color(0.55, 0.35, 0.08), Color(1.0, 0.84, 0.45), 0.62)
+			gh.ground_arc(tp, col, 3.5, 1.35)
+			gh.emit_particles(tp + Vector3(0, 0.15, 0), "dirt_01.png", Color(0.95, 0.82, 0.58), 20, 7.0, 0.55, 0.45, Vector3.UP, 75.0, -18.0)
+			gh.emit_particles(tp + Vector3(0, 0.2, 0), "spark_01.png", col, 16, 9.0, 0.42, 0.24, Vector3.UP, 80.0, -14.0)
+		hero._cloth_kick(Vector3(0, 2.6, 0) - (tp - hero.position).normalized() * 1.8)
 		vfx.pack_card("melee_ground_crack", tp, Vector3.ZERO, 4.8, 0.5, Color(1.0, 0.85, 0.55), 12.0, 0.25, 0.0)
 		vfx.ring_pulse(tp, 3.3, Color(col.r, col.g, col.b, 0.9), 0.5)
 		sfx("sfx_boss_slam", 0.55, 1.15)

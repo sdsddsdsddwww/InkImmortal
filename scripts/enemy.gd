@@ -377,6 +377,17 @@ func _tick_boss(dt: float) -> void:
 			if state_t <= 0.0:
 				model.rotation.x = 0.0
 				main.vfx.boss_slam(Vector3(position.x, 0.0, position.z), 3.35)
+				if main.gh != null:
+					main.gh.fire_ring(position, 5.8, Color(0.75, 0.16, 0.04), Color(1.0, 0.6, 0.2), 0.58)
+					main.gh.ground_arc(position, Color(1.0, 0.45, 0.18), 4.2, 1.25)
+					main.gh.emit_particles(position + Vector3(0, 0.15, 0), "dirt_01.png", Color(0.85, 0.68, 0.5), 18, 6.5, 0.5, 0.42, Vector3.UP, 80.0, -16.0)
+				# 妖将砸地气浪掀飞主角披帛：朝远离震中的方向给一记强劲风压冲量
+				if main.hero != null and not main.hero.dead:
+					var push_v: Vector3 = main.hero.position - position
+					push_v.y = 0.0
+					var push_dir: Vector3 = push_v.normalized() if push_v.length_squared() > 0.02 else Vector3(0, 0, 1)
+					var prox: float = clampf(1.0 - push_v.length() / 11.0, 0.25, 1.0)
+					main.hero._cloth_kick(push_dir * 4.8 * prox + Vector3(0.0, 2.4 * prox, 0.0))
 				main.shake(0.62)
 				main.sfx("sfx_boss_slam", 0.95)
 				if dist_to_hero() <= 3.7:
