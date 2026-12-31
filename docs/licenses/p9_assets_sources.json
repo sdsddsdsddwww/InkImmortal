@@ -1,0 +1,91 @@
+{
+  "music": [
+    {
+      "file": "bgm_cyber_1.ogg",
+      "note": "普通地牢战斗轮换 1：Electric Stream 180BPM 赛博电子",
+      "repo": "zuujis-cc0/opengameart-music-60",
+      "path": "t-t-free-cyberpunk-pack-2/electric_stream_180bpm.ogg",
+      "oga_source_file": "https://opengameart.org/sites/default/files/electric_stream_180bpm.ogg",
+      "oga_page": "https://opengameart.org/content/t-t-free-cyberpunk-pack-2",
+      "license_verified": "CC0 已核验（作者：见原页）· https://opengameart.org/content/t-t-free-cyberpunk-pack-2"
+    },
+    {
+      "file": "bgm_cyber_2.ogg",
+      "note": "普通地牢战斗轮换 2：AI Fight 机械战斗电子",
+      "repo": "zuujis-cc0/opengameart-music-60",
+      "path": "t-t-free-cyberpunk-pack-2/ai_fight_120bpm.ogg",
+      "oga_source_file": "https://opengameart.org/sites/default/files/ai_fight_120bpm.ogg",
+      "oga_page": "https://opengameart.org/content/t-t-free-cyberpunk-pack-2",
+      "license_verified": "CC0 已核验（作者：见原页）· https://opengameart.org/content/t-t-free-cyberpunk-pack-2"
+    },
+    {
+      "file": "bgm_cyber_3.ogg",
+      "note": "普通地牢战斗轮换 3：Cyber March 赛博行军曲",
+      "repo": "zuujis-cc0/opengameart-music-32",
+      "path": "cyber-march/cybermarch.wav",
+      "oga_source_file": "https://opengameart.org/sites/default/files/cybermarch.wav",
+      "oga_page": "https://opengameart.org/content/cyber-march",
+      "license_verified": "CC0 已核验（作者：见原页）· https://opengameart.org/content/cyber-march"
+    },
+    {
+      "file": "bgm_cyber_boss_1.ogg",
+      "note": "Boss 战第一阶段：Cyberpunk Moonlight Sonata 月光奏鸣曲赛博暗黑版",
+      "repo": "zuujis-cc0/opengameart-music-73",
+      "path": "cyberpunk-moonlight-sonata/Cyberpunk Moonlight Sonata_0.mp3",
+      "oga_source_file": "https://opengameart.org/sites/default/files/Cyberpunk%20Moonlight%20Sonata_0.mp3",
+      "oga_page": "https://opengameart.org/content/cyberpunk-moonlight-sonata",
+      "license_verified": "CC0 已核验（作者：见原页）· https://opengameart.org/content/cyberpunk-moonlight-sonata"
+    },
+    {
+      "file": "bgm_cyber_boss_2.ogg",
+      "note": "Boss 狂暴第二阶段：Arcade Metal 合成器金属高潮",
+      "repo": "zuujis-cc0/opengameart-music-76",
+      "path": "synthmetal-climax-theme/Arcade Metal_0.ogg",
+      "oga_source_file": "https://opengameart.org/sites/default/files/Arcade%20Metal_0.ogg",
+      "oga_page": "https://opengameart.org/content/synthmetal-climax-theme",
+      "license_verified": "CC0 已核验（作者：见原页）· https://opengameart.org/content/synthmetal-climax-theme"
+    }
+  ],
+  "textures": [
+    [
+      "PavingStones001",
+      "zuujis-cc0/ambientcg-materials-paving-stones",
+      "地牢石板地面三平面映射贴图"
+    ],
+    [
+      "Bricks001",
+      "zuujis-cc0/ambientcg-materials-bricks",
+      "地牢砖石城墙"
+    ],
+    [
+      "Rock001",
+      "zuujis-cc0/ambientcg-materials-rock",
+      "地牢洞窟岩壁与岩柱"
+    ],
+    [
+      "Marble001",
+      "zuujis-cc0/ambientcg-materials-marble",
+      "圣殿与贵族陵墓石面"
+    ],
+    [
+      "CorrugatedSteel001",
+      "zuujis-cc0/ambientcg-materials-corrugated-steel",
+      "机械工坊波纹钢板"
+    ],
+    [
+      "Metal001",
+      "zuujis-cc0/ambientcg-materials-metal",
+      "做旧铁甲与机械门"
+    ],
+    [
+      "MetalPlates001",
+      "zuujis-cc0/ambientcg-materials-metal-plates",
+      "赛博铆接钢板地牢地面"
+    ],
+    [
+      "MetalWalkway001",
+      "zuujis-cc0/ambientcg-materials-metal-walkway",
+      "赛博镂空防滑走廊栈道"
+    ]
+  ]
+}

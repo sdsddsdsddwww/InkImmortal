@@ -21,6 +21,8 @@ const FONT_BRUSH := preload("res://assets/fonts/MaShanZheng-Regular.ttf")
 const FONT_BODY := preload("res://assets/fonts/ZCOOLXiaoWei-Regular.ttf")
 const FONT_NUM := preload("res://assets/fonts/LilitaOne-Regular.ttf")
 const TEX_DIR := "res://assets/textures/"
+const OrbScript = preload("res://scripts/ui_orb.gd")
+const MinimapScript = preload("res://scripts/ui_minimap.gd")
 
 const C_PANEL := Color(0.058, 0.050, 0.086, 0.92)
 const C_PANEL_SOLID := Color(0.072, 0.064, 0.108, 0.985)
@@ -111,6 +113,8 @@ var start_btn: Button
 
 # ---- hub HUD ----
 var hub_root: Control
+var hub_name_lbl: Label = null
+var hub_hint_lbl: Label = null
 var hub_cult_label: Label
 var hub_lingshi_label: Label
 var hub_stats_label: Label
@@ -128,7 +132,20 @@ var dialog_panel: PanelContainer
 var dialog_title: Label
 var dialog_sub: Label
 var dialog_lines: VBoxContainer
-var dialog_buttons: VBoxContainer
+var dialog_buttons: GridContainer
+var dialog_txt_scroll: ScrollContainer = null
+var dialog_btn_scroll: ScrollContainer = null
+var dialog_body_h: HBoxContainer = null
+var p9_box: Control = null
+var p9_orb_hp = null
+var p9_orb_mp = null
+var p9_minimap = null
+var p9_map_title: Label = null
+var p9_loot_label: RichTextLabel = null
+var p9_power_label: Label = null
+var p9_slots: Array = []
+var p9_legacy_sb: Node = null
+var p9_legacy_hp: Node = null
 
 # ---- hud ----
 var hud_root: Control
@@ -533,7 +550,8 @@ func _build_hub_hud() -> void:
 	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rv.add_theme_constant_override("separation", 1)
 	r1.add_child(rv)
-	rv.add_child(_lbl("云逸 · 青云遗孤", 32, C_TEXT, FONT_BRUSH))
+	hub_name_lbl = _lbl("云逸 · 青云遗孤", 32, C_TEXT, FONT_BRUSH)
+	rv.add_child(hub_name_lbl)
 	hub_cult_label = _lbl("山门修炼 · 初入山门", 19, C_GOLD, FONT_BODY)
 	rv.add_child(hub_cult_label)
 	var lrow := HBoxContainer.new()
@@ -613,6 +631,7 @@ func _build_hub_hud() -> void:
 		hub_equip_labels.append(l)
 
 	var hint2 := _lbl("WASD 闲逛　·　靠近静修台 / 铸剑炉 / 墨宝阁 / 师魂 / 传送阵 / 剑冢与陵墓秘境按 F 交互　·　Esc 暂歇", 16, C_TEXT_DIM, FONT_BODY, 6, Color(0.04, 0.03, 0.07, 0.86))
+	hub_hint_lbl = hint2
 	hint2.anchor_left = 0.0
 	hint2.anchor_top = 1.0
 	hint2.anchor_right = 1.0
@@ -625,6 +644,11 @@ func _build_hub_hud() -> void:
 
 
 func show_hub_hud() -> void:
+	hud_root.visible = false
+	if p9_box != null:
+		p9_box.visible = false
+	if p9_minimap != null:
+		p9_minimap.visible = false
 	hub_root.visible = true
 	hub_root.modulate.a = 1.0
 
@@ -707,9 +731,9 @@ func _build_dialog() -> void:
 	_full(center)
 	dialog_panel = PanelContainer.new()
 	dialog_panel.add_theme_stylebox_override("panel", _sb(Color(0.060, 0.052, 0.090, 0.975), C_EDGE, 3, 16, true, 34))
-	dialog_panel.custom_minimum_size = Vector2(980, 0)
+	dialog_panel.custom_minimum_size = Vector2(1020, 0)
 	center.add_child(dialog_panel)
-	dialog_panel.pivot_offset = Vector2(490, 200)
+	dialog_panel.pivot_offset = Vector2(510, 240)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	dialog_panel.add_child(v)
@@ -723,49 +747,68 @@ func _build_dialog() -> void:
 	div.color = Color(C_EDGE_HI.r, C_EDGE_HI.g, C_EDGE_HI.b, 0.5)
 	div.custom_minimum_size = Vector2(0, 2)
 	v.add_child(div)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 4)
-	v.add_child(gap)
+	dialog_body_h = HBoxContainer.new()
+	dialog_body_h.add_theme_constant_override("separation", 20)
+	dialog_body_h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(dialog_body_h)
+	dialog_txt_scroll = ScrollContainer.new()
+	dialog_txt_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dialog_txt_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	dialog_txt_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dialog_body_h.add_child(dialog_txt_scroll)
 	dialog_lines = VBoxContainer.new()
-	dialog_lines.add_theme_constant_override("separation", 8)
-	v.add_child(dialog_lines)
-	var gap2 := Control.new()
-	gap2.custom_minimum_size = Vector2(0, 10)
-	v.add_child(gap2)
-	dialog_buttons = VBoxContainer.new()
-	dialog_buttons.add_theme_constant_override("separation", 10)
-	v.add_child(dialog_buttons)
+	dialog_lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dialog_lines.add_theme_constant_override("separation", 6)
+	dialog_txt_scroll.add_child(dialog_lines)
+	dialog_btn_scroll = ScrollContainer.new()
+	dialog_btn_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dialog_btn_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	dialog_btn_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dialog_body_h.add_child(dialog_btn_scroll)
+	dialog_buttons = GridContainer.new()
+	dialog_buttons.columns = 1
+	dialog_buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dialog_buttons.add_theme_constant_override("h_separation", 8)
+	dialog_buttons.add_theme_constant_override("v_separation", 6)
+	dialog_btn_scroll.add_child(dialog_buttons)
 
 
 ## cfg: {title, sub, lines:[String], buttons:[{id,text,primary?,disabled?}], accent?:Color}
 func show_dialog(cfg: Dictionary) -> void:
 	var btns: Array = cfg.get("buttons", [])
-	var tight: bool = btns.size() >= 5 or (cfg.get("lines", []) as Array).size() >= 5
+	var lns: Array = cfg.get("lines", [])
+	var two: bool = btns.size() >= 6
+	var tight: bool = btns.size() >= 4 or lns.size() >= 5
 	dialog_title.text = str(cfg.get("title", ""))
 	dialog_title.add_theme_color_override("font_color", cfg.get("accent", C_GOLD))
-	dialog_title.add_theme_font_size_override("font_size", 46 if tight else 60)
+	dialog_title.add_theme_font_size_override("font_size", 40 if two else (44 if tight else 54))
 	var sb_txt: String = str(cfg.get("sub", ""))
 	dialog_sub.text = sb_txt
 	dialog_sub.visible = sb_txt != ""
-	dialog_sub.add_theme_font_size_override("font_size", 21 if tight else 23)
-	dialog_lines.add_theme_constant_override("separation", 4 if tight else 8)
+	dialog_sub.add_theme_font_size_override("font_size", 18 if two else (20 if tight else 22))
+	dialog_lines.add_theme_constant_override("separation", 5 if two else 6)
 	for ch in dialog_lines.get_children():
 		dialog_lines.remove_child(ch)
 		ch.queue_free()
-	for line in cfg.get("lines", []):
-		var l := _lbl(str(line), 20 if tight else 25, Color(0.93, 0.89, 0.80), FONT_BODY)
+	for line in lns:
+		var l := _lbl(str(line), 18 if two else (21 if tight else 23), Color(0.93, 0.89, 0.80), FONT_BODY)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.custom_minimum_size = Vector2(920 if tight else 900, 0)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if two else HORIZONTAL_ALIGNMENT_CENTER
+		l.custom_minimum_size = Vector2(0, 0)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dialog_lines.add_child(l)
+	dialog_panel.custom_minimum_size = Vector2(1050 if two else 800, 0)
+	dialog_txt_scroll.custom_minimum_size = Vector2(500 if two else 480, 0)
+	dialog_btn_scroll.custom_minimum_size = Vector2(488 if two else 260, 0)
 	for ch in dialog_buttons.get_children():
 		dialog_buttons.remove_child(ch)
 		ch.queue_free()
-	dialog_buttons.add_theme_constant_override("separation", 4 if tight else 10)
+	dialog_buttons.columns = 2 if two else 1
 	for bcfg in btns:
 		var primary: bool = bool(bcfg.get("primary", false))
-		var b := _make_button(str(bcfg.get("text", "确定")), primary, Vector2(820, 46) if tight else Vector2(680, 62), 23 if tight else 31)
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var b := _make_button(str(bcfg.get("text", "确定")), primary, Vector2(232, 44) if two else Vector2(246, 48), 16 if two else 19)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.size_flags_horizontal = Control.SIZE_FILL
 		var disabled: bool = bool(bcfg.get("disabled", false))
 		b.disabled = disabled
 		var bid: String = str(bcfg.get("id", "close"))
@@ -774,6 +817,10 @@ func show_dialog(cfg: Dictionary) -> void:
 				_click()
 				dialog_choice.emit(bid))
 		dialog_buttons.add_child(b)
+	var cols_n := 2 if two else 1
+	var rows := maxi(1, int(ceil(float(btns.size()) / float(cols_n))))
+	var need_h: float = clampf(maxf(float(rows) * 50.0 + 12.0, float(lns.size()) * (25.5 if two else 32.0) + 12.0), 160.0, 548.0)
+	dialog_body_h.custom_minimum_size = Vector2(0, need_h)
 	if not dialog_root.visible:
 		dialog_root.visible = true
 		dialog_root.modulate.a = 0.0
@@ -865,6 +912,7 @@ func _build_hud() -> void:
 	hp_bg.custom_minimum_size = Vector2(0, 26)
 	hp_bg.add_theme_stylebox_override("panel", _sb(Color("140d14"), C_EDGE, 2, 8, false))
 	tlv.add_child(hp_bg)
+	p9_legacy_hp = hp_bg
 	hud_hp_fill = ColorRect.new()
 	hud_hp_fill.color = Color("c23a2e")
 	hud_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -882,6 +930,7 @@ func _build_hud() -> void:
 	hud_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hp_bg.add_child(hud_hp_label)
 	hud_hp_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hp_bg.visible = false
 
 	# shield row (hidden until 金钟罩 acquired)
 	hud_shield_wrap = VBoxContainer.new()
@@ -972,7 +1021,7 @@ func _build_hud() -> void:
 	tr.anchor_top = 0.0
 	tr.offset_left = -292.0
 	tr.offset_right = -22.0
-	tr.offset_top = 18.0
+	tr.offset_top = 288.0
 	tr.add_theme_constant_override("separation", 4)
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(tr)
@@ -995,6 +1044,7 @@ func _build_hud() -> void:
 	sb.add_theme_constant_override("separation", 14)
 	sb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(sb)
+	p9_legacy_sb = sb
 	var defs := [
 		["拳", "左键 · 拳脚三连", Color("e9ddc2")],
 		["雷", "Q · 天雷诀", Color("f4c56c")],
@@ -1076,6 +1126,7 @@ func _build_hud() -> void:
 	hint_label.offset_right = 880.0
 	hint_label.offset_bottom = -182.0
 	hud_root.add_child(hint_label)
+	_p9_build_hud()
 
 
 func update_hud(d: Dictionary) -> void:
@@ -1198,6 +1249,7 @@ func update_hud(d: Dictionary) -> void:
 			hud_pet_label.add_theme_color_override("font_color", Color(minf(1.0, pc.r * 0.55 + 0.52), minf(1.0, pc.g * 0.55 + 0.52), minf(1.0, pc.b * 0.55 + 0.52)))
 		else:
 			hud_pet_label.visible = false
+	_p9_update_hud(d)
 
 
 func show_hud() -> void:
@@ -1207,6 +1259,8 @@ func show_hud() -> void:
 
 func hide_hud() -> void:
 	hud_root.visible = false
+	if p9_box != null:
+		p9_box.visible = false
 
 
 # ===========================================================================
@@ -1609,3 +1663,300 @@ func show_result(data: Dictionary) -> void:
 
 func hide_result() -> void:
 	result_root.visible = false
+
+# ===========================================================================
+# P9 暗黑破坏神风战斗 HUD：左下红蓝玻璃双球 + 暗铁技能栏 + 右上迷雾小地图 + 右下装备拾取列表
+# ===========================================================================
+func _p9_build_hud() -> void:
+	if hud_root == null:
+		return
+	p9_box = Control.new()
+	p9_box.name = "P9HudBox"
+	p9_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(p9_box)
+	_full(p9_box)
+
+	# 左下大红血球 + 右侧稍小蓝法球
+	p9_orb_hp = OrbScript.new()
+	p9_box.add_child(p9_orb_hp)
+	p9_orb_hp.anchor_left = 0.0
+	p9_orb_hp.anchor_right = 0.0
+	p9_orb_hp.anchor_top = 1.0
+	p9_orb_hp.anchor_bottom = 1.0
+	p9_orb_hp.offset_left = 16.0
+	p9_orb_hp.offset_right = 174.0
+	p9_orb_hp.offset_top = -176.0
+	p9_orb_hp.offset_bottom = -18.0
+	p9_orb_hp.liquid_top = Color("ef3d36")
+	p9_orb_hp.liquid_bottom = Color("5e0914")
+	p9_orb_hp.rim_color = Color("c49a52")
+	p9_orb_hp.attach_labels(FONT_BODY)
+	if p9_orb_hp.name_label != null:
+		p9_orb_hp.name_label.visible = false
+
+	p9_orb_mp = OrbScript.new()
+	p9_box.add_child(p9_orb_mp)
+	p9_orb_mp.anchor_left = 0.0
+	p9_orb_mp.anchor_right = 0.0
+	p9_orb_mp.anchor_top = 1.0
+	p9_orb_mp.anchor_bottom = 1.0
+	p9_orb_mp.offset_left = 172.0
+	p9_orb_mp.offset_right = 300.0
+	p9_orb_mp.offset_top = -146.0
+	p9_orb_mp.offset_bottom = -18.0
+	p9_orb_mp.liquid_top = Color("2d8cff")
+	p9_orb_mp.liquid_bottom = Color("081d63")
+	p9_orb_mp.rim_color = Color("b88e48")
+	p9_orb_mp.attach_labels(FONT_BODY)
+	if p9_orb_mp.name_label != null:
+		p9_orb_mp.name_label.visible = false
+
+	# 暗铁铆钉技能底栏
+	var belt := Panel.new()
+	belt.position = Vector2(308, 0)
+	belt.anchor_top = 1.0
+	belt.anchor_bottom = 1.0
+	belt.offset_left = 308.0
+	belt.offset_right = 1040.0
+	belt.offset_top = -104.0
+	belt.offset_bottom = -16.0
+	belt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	belt.add_theme_stylebox_override("panel", _sb(Color(0.05, 0.042, 0.058, 0.95), Color("9c7838"), 2, 10, true))
+	p9_box.add_child(belt)
+
+	var keys := ["左键", "Q", "E", "R", "Shift", "Space", "1", "2"]
+	var glyphs := ["剑", "剑", "御", "雷", "破", "闪", "墨", "墨"]
+	var gcols := [Color("9feaff"), Color("8fe8ff"), Color("9d8cff"), Color("ffd166"), Color("ff8a5c"), Color("8fe6c8"), Color("ffb35c"), Color("c6a8ff")]
+	for i in 8:
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(84, 84)
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		belt.add_child(slot)
+		# 直接在 belt 上用 position 定位（belt 不是 Container）
+		slot.position = Vector2(12.0 + float(i) * 89.0, 7.0)
+		belt.move_child(slot, belt.get_child_count() - 1)
+		var pnl := Panel.new()
+		pnl.position = Vector2(0, 0)
+		pnl.size = Vector2(68, 60)
+		pnl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pnl.add_theme_stylebox_override("panel", _sb(Color(0.085, 0.072, 0.11, 0.96), Color("6c5328"), 2, 8, false))
+		slot.add_child(pnl)
+		var glyph := _lbl(glyphs[i], 32, gcols[i], FONT_BRUSH, 5, Color(0, 0, 0, 0.95))
+		glyph.position = Vector2(0, -2)
+		glyph.size = Vector2(68, 58)
+		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pnl.add_child(glyph)
+		var cd_rect := ColorRect.new()
+		cd_rect.color = Color(0.01, 0.01, 0.03, 0.76)
+		cd_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pnl.add_child(cd_rect)
+		cd_rect.anchor_left = 0.0
+		cd_rect.anchor_right = 1.0
+		cd_rect.anchor_top = 1.0
+		cd_rect.anchor_bottom = 1.0
+		cd_rect.offset_left = 0.0
+		cd_rect.offset_right = 0.0
+		cd_rect.offset_top = 0.0
+		cd_rect.offset_bottom = 0.0
+		cd_rect.visible = false
+		var cd_label := _lbl("", 24, Color("fff6de"), FONT_NUM, 6, Color(0, 0, 0, 0.95))
+		cd_label.position = Vector2(0, 0)
+		cd_label.size = Vector2(68, 60)
+		cd_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cd_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cd_label.visible = false
+		pnl.add_child(cd_label)
+		var mp_lbl := _lbl("", 11, Color("74b9ff"), FONT_NUM, 3, Color(0, 0, 0, 0.9))
+		mp_lbl.position = Vector2(38, -2)
+		mp_lbl.size = Vector2(30, 16)
+		mp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		mp_lbl.visible = false
+		pnl.add_child(mp_lbl)
+		var key_lbl := _lbl(keys[i], 13, Color("d6c49c"), FONT_BODY, 4, Color(0, 0, 0, 0.95))
+		key_lbl.position = Vector2(-4, 61)
+		key_lbl.size = Vector2(76, 18)
+		key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		slot.add_child(key_lbl)
+		p9_slots.append({"pnl": pnl, "glyph": glyph, "cd_rect": cd_rect, "cd_label": cd_label, "mp_lbl": mp_lbl, "key_lbl": key_lbl})
+
+	# 槽上方：职业与核心面板摘要
+	p9_power_label = _lbl("", 15, Color("e7c87a"), FONT_BODY, 6, Color(0.02, 0.02, 0.04, 0.95))
+	p9_power_label.position = Vector2(312, -124)
+	p9_power_label.anchor_top = 1.0
+	p9_power_label.anchor_bottom = 1.0
+	p9_power_label.offset_left = 312.0
+	p9_power_label.offset_right = 1040.0
+	p9_power_label.offset_top = -126.0
+	p9_power_label.offset_bottom = -106.0
+	p9_box.add_child(p9_power_label)
+
+	# 右上迷雾小地图与层数标题
+	p9_map_title = _lbl("", 18, Color("f0c96c"), FONT_BODY, 6, Color(0, 0, 0, 0.95))
+	p9_map_title.anchor_left = 1.0
+	p9_map_title.anchor_right = 1.0
+	p9_map_title.offset_left = -248.0
+	p9_map_title.offset_right = -20.0
+	p9_map_title.offset_top = 20.0
+	p9_map_title.offset_bottom = 46.0
+	p9_map_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	p9_map_title.visible = false
+	p9_box.add_child(p9_map_title)
+
+	p9_minimap = MinimapScript.new()
+	p9_minimap.set_font(FONT_BODY)
+	p9_minimap.anchor_left = 1.0
+	p9_minimap.anchor_right = 1.0
+	p9_minimap.anchor_top = 0.0
+	p9_minimap.anchor_bottom = 0.0
+	p9_minimap.offset_left = -248.0
+	p9_minimap.offset_right = -20.0
+	p9_minimap.offset_top = 48.0
+	p9_minimap.offset_bottom = 276.0
+	p9_minimap.visible = false
+	p9_box.add_child(p9_minimap)
+
+	# 右下装备词缀与拾取信息列表（纯展示不拦截鼠标，不弹面板）
+	p9_loot_label = RichTextLabel.new()
+	p9_loot_label.bbcode_enabled = true
+	p9_loot_label.scroll_active = false
+	p9_loot_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p9_loot_label.anchor_left = 1.0
+	p9_loot_label.anchor_right = 1.0
+	p9_loot_label.anchor_top = 1.0
+	p9_loot_label.anchor_bottom = 1.0
+	p9_loot_label.offset_left = -520.0
+	p9_loot_label.offset_right = -20.0
+	p9_loot_label.offset_top = -290.0
+	p9_loot_label.offset_bottom = -24.0
+	p9_loot_label.add_theme_font_override("normal_font", FONT_BODY)
+	p9_loot_label.add_theme_font_override("bold_font", FONT_BODY)
+	p9_loot_label.add_theme_font_size_override("normal_font_size", 15)
+	p9_loot_label.add_theme_font_size_override("bold_font_size", 16)
+	p9_loot_label.add_theme_color_override("default_color", Color("d8d0be"))
+	p9_loot_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	p9_loot_label.add_theme_constant_override("outline_size", 6)
+	p9_box.add_child(p9_loot_label)
+
+	if p9_legacy_sb != null and is_instance_valid(p9_legacy_sb):
+		p9_legacy_sb.visible = false
+	if p9_legacy_hp != null and is_instance_valid(p9_legacy_hp):
+		p9_legacy_hp.visible = false
+	if hud_pet_label != null:
+		hud_pet_label.offset_left = 1060.0
+		hud_pet_label.offset_right = 1660.0
+		hud_pet_label.anchor_left = 0.0
+		hud_pet_label.anchor_right = 0.0
+		hud_pet_label.offset_top = -104.0
+		hud_pet_label.offset_bottom = -76.0
+		hud_pet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		hud_pet_label.visible = false
+
+
+func _p9_update_hud(d: Dictionary) -> void:
+	if p9_box == null:
+		return
+	var pd: Dictionary = d.get("p9", {})
+	p9_box.visible = hud_root.visible and bool(pd.get("combat_hud", true))
+	if not p9_box.visible:
+		return
+	var hp_cur := float(d.get("hp", 0.0))
+	var hp_max := maxf(1.0, float(d.get("hp_max", 1.0)))
+	p9_orb_hp.set_values(hp_cur / hp_max, hp_cur, hp_max, "气血")
+	var mp_cur := float(pd.get("mp", 0.0))
+	var mp_max := maxf(1.0, float(pd.get("mp_max", 1.0)))
+	p9_orb_mp.set_values(mp_cur / mp_max, mp_cur, mp_max, "法力")
+
+	# 槽 0：普攻；槽 1..4：职业技能（Q E R Shift）；槽 5：空格闪避；槽 6..7：墨宝
+	var cds: Array = d.get("cds", [])
+	for i in p9_slots.size():
+		var sl: Dictionary = p9_slots[i]
+		var g: Label = sl["glyph"]
+		var r: ColorRect = sl["cd_rect"]
+		var cl: Label = sl["cd_label"]
+		var ml: Label = sl["mp_lbl"]
+		var pl: Panel = sl["pnl"]
+		if i == 0:
+			g.text = str(pd.get("basic_glyph", "拳"))
+			g.add_theme_color_override("font_color", Color("d8f4ff"))
+			r.visible = false
+			cl.visible = false
+			ml.visible = false
+		elif i >= 1 and i <= 4:
+			var sks: Array = pd.get("skills", [])
+			if sks.size() >= i:
+				var sk: Dictionary = sks[i - 1]
+				g.text = str(sk.get("glyph", "技"))
+				var col: Color = sk.get("color", Color.WHITE)
+				g.add_theme_color_override("font_color", col if bool(sk.get("mp_ok", true)) else Color("5d6b82"))
+				var ratio := float(sk.get("ratio", 0.0))
+				if ratio > 0.02:
+					r.visible = true
+					r.anchor_top = 1.0 - ratio
+					cl.visible = true
+					cl.text = str(sk.get("text", ""))
+				else:
+					r.visible = false
+					cl.visible = false
+				ml.visible = true
+				ml.text = str(int(sk.get("mp", 0)))
+				ml.add_theme_color_override("font_color", Color("6fc0ff") if bool(sk.get("mp_ok", true)) else Color("ff6b5b"))
+			else:
+				# legacy 拳脚模式：映射旧 Q / E / R / Shift 槽位冷却
+				var legacy_idx := i - 1
+				var lc: Dictionary = cds[legacy_idx + 1] if legacy_idx + 1 < cds.size() else {}
+				var lr := float(lc.get("ratio", 0.0)) if i <= 3 else 0.0
+				r.visible = lr > 0.02
+				r.anchor_top = 1.0 - lr
+				cl.visible = lr > 0.02
+				cl.text = str(lc.get("text", "")) if lr > 0.02 else ""
+				ml.visible = false
+		elif i == 5:
+			g.text = "闪"
+			g.add_theme_color_override("font_color", Color("9ef0cf"))
+			var dash_c: Dictionary = cds[3] if cds.size() > 3 else {}
+			var dr := float(dash_c.get("ratio", 0.0))
+			r.visible = dr > 0.02
+			r.anchor_top = 1.0 - dr
+			cl.visible = dr > 0.02
+			cl.text = str(dash_c.get("text", "")) if dr > 0.02 else ""
+			ml.visible = false
+		else:
+			var rcards: Array = d.get("relics", [])
+			var rc: Dictionary = rcards[i - 6] if i - 6 < rcards.size() else {}
+			var rrect: ColorRect = sl["cd_rect"]
+			var rlbl: Label = sl["cd_label"]
+			ml.visible = false
+			if rc.is_empty() or bool(rc.get("empty", true)):
+				g.text = "空"
+				g.add_theme_color_override("font_color", Color("5e5a52"))
+				rrect.visible = false
+				rlbl.visible = false
+			else:
+				g.text = str(rc.get("glyph", "墨"))
+				g.add_theme_color_override("font_color", rc.get("color", C_GOLD))
+				var rr := float(rc.get("ratio", 0.0))
+				rrect.visible = rr > 0.02 or not bool(rc.get("ready", false))
+				rrect.anchor_top = 1.0 - maxf(0.12, rr)
+				rlbl.visible = rr > 0.05
+				rlbl.text = str(rc.get("text", ""))
+		pl.modulate.a = 1.0
+
+	p9_power_label.text = str(pd.get("class_label", ""))
+	var map_on := bool(pd.get("map_on", false))
+	p9_minimap.visible = map_on and hud_root.visible
+	p9_map_title.visible = p9_minimap.visible
+	p9_map_title.text = str(pd.get("map_title", ""))
+	if p9_minimap.visible:
+		p9_minimap.queue_redraw()
+	var ll: Array = pd.get("loot_lines", [])
+	if ll.is_empty():
+		p9_loot_label.text = ""
+	else:
+		p9_loot_label.text = "[right]" + "\n".join(PackedStringArray(ll)) + "[/right]"
+	if p9_minimap != null and p9_minimap.visible:
+		if hud_pet_label != null:
+			hud_pet_label.visible = false
+		if hint_label != null:
+			hint_label.text = "左键点地移动/点怪攻击 · Q E R Shift 技能 · Space 闪避 · F 宝箱/圣坛/传送门"
+			hint_label.modulate.a = 0.9

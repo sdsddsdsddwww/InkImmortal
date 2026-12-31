@@ -3,15 +3,21 @@ class_name Enemy
 ## Ink beast enemy. Kinds: wolf (墨妖狼, fast melee), puppet (纸傀儡, slow tanky spear), wisp (鬼火, ranged),
 ## boss (墨甲妖将, AoE slam / charge / summons). AI is ticked manually by main.gd so the game can pause cleanly.
 
+const P9D = preload("res://scripts/p9_data.gd")
 const MODEL_SCENES := {
 	"wolf": preload("res://assets/models/wolf_rig.glb"),
 	"puppet": preload("res://assets/models/puppet_rig.glb"),
 	"wisp": preload("res://assets/models/wisp.glb"),
 	"boss": preload("res://assets/models/boss_rig.glb"),
+	"golem": preload("res://assets/models/enemy_golem_rig.glb"),
+	"knight": preload("res://assets/models/boss_knight_rig.glb"),
+	"reaver": preload("res://assets/models/boss_reaver_rig.glb"),
+	"warden": preload("res://assets/models/boss_warden_rig.glb"),
 }
-const NAMES := {"wolf": "墨妖狼", "puppet": "纸傀儡", "wisp": "鬼火", "boss": "墨甲妖将"}
+const NAMES := {"wolf": "霓虹妖狼", "puppet": "机关武偶", "wisp": "鬼火", "boss": "墨甲妖将", "golem": "奥钢魔像", "knight": "圣裁机甲骑士", "reaver": "赤霄双刀魔", "warden": "幽冥渡主"}
 const HIT_COLORS := {
 	"wolf": Color("4a4a5c"), "puppet": Color("e6cf92"), "wisp": Color("7fe9f5"), "boss": Color("b0544e"),
+	"golem": Color("4ecbe8"), "knight": Color("e8c25a"), "reaver": Color("ff6b3d"), "warden": Color("3df2a4"),
 }
 
 var main: Node = null
@@ -81,21 +87,21 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 	match k:
 		"wolf":
 			hp_max = 26.0 + 9.0 * float(wave - 1)
-			speed = 4.25 + 0.12 * float(wave)
+			speed = 3.05 + 0.05 * float(wave)
 			radius = 0.85
 			dmg = 9.0 + float(wave)
 			xp = 5.0
 			base_scale = 1.1
 		"puppet":
 			hp_max = 72.0 + 16.0 * float(wave - 1)
-			speed = 2.35 + 0.05 * float(wave)
+			speed = 1.85 + 0.03 * float(wave)
 			radius = 0.9
 			dmg = 13.0 + float(wave)
 			xp = 9.0
 			base_scale = 1.0
 		"wisp":
 			hp_max = 20.0 + 6.0 * float(wave - 1)
-			speed = 3.3
+			speed = 2.35
 			radius = 0.65
 			dmg = 8.0 + 0.6 * float(wave)
 			xp = 5.0
@@ -103,12 +109,37 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 			model_y = 0.55
 		"boss":
 			hp_max = 680.0 + 40.0 * float(wave - 5)
-			speed = 2.75
+			speed = 2.3
 			radius = 1.4
 			dmg = 19.0
 			xp = 50.0
 			base_scale = 1.0
 			is_boss = true
+		"golem":
+			hp_max = 115.0 + 22.0 * float(maxi(0, wave - 1))
+			speed = 1.72
+			radius = 1.05
+			dmg = 16.0 + float(wave)
+			xp = 12.0
+			base_scale = 1.26
+			model_y = 0.0
+		"knight", "reaver", "warden":
+			var bd: Dictionary = P9D.BOSSES[k]
+			is_boss = true
+			display_name = str(bd["name"])
+			hp_max = float(bd["hp"])
+			speed = float(bd["speed"])
+			radius = float(bd["radius"])
+			dmg = float(bd["dmg"])
+			xp = 60.0
+			base_scale = float(bd["scale"])
+			model_y = 0.0
+	attack_peak_t = 0.60 if k in ["golem", "knight", "reaver", "warden"] else 0.533
+	if int(opts.get("floor", 0)) > 0:
+		var fl := int(opts["floor"])
+		hp_max *= 1.0 + 0.22 * float(fl - 1)
+		dmg *= 1.0 + 0.075 * float(fl - 1)
+		speed *= minf(1.22, 1.0 + 0.012 * float(fl - 1))
 	if bool(opts.get("elite", false)):
 		is_elite = true
 		hp_max *= 2.2
@@ -130,6 +161,7 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 		(mi as MeshInstance3D).material_overlay = flash_mat
 	attack_cd = 1.3 if is_boss else randf_range(0.5, 1.4)
 	face_dir = Vector3(0, 0, 1)
+	_build_overhead_bar()
 
 
 func dist_to_hero() -> float:
@@ -212,6 +244,78 @@ func _tick_status(dt: float) -> void:
 
 
 const ATTACK_PEAK_T := 0.533
+var attack_peak_t := 0.533
+var hp_bar_root: Node3D = null
+var hp_bar_fg: MeshInstance3D = null
+var hp_bar_w := 1.5
+var _bar_t := 0.0
+var _cur_move_spd := 0.0
+var _prev_tick_state := ""
+var _pos_pre_ai := Vector3.ZERO
+
+func _build_overhead_bar() -> void:
+	hp_bar_root = Node3D.new()
+	hp_bar_root.position = Vector3(0.0, model_y + 2.05 * base_scale + (0.65 if is_boss else 0.2), 0.0)
+	hp_bar_root.rotation_degrees = Vector3(0.0, -45.0, 0.0)
+	add_child(hp_bar_root)
+	hp_bar_w = 2.3 if is_boss else (1.7 if is_elite else 1.35)
+	var bg := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(hp_bar_w + 0.12, 0.18 if is_boss else 0.13, 0.04)
+	bg.mesh = bm
+	var bgm := StandardMaterial3D.new()
+	bgm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bgm.albedo_color = Color(0.06, 0.03, 0.05, 0.92)
+	bg.material_override = bgm
+	bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hp_bar_root.add_child(bg)
+	hp_bar_fg = MeshInstance3D.new()
+	var fm := BoxMesh.new()
+	fm.size = Vector3(hp_bar_w, 0.11 if is_boss else 0.085, 0.05)
+	hp_bar_fg.mesh = fm
+	var fgm := StandardMaterial3D.new()
+	fgm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fgm.albedo_color = Color("ff3d4e") if not is_elite else Color("ff9e3d")
+	hp_bar_fg.material_override = fgm
+	hp_bar_fg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hp_bar_root.add_child(hp_bar_fg)
+	hp_bar_root.visible = false
+
+
+func _tick_bar(dt: float) -> void:
+	if hp_bar_root == null or not is_instance_valid(hp_bar_root):
+		return
+	if dead or hp >= hp_max - 0.01:
+		hp_bar_root.visible = false
+		return
+	_bar_t = maxf(0.0, _bar_t - dt)
+	hp_bar_root.visible = true
+	var r := clampf(hp / maxf(hp_max, 0.01), 0.0, 1.0)
+	hp_bar_fg.scale = Vector3(r, 1.0, 1.0)
+	hp_bar_fg.position.x = -(1.0 - r) * hp_bar_w * 0.5
+
+
+func _soft_separation(dt: float) -> void:
+	if main == null or main.get("enemies") == null:
+		return
+	var push := Vector3.ZERO
+	for o in main.enemies:
+		if o == self or o.dead:
+			continue
+		var dx: float = position.x - o.position.x
+		var dz: float = position.z - o.position.z
+		var min_d: float = (radius + o.radius) * 0.78
+		var d2 := dx * dx + dz * dz
+		if d2 < min_d * min_d and d2 > 0.0001:
+			var d := sqrt(d2)
+			var f := (min_d - d) / min_d
+			push += Vector3(dx / d, 0.0, dz / d) * f * 4.5
+	if push.length_squared() > 0.001:
+		var target := position + push * dt
+		if main.get("dungeon") != null and bool(main.get("dungeon_active")):
+			position = main.dungeon.resolve_move(position, target, radius * 0.35)
+		else:
+			position = target
 var anim: AnimationPlayer = null
 var cur_anim := ""
 var _anim_speed := 1.0
@@ -227,6 +331,8 @@ var _boss_recoil_t := 0.0
 
 func tick(dt: float) -> void:
 	if dead:
+		if hp_bar_root != null and is_instance_valid(hp_bar_root):
+			hp_bar_root.visible = false
 		return
 	if flash_mat != null:
 		# 顿帧冻结前先刷新白闪，保证接触帧与顿帧全程都保持实心白剪影
@@ -276,22 +382,28 @@ func tick(dt: float) -> void:
 		return
 	model.rotation.x = 0.0
 	model.rotation.z = 0.0
+	_soft_separation(dt)
+	_pos_pre_ai = position
 	match kind:
 		"wisp":
 			_tick_wisp(dt)
-		"boss":
-			_tick_boss(dt)
 		_:
-			_tick_melee(dt)
+			if is_boss:
+				_tick_boss(dt)
+			else:
+				_tick_melee(dt)
+	if main != null and main.get("dungeon") != null and bool(main.get("dungeon_active")):
+		position = main.dungeon.resolve_move(_pos_pre_ai, position, radius * 0.35)
 	if anim != null:
-		# 骨骼模型的动作交给 AnimationPlayer，容器层不再前倾叠加（防止与动作双重前倾）
 		model.rotation.x = 0.0
 		model.rotation.z = 0.0
 	_apply_float(dt)
 	if anim != null and kind != "wisp":
 		model.position.y = model_y
-	rotation.y = lerp_angle(rotation.y, atan2(face_dir.x, face_dir.z), clampf(dt * (14.0 if anim != null else 9.0), 0.0, 1.0))
+	rotation.y = lerp_angle(rotation.y, atan2(face_dir.x, face_dir.z), clampf(dt * (11.0 if anim != null else 9.0), 0.0, 1.0))
+	_cur_move_spd = (Vector2(position.x - _pos_pre_ai.x, position.z - _pos_pre_ai.z).length() / dt) if dt > 0.001 and stun_t <= 0.0 else 0.0
 	_tick_anims(dt)
+	_tick_bar(dt)
 	_last_state = state
 	if state != "recover":
 		_last_nonrecover = state
@@ -322,56 +434,46 @@ func _seek_clip(pos: float) -> void:
 func _tick_anims(_dt: float) -> void:
 	if anim == null or main == null or main.hero == null:
 		return
-	var to_h: Vector3 = main.hero.position - position
-	to_h.y = 0.0
-	var stop_d := 3.3 if kind == "boss" else ((1.6 if kind == "wolf" else 1.9) + radius * 0.35)
-	var moving := to_h.length() > stop_d and state == "chase"
-	var spd_now := eff_speed() * (1.12 if (is_elite and not is_boss) else 1.0)
-
-	if state == "windup" and _last_state != "windup":
-		_play_clip("Attack", 0.06, ATTACK_PEAK_T / maxf(state_dur, 0.12), true)
-	elif state == "recover" and _last_state != "recover":
-		if _last_nonrecover == "windup" and cur_anim == "Attack":
-			anim.play("Attack", 0.05, 1.0)
-			cur_anim = "Attack"
-			_seek_clip(ATTACK_PEAK_T)
-			var clen := anim.get_animation("Attack").length
-			_set_clip_speed(maxf(0.05, (clen - ATTACK_PEAK_T) / maxf(state_dur, 0.08)))
-		elif kind == "boss" and _last_nonrecover == "slam_tel":
-			anim.play("Heavy", 0.06, 1.0)
-			cur_anim = "Heavy"
-			_seek_clip(0.77)
-			var hlen := anim.get_animation("Heavy").length
-			_set_clip_speed(maxf(0.05, (hlen - 0.77) / maxf(state_dur, 0.1)))
-		elif cur_anim != "Idle":
-			_play_clip("Idle", 0.18, 1.0, false)
-	elif state != "windup" and state != "recover":
-		match state:
-			"chase":
-				if kind == "wolf":
-					if moving:
-						_play_clip("Run", 0.14, clampf(spd_now / 5.2, 0.6, 1.8))
-					else:
-						_play_clip("Idle", 0.18, 1.0)
-				elif moving:
-					_play_clip("Walk", 0.16, clampf(spd_now / (1.9 if kind == "puppet" else 2.1), 0.55, 1.8))
+	if state == "recover" and _prev_tick_state != "recover":
+		# 刚进入收势：计算剩余动作片长让收势在 state_t 内自然播完，不重头起手
+		if cur_anim in ["Attack", "Heavy"] and anim.get_animation(cur_anim) != null:
+			var rem := maxf(0.1, float(anim.get_animation(cur_anim).length) - attack_peak_t)
+			_set_clip_speed(rem / maxf(state_t, 0.2))
+	_prev_tick_state = state
+	var stop_d := 3.3 if is_boss else ((1.8 if kind == "wolf" else 2.2) + radius * 0.3)
+	match state:
+		"windup":
+			# 缓慢蓄力至武器击中峰值，峰值时刻与伤害结算完全重合
+			var sp_w := clampf(attack_peak_t / maxf(state_dur, 0.15), 0.45, 1.3)
+			_play_clip("Attack", 0.06, sp_w, false)
+		"slam_tel":
+			_play_clip("Heavy", 0.08, 0.72 / maxf(state_dur, 0.15), false)
+		"recover":
+			if cur_anim in ["Attack", "Heavy"] and anim.is_playing():
+				pass
+			else:
+				_play_clip("Idle", 0.18, 1.0)
+		"charge_tel", "summon":
+			_play_clip("Charge" if anim.has_animation("Charge") else "Idle", 0.12, 0.85)
+		"charge":
+			_play_clip("Run", 0.08, 1.35)
+		_:
+			var move_amt := _cur_move_spd
+			# 与目标距离判断辅助：靠近停步范围内直接站立
+			if dist_to_hero() <= stop_d and state == "chase":
+				move_amt = 0.0
+			if move_amt > 0.18:
+				if move_amt > 1.9:
+					_play_clip("Run", 0.14, clampf(move_amt / (3.05 if kind in ["puppet", "golem"] else 3.25), 0.65, 1.75))
 				else:
-					_play_clip("Idle", 0.18, 1.0)
-			"slam_tel":
-				if _last_state != "slam_tel":
-					_play_clip("Heavy", 0.08, 0.733 / maxf(state_dur, 0.2), true)
-			"charge_tel":
-				if _last_state != "charge_tel":
-					_play_clip("Charge", 0.1, 0.35, true)
-			"charge":
-				if _last_state != "charge":
-					_play_clip("Charge", 0.08, 1.25, true)
-			"summon":
-				if _last_state != "summon":
-					_play_clip("Cast", 0.1, 1.0 / maxf(state_dur, 0.2), true)
+					_play_clip("Walk", 0.14, clampf(move_amt / 1.4, 0.65, 1.5))
+			else:
+				_play_clip("Idle", 0.2, 1.0)
+	model.position.y = model_y + (absf(sin(t * 3.4 + wobble)) * 0.16 if kind == "wisp" else 0.0)
+	model.rotation.x = 0.0
+	model.rotation.z = 0.0
 
 
-## 尸体抛飞与消散：由节点自身 _process 驱动（死亡后立即从 enemies 移除，不挡波次清场与碰撞）
 func _process(delta: float) -> void:
 	if not dead or not is_inside_tree():
 		return
@@ -430,24 +532,30 @@ func _tick_melee(dt: float) -> void:
 			if d > stop:
 				position += dir * spd * dt
 			model.rotation.x = lerp_angle(model.rotation.x, 0.0, clampf(dt * 10.0, 0.0, 1.0))
-			var reach: float = (1.95 if kind == "wolf" else 2.55) + (0.25 if is_elite else 0.0)
+			var reach: float = (2.0 if kind == "wolf" else (2.75 if kind == "golem" else 2.55)) + (0.25 if is_elite else 0.0)
 			if d <= reach and attack_cd <= 0.0:
 				state = "windup"
-				state_dur = 0.36 if kind == "wolf" else 0.55
+				state_dur = attack_peak_t + (0.22 if kind == "wolf" else 0.30)
 				state_t = state_dur
+				main.vfx.telegraph(Vector3(position.x, 0.0, position.z), (1.9 if kind == "wolf" else 2.6), state_dur, Color(0.92, 0.22, 0.2))
+				if kind == "golem":
+					main.sfx("sfx_servo", 0.7, 0.85)
 		"windup":
 			state_t -= dt
-			var pr: float = clampf(1.0 - state_t / state_dur, 0.0, 1.0)
-			model.rotation.x = 0.24 * pr
+			model.rotation.x = 0.0 if anim != null else 0.0
+			face_dir = face_dir.lerp(dir, clampf(dt * 3.5, 0.0, 1.0))
 			if state_t <= 0.0:
-				var hit_reach: float = (2.35 if kind == "wolf" else 3.05) + (0.3 if is_elite else 0.0)
+				var hit_reach: float = (2.4 if kind == "wolf" else (3.2 if kind == "golem" else 3.1)) + (0.3 if is_elite else 0.0)
 				if d <= hit_reach:
 					main.hurt_hero(dmg * (1.2 if is_elite else 1.0), position)
 				if kind == "puppet":
 					main.vfx.flip(6, position + Vector3(0, 1.0, 0) + face_dir * 1.5, 1.9, true, Color(1.0, 0.86, 0.58, 0.95))
+				elif kind == "golem":
+					main.vfx.ring_pulse(position, 3.2, Color(0.3, 0.85, 1.0, 0.85), 0.4)
+					main.sfx("sfx_boss_slam", 0.5, 1.3)
 				state = "recover"
-				state_t = 0.3 if kind == "wolf" else 0.42
-				attack_cd = 1.15 if kind == "wolf" else 1.75
+				state_t = (0.38 if kind == "wolf" else 0.48)
+				attack_cd = 1.35 if kind == "wolf" else 1.85
 				model.rotation.x = 0.0
 		"recover":
 			state_t -= dt
@@ -475,7 +583,7 @@ func _tick_wisp(dt: float) -> void:
 			position += mv * dt
 			if attack_cd <= 0.0:
 				state = "windup"
-				state_dur = 0.42
+				state_dur = 0.62
 				state_t = state_dur
 		"windup":
 			state_t -= dt
@@ -623,6 +731,9 @@ func take_damage(amount: float, opts: Dictionary = {}) -> void:
 		return
 	hp -= amount
 	hit_flash = 0.18
+	_bar_t = 3.5
+	if hp_bar_root != null and is_instance_valid(hp_bar_root):
+		hp_bar_root.visible = hp > 0.0
 	if flash_mat != null:
 		flash_mat.albedo_color = Color(1.0, 0.97, 0.92, 0.88)
 	var stun_amt: float = float(opts.get("stun", 0.0))

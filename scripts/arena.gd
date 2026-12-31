@@ -17,6 +17,7 @@ const HUB_POINTS := {
 	"master": Vector3(-7.4, 0.0, -4.2),
 	"cultivate": Vector3(-7.4, 0.0, -0.4),
 	"forge": Vector3(7.6, 0.0, -0.8),
+	"bd_hub": Vector3(-4.2, 0.0, -6.2),
 	"portal": Vector3(0.0, 0.0, 6.6),
 	"relics": Vector3(-7.0, 0.0, 4.8),
 	"secret_sword": Vector3(8.8, 0.0, -5.8),
@@ -685,6 +686,48 @@ func build_hub() -> void:
 	_place("stone_lantern.glb", Vector3(dais_c.x + 3.3, 0.02, dais_c.z + 0.6), 0.0, 1.0)
 	# master NPC marker: cold lotus flame
 	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.55, 0.90, 1.0, 0.85), true, 14, 3.6, Vector3(1.2, 0.9, 1.0), HUB_POINTS["master"] + Vector3(0, 1.0, 0), Vector3.UP, 60.0, 0.15, 0.6, 0.10, 0.22, Vector3(0, 0.25, 0))
+
+	# ---- 天机碑（西北庭院）：赛博霓虹功法碑，四职业与 BD 总枢纽 ----
+	var bd_c: Vector3 = HUB_POINTS["bd_hub"]
+	_cylinder(1.35, 1.6, 0.32, Vector3(bd_c.x, 0.16, bd_c.z), _flat_mat(Color(0.14, 0.13, 0.20), 0.85), 8)
+	_cylinder(1.0, 1.2, 0.24, Vector3(bd_c.x, 0.42, bd_c.z), _flat_mat(Color(0.22, 0.20, 0.30), 0.8), 8)
+	var mono := MeshInstance3D.new()
+	var mbm := BoxMesh.new()
+	mbm.size = Vector3(1.55, 2.9, 0.56)
+	mono.mesh = mbm
+	var mmon := _flat_mat(Color(0.09, 0.10, 0.16), 0.55)
+	mono.material_override = mmon
+	mono.position = Vector3(bd_c.x, 1.85, bd_c.z)
+	mono.rotation_degrees.z = -4.0
+	add_child(mono)
+	var neon_m := StandardMaterial3D.new()
+	neon_m.albedo_color = Color("64e8ff")
+	neon_m.emission_enabled = true
+	neon_m.emission = Color("3ad8ff")
+	neon_m.emission_energy_multiplier = 2.6
+	for side_x in [-0.82, 0.82]:
+		var bar := MeshInstance3D.new()
+		var bbm := BoxMesh.new()
+		bbm.size = Vector3(0.07, 2.75, 0.62)
+		bar.mesh = bbm
+		bar.material_override = neon_m
+		bar.position = Vector3(bd_c.x + float(side_x), 1.86, bd_c.z)
+		bar.rotation_degrees.z = -4.0
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(bar)
+	var core := MeshInstance3D.new()
+	var csm := SphereMesh.new()
+	csm.radius = 0.32
+	csm.height = 0.64
+	core.mesh = csm
+	core.material_override = neon_m
+	core.position = Vector3(bd_c.x, 3.65, bd_c.z)
+	add_child(core)
+	var bd_glow := FxUtil.ground_quad(TEX + "glow_ring.png", Color(0.25, 0.85, 1.0, 0.32), Vector2(6.2, 6.2), true)
+	bd_glow.position = Vector3(bd_c.x, 0.05, bd_c.z)
+	add_child(bd_glow)
+	_fire_light(Vector3(bd_c.x, 2.4, bd_c.z + 0.8), Color(0.30, 0.86, 1.0), 2.6, 8.5, false, 8.0, 2.0)
+	_motes(FxUtil.SPR_DIR + "sparkle_a.png", Color(0.45, 0.92, 1.0, 0.85), true, 16, 3.2, Vector3(1.1, 0.6, 0.5), Vector3(bd_c.x, 1.4, bd_c.z + 0.4), Vector3.UP, 40.0, 0.4, 1.2, 0.08, 0.18, Vector3(0, 0.35, 0))
 
 	# ---- 铸剑炉（东） ----
 	var fg_c := HUB_POINTS["forge"]

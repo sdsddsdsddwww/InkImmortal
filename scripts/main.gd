@@ -18,10 +18,14 @@ const CULT_STEP := 30
 const CULT_NAMES := ["初入山门", "引气入体", "炼气小成", "炼气大成", "筑基初期", "筑基大成", "金丹初成", "金丹圆满", "元婴初现", "元婴圆满", "化神一线"]
 
 const HUB_RADIUS := {"master": 2.7, "cultivate": 2.6, "forge": 3.0, "portal": 3.0, "relics": 2.7, "secret_sword": 2.3, "secret_crypt": 2.6}
+const P9D = preload("res://scripts/p9_data.gd")
+const P9DungeonScript = preload("res://scripts/p9_dungeon.gd")
+
 const HUB_PROMPTS := {
 	"master": "F · 参拜师魂 · 玄清真人",
 	"cultivate": "F · 静修台 · 打坐修炼",
 	"forge": "F · 铸剑炉 · 炼器升级",
+	"bd_hub": "F · 天机碑 · 职业功法与装备 BD（或按 B）",
 	"portal": "F · 古传送阵 · 入妖渊",
 	"relics": "F · 墨宝阁 · 装配墨宝 / 墨灵化形",
 	"secret_sword": "F · 剑冢秘境 · 百兵试炼（胜则灵石 +50）",
@@ -133,6 +137,18 @@ var _hit_cloth_cd := 0.0
 var cam: Camera3D = null
 var sun: DirectionalLight3D = null
 var fill_light: DirectionalLight3D = null
+var dungeon: Node = null
+var dungeon_active := false
+var dungeon_floor := 1
+var dungeon_biome := "yizhuang"
+var loot_feed: Array = []
+var p9_projs: Array = []
+var p9_orbiters: Array = []
+var p9_domains: Array = []
+var p9_meteors: Array = []
+var p9_fx_nodes: Array = []
+var p9_persist_shrine_idx := -1
+var bag_sell_mode := false
 var hero_light: OmniLight3D = null
 var blade_light: OmniLight3D = null
 var env: Environment = null
@@ -251,17 +267,17 @@ const BGM_CATALOG := {
 	"hub_1": {"file": "bgm_hub_1.ogg", "loop": false, "vol": 1.0},
 	"hub_2": {"file": "bgm_hub_2.ogg", "loop": false, "vol": 1.0},
 	"hub_3": {"file": "bgm_hub_3.ogg", "loop": false, "vol": 1.0},
-	"battle_1": {"file": "bgm_battle_1.ogg", "loop": true, "vol": 0.9},
-	"battle_2": {"file": "bgm_battle_2.ogg", "loop": true, "vol": 0.85},
-	"battle_3": {"file": "bgm_battle_3.ogg", "loop": true, "vol": 0.95},
+	"battle_1": {"file": "bgm_cyber_1.ogg", "loop": true, "vol": 0.92},
+	"battle_2": {"file": "bgm_cyber_2.ogg", "loop": true, "vol": 0.90},
+	"battle_3": {"file": "bgm_cyber_3.ogg", "loop": true, "vol": 0.94},
 	"swordtomb": {"file": "bgm_swordtomb.ogg", "loop": true, "vol": 0.95},
 	"crypt": {"file": "bgm_crypt.ogg", "loop": true, "vol": 0.95},
-	"boss_1": {"file": "bgm_boss_1.ogg", "loop": true, "vol": 1.0},
-	"boss_2": {"file": "bgm_boss_2.ogg", "loop": true, "vol": 1.0},
+	"boss_1": {"file": "bgm_cyber_boss_1.ogg", "loop": true, "vol": 1.0},
+	"boss_2": {"file": "bgm_cyber_boss_2.ogg", "loop": true, "vol": 1.0},
 }
 var save_path := "user://save.cfg"
 var best: Dictionary = {"best_level": 0, "best_stars": 0, "best_time": 0.0, "runs": 0}
-var hero_skin := "yunyi"
+var hero_skin := "sword"
 
 var RARITY: Dictionary = {
 	0: {"char": "凡", "name": "凡品", "color": Color("9a9488"), "weight": 10.0},
@@ -345,9 +361,12 @@ func _load_save() -> void:
 		hub_state[k] = int(cf.get_value("hub", k, int(hub_state.get(k, 0))))
 	hub_state["relic_eq"] = str(cf.get_value("hub", "relic_eq", str(hub_state.get("relic_eq", "zhuque,baihu"))))
 	hub_state["relic_unlocked"] = str(cf.get_value("hub", "relic_unlocked", str(hub_state.get("relic_unlocked", "zhuque,baihu"))))
-	hero_skin = str(cf.get_value("hub", "hero_skin", "yunyi"))
+	hero_skin = str(cf.get_value("hub", "hero_skin", "sword"))
 	if not Hero.HERO_SCENES.has(hero_skin):
-		hero_skin = "yunyi"
+		hero_skin = "sword"
+	_p9_persist(cf, false)
+	_p9_ensure_hub_defaults()
+	hero_skin = str(hub_state.get("class_id", hero_skin)) if str(hub_state.get("class_id", "sword")) in P9D.CLASS_ORDER else hero_skin
 
 
 func _save() -> void:
@@ -361,6 +380,7 @@ func _save() -> void:
 	cf.set_value("hub", "relic_eq", str(hub_state.get("relic_eq", "zhuque,baihu")))
 	cf.set_value("hub", "relic_unlocked", str(hub_state.get("relic_unlocked", "zhuque,baihu")))
 	cf.set_value("hub", "hero_skin", hero_skin)
+	_p9_persist(cf, true)
 	cf.save(save_path)
 
 
@@ -519,9 +539,15 @@ func _connect_ui() -> void:
 
 ## 主角换肤：《墨仙途》云逸 ↔ 《九泉引灯录》晏昭（WorkBuddy 设定图建模，同一套 25 动作动捕骨架）
 func _on_skin_pressed() -> void:
-	hero_skin = "yanzhao" if hero_skin == "yunyi" else "yunyi"
+	_p9_ensure_hub_defaults()
+	var idx := P9D.CLASS_ORDER.find(hero_skin)
+	idx = (idx + 1) % P9D.CLASS_ORDER.size() if idx >= 0 else 0
+	hero_skin = str(P9D.CLASS_ORDER[idx])
+	hub_state["class_id"] = hero_skin
 	if hero != null:
 		hero.apply_skin(hero_skin)
+		hero.class_id = hero_skin
+		hero.apply_p9_loadout(hub_state)
 	_refresh_skin_ui()
 	_save()
 
@@ -529,9 +555,21 @@ func _on_skin_pressed() -> void:
 func _refresh_skin_ui() -> void:
 	if ui == null:
 		return
+	if hero_skin in P9D.CLASS_ORDER:
+		var cb: Dictionary = P9D.CLASSES[hero_skin]
+		if ui.menu_hero_name != null:
+			ui.menu_hero_name.text = str(cb["name"]) + " · 赛博侠客"
+		if ui.menu_hero_desc != null:
+			ui.menu_hero_desc.text = str(cb["desc"])
+		if ui.skin_btn != null:
+			var sn := str(cb["name"]).split(" · ")[0]
+			ui.skin_btn.text = "职业 / 换装 · %s" % sn
+			ui.skin_btn.tooltip_text = "点击切换四职业：剑仙 / 法师 / 灵魂摆渡人 / 武士"
+		return
 	var info: Dictionary = Hero.SKIN_INFO.get(hero_skin, Hero.SKIN_INFO["yunyi"])
 	if ui.skin_btn != null:
-		ui.skin_btn.text = "主 角 换 装 · %s" % ("云逸" if hero_skin == "yunyi" else "晏昭")
+		var short_nm := str(P9D.CLASSES[hero_skin]["name"]) if hero_skin in P9D.CLASS_ORDER else ("云逸" if hero_skin == "yunyi" else "晏昭")
+		ui.skin_btn.text = "职业 / 换装 · %s" % short_nm
 	if ui.menu_hero_name != null:
 		ui.menu_hero_name.text = str(info["name"])
 	if ui.menu_hero_desc != null:
@@ -626,7 +664,14 @@ func _tick_playing(dt: float) -> void:
 	_tick_entities(dt)
 	if state != "playing":
 		return
-	if trib_active:
+	if dungeon_active:
+		if dungeon != null and is_instance_valid(dungeon) and hero != null and not dialog_open:
+			var it: Dictionary = dungeon.nearest_interactable(hero.position)
+			if not it.is_empty():
+				ui.show_prompt(str(it["text"]).replace("凯旋归山", "携宝归山"))
+			else:
+				ui.hide_prompt()
+	elif trib_active:
 		_tick_tribulation(dt)
 	else:
 		_tick_wave(dt)
@@ -680,6 +725,10 @@ func _tick_entities(dt: float) -> void:
 	_tick_shots(dt)
 	_tick_pickups(dt)
 	_tick_timed(dt)
+	if dungeon_active and dungeon != null and is_instance_valid(dungeon) and state == "playing":
+		dungeon.tick_dungeon(dt)
+	if dungeon_active or not p9_projs.is_empty() or not p9_domains.is_empty() or not p9_fx_nodes.is_empty() or not p9_meteors.is_empty() or not p9_orbiters.is_empty():
+		_tick_p9_runtime(dt)
 
 
 func _tick_dying(dt: float) -> void:
@@ -745,8 +794,12 @@ func _update_camera(dt: float) -> void:
 		cam.position = cam_focus + Vector3(CAM_HUB_R * 0.7071, CAM_HUB_H, CAM_HUB_R * 0.7071)
 		cam.look_at(cam_focus + Vector3(0.0, 1.0, -1.2), Vector3.UP)
 	else:
-		cam.position = cam_focus + Vector3(CAM_BATTLE_R * 0.7071, CAM_BATTLE_H, CAM_BATTLE_R * 0.7071)
-		cam.look_at(cam_focus + Vector3(0.0, 0.6, 0.0), Vector3.UP)
+		if dungeon_active:
+			cam.position = cam_focus + Vector3(CAM_BATTLE_R * 0.88 * 0.7071, CAM_BATTLE_H * 0.88, CAM_BATTLE_R * 0.88 * 0.7071)
+			cam.look_at(cam_focus + Vector3(0.0, 0.9, 0.0), Vector3.UP)
+		else:
+			cam.position = cam_focus + Vector3(CAM_BATTLE_R * 0.7071, CAM_BATTLE_H, CAM_BATTLE_R * 0.7071)
+			cam.look_at(cam_focus + Vector3(0.0, 0.6, 0.0), Vector3.UP)
 	# 顿挫推拉：命中瞬间镜头沿击打方向压近落点 + FOV 收缩回弹
 	punch_amt = lerpf(punch_amt, 0.0, clampf(1.0 - exp(-9.5 * dt), 0.0, 1.0))
 	fov_kick = lerpf(fov_kick, 0.0, clampf(1.0 - exp(-14.0 * dt), 0.0, 1.0))
@@ -859,7 +912,7 @@ func _push_hud() -> void:
 		"boss_name": boss.display_name if boss_on else "",
 		"boss_hp": boss.hp if boss_on else 0.0,
 		"boss_max": boss.hp_max if boss_on else 1.0,
-		"boss_phase": ("狂怒 · 妖气暴涨" if boss.phase == 2 else "妖将 · 第一形态") if boss_on else "",
+		"boss_phase": ("狂怒 · 妖气暴涨" if boss.phase == 2 else ("镇守妖王 · 决战" if dungeon_active else "妖将 · 第一形态")) if boss_on else "",
 		"time": run_time,
 		"kills": kills,
 		"combo": combo,
@@ -875,10 +928,13 @@ func _push_hud() -> void:
 		"pet_ult_ratio": (1.0 - clampf(pet.ult_t / maxf(0.01, pet_ult_tot), 0.0, 1.0)) if pet_on else 0.0,
 		"pet_ult_text": ("就绪" if (pet_on and pet.ult_t <= 0.05) else ("%.1f 秒" % (pet.ult_t if pet_on else 0.0))),
 	}
+	_push_p9_hud_extra(d)
 	ui.update_hud(d)
 
 
 func _hub_goal_text() -> String:
+	if hero_skin in P9D.CLASS_ORDER:
+		return "目标：按 B 打开【天机碑】搭配职业符文 BD → 南侧【古传送阵】踏入赛博地牢"
 	var cult: int = int(hub_state.get("cult", 0))
 	var sword: int = int(hub_state.get("sword_lv", 0))
 	if int(hub_state.get("boss_slain", 0)) > 0:
@@ -948,6 +1004,10 @@ func _sync_run_pet() -> void:
 
 
 func _push_hub_hud() -> void:
+	if ui.hub_name_lbl != null and hero_skin in P9D.CLASS_ORDER:
+		ui.hub_name_lbl.text = str(P9D.CLASSES[hero_skin]["name"]) + " · " + str(P9D.CLASSES[hero_skin].get("title", "赛博侠客"))
+	if ui.hub_hint_lbl != null and hero_skin in P9D.CLASS_ORDER:
+		ui.hub_hint_lbl.text = "左键点地移动 · 靠近按 F 交互 · B 天机碑搭配 BD · 古传送阵入赛博地牢 · Esc 暂歇"
 	var st: Dictionary = Hero.preview_persistent(hub_state)
 	var eq := _hub_relic_eq()
 	var hf := _hub_pet_form(eq)
@@ -1024,6 +1084,10 @@ func _prepare_hub_scene() -> void:
 	current_biome = "hub"
 	hero.visible = true
 	hero.reset_hub(HUB_SPAWN)
+	if hero.skin != hero_skin:
+		hero.apply_skin(hero_skin)
+	hero.class_id = P9D.class_id_of_skin(hero_skin)
+	hero.apply_p9_loadout(hub_state)
 	hero.input_enabled = false
 	cam_focus = hero.position
 	_ensure_master()
@@ -1173,8 +1237,12 @@ func _on_dialog_choice(id: String) -> void:
 		"close":
 			dialog_open = false
 			ui.hide_dialog()
+			if state == "p9_modal":
+				p9_dungeon_close_modal()
 			if hero != null:
 				hero.set_meditating(false)
+				if state == "playing":
+					hero.input_enabled = true
 		"cult_do":
 			_do_cultivate()
 		"forge_sword":
@@ -1189,6 +1257,8 @@ func _on_dialog_choice(id: String) -> void:
 			_save()
 			_start_run()
 		_:
+			if _p9_handle_dialog(id):
+				return
 			if id.begins_with("relic_unlock_"):
 				_hub_unlock_relic(id.substr(13))
 			elif id.begins_with("relic_equip_"):
@@ -1220,6 +1290,8 @@ func _hub_interact(id: String) -> void:
 			_open_cultivate()
 		"forge":
 			_open_forge()
+		"bd_hub":
+			_open_bd_panel()
 		"portal":
 			_open_portal()
 		"relics":
@@ -1312,6 +1384,14 @@ func _open_forge() -> void:
 		btns.append({"id": "forge_" + str(key), "text": ("%s 已臻圆满" % str(e["name"])) if maxed else ("淬炼%s（-%d 灵石）" % [str(e["name"]), cost]), "primary": lv == 0, "disabled": maxed or lingshi < cost})
 	lines.append("剑：剑罡 +4/重，剑气 +5%/重（三重后穿透 +1）　袍：气血 +16/重，护盾 +6/重")
 	lines.append("玉：天雷 +5/重，调息 +0.25/秒·重，修为获取 +6%%/重　　库中灵石 %d" % lingshi)
+	for s in P9D.EQUIP_SLOTS:
+		var it: Dictionary = (hub_state.get("eq", {}) as Dictionary).get(s, {})
+		if it.is_empty():
+			continue
+		var ecost: int = P9D.enhance_cost(it)
+		var enh_lv := int(it.get("enh", 0))
+		lines.append("装备强化：%s 当前 +%d · 下档战力提升约 8%%" % [str(it.get("name", "装备")), enh_lv])
+		btns.append({"id": "enh_" + str(s), "text": "强化 %s（-%d 灵石）" % [str(it.get("name", "装备")), ecost], "disabled": lingshi < ecost})
 	btns.append({"id": "close", "text": "离开铸剑炉"})
 	ui.show_dialog({
 		"title": "铸剑炉 · 炼器升级", "sub": "赤焰未熄，重铸青锋（永久生效，下次入妖渊时生效）",
@@ -1322,21 +1402,28 @@ func _open_forge() -> void:
 
 
 func _open_portal() -> void:
-	var st: Dictionary = Hero.preview_persistent(hub_state)
+	_p9_ensure_hub_defaults()
+	var sel_b := clampi(int(hub_state.get("sel_biome", 0)), 0, 3)
+	var start_floors := [1, 3, 6, 9]
 	var lines: Array = [
-		"妖渊三重境：八卦玄台 → 血月竹林 → 妖将殿。",
-		"妖潮分五重涌来；每斩妖得修为，顿悟时三选一神通。",
-		"墨甲妖将坐镇妖将殿——他便是十年前血洗山门的刽子手。",
-		"当前：气血 %d　剑罡 %d　天雷 %d　移速 %.2f" % [int(round(float(st["hp_max"]))), int(round(float(st["atk"]))), int(round(float(st["thunder"]))), float(st["speed"])],
-		"随身：青锋剑 %d 重 · 玄墨道袍 %d 重 · 护心玉 %d 重　·　库中灵石 %d" % [int(hub_state.get("sword_lv", 0)), int(hub_state.get("robe_lv", 0)), int(hub_state.get("pendant_lv", 0)), int(hub_state.get("lingshi", 0))],
+		"赛博暗黑地牢（多房间随机连通 · 迷雾探索 · 秘宝箱 · 圣坛 · 镇守妖王）：",
+		"四大区域：幽冥义庄（第1层起）→ 赤焰熔城（第3层起）→ 冥河渡口（第6层起）→ 星骸圣殿（第9层起）。",
+		"击败每层镇守妖王开启深渊传送门：可继续下一层或携宝归山。词缀装备走近自动拾取，更强装备自动换装。",
+		"操作：左键点地移动 / 点怪追击普攻 · Q/E/R/Shift 释放四职业技能 · Space 闪避 · F 开宝箱/圣坛/传送门。",
+		"当前职业：%s　库中灵石：%d　最高深入地牢纪录：第 %d 层" % [str(P9D.CLASSES.get(hero_skin, {}).get("name", "剑仙")), int(hub_state.get("lingshi", 0)), int(hub_state.get("max_floor", 1))],
 	]
+	var btns: Array = [
+		{"id": "p9_enter_dungeon", "text": "踏入赛博暗黑地牢 · %s（第%d层）" % [str(P9D.BIOMES[P9D.BIOME_ORDER[sel_b]]["name"]), int(start_floors[sel_b])], "primary": true},
+	]
+	for bi in 4:
+		var bid := str(P9D.BIOME_ORDER[bi])
+		btns.append({"id": "p9_biome_%d" % bi, "text": ("【已选】%s" if bi == sel_b else "选境 · %s") % str(P9D.BIOMES[bid]["name"]), "disabled": false})
+	btns.append({"id": "descend", "text": "旧式妖潮波次挑战（八卦玄台连战）"})
+	btns.append({"id": "close", "text": "再整备一番"})
 	ui.show_dialog({
-		"title": "古传送阵 · 妖渊入口", "sub": "十年血仇，自今日始", "accent": Color("ff7a8c"),
+		"title": "古传送阵 · 妖渊与赛博地牢", "sub": "十年血仇，自今日始", "accent": Color("ff7a8c"),
 		"lines": lines,
-		"buttons": [
-			{"id": "descend", "text": "踏入妖渊 · 开始复仇", "primary": true},
-			{"id": "close", "text": "再整备一番"},
-		],
+		"buttons": btns,
 	})
 	dialog_open = true
 	dialog_mode = "hub"
@@ -1530,6 +1617,7 @@ func _restart_from_ui() -> void:
 
 
 func _clear_run() -> void:
+	_p9_cleanup_dungeon()
 	for e in enemies:
 		if is_instance_valid(e):
 			e.queue_free()
@@ -1608,7 +1696,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if kc == 0:
 		kc = ke.physical_keycode
 	if kc == KEY_ESCAPE:
-		if state == "playing":
+		if state == "p9_modal" and dialog_open:
+			_on_dialog_choice("close")
+			get_viewport().set_input_as_handled()
+		elif state == "playing" and dialog_open:
+			_on_dialog_choice("close")
+			get_viewport().set_input_as_handled()
+		elif state == "playing":
 			_pause()
 			get_viewport().set_input_as_handled()
 		elif state == "paused":
@@ -1624,6 +1718,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if state == "story" and dialog_open and (kc == KEY_SPACE or kc == KEY_ENTER or kc == KEY_F):
 		_on_dialog_choice("story_done" if story_page >= STORY_INTRO.size() - 1 else "story_next")
+		get_viewport().set_input_as_handled()
+		return
+	if state == "playing" and dungeon_active and not dialog_open and kc == KEY_F:
+		_p9_interact_dungeon()
+		get_viewport().set_input_as_handled()
+		return
+	if state == "hub" and not dialog_open and kc == KEY_B:
+		_open_bd_panel()
 		get_viewport().set_input_as_handled()
 		return
 	if state == "hub" and not dialog_open and (kc == KEY_F or kc == KEY_E):
@@ -2633,6 +2735,20 @@ func on_enemy_killed(e: Enemy) -> void:
 				vfx.spark(hero.position + Vector3(0.0, 1.0, 0.0), Color(0.55, 0.95, 0.62, 0.9), 4, 3.0, 0.5, 0.2, vfx.spr("sparkle"), true, 2.0)
 	if hero != null and hero.kill_max > 0 and not hero.dead:
 		hero.kill_stacks = mini(hero.kill_max, hero.kill_stacks + 1)
+	if is_boss and dungeon_active:
+		sfx("sfx_boss_slam", 0.95, 0.78)
+		hitstop(0.14)
+		punch(0.55)
+		shake(0.6)
+		impact_frame(0.06)
+		ui.flash(Color(1.0, 0.88, 0.5), 0.3, 0.55)
+		run_lingshi += 120 + dungeon_floor * 25
+		hub_state["max_floor"] = maxi(int(hub_state.get("max_floor", 1)), dungeon_floor + 1)
+		if dungeon != null and is_instance_valid(dungeon) and dungeon.has_method("spawn_item_drop"):
+			dungeon.spawn_item_drop(pos, P9D.make_item(rng, dungeon_floor + 2, 2))
+			dungeon.spawn_item_drop(pos + Vector3(1.2, 0, 0.7), P9D.make_item(rng, dungeon_floor + 2, 2))
+		_save()
+		return
 	if is_boss:
 		sfx("sfx_boss_slam", 0.95, 0.78)
 		hitstop(0.16)
@@ -2759,6 +2875,14 @@ func _ensure_sfx_variants() -> void:
 	sfx_variants["sfx_shield_block"] = _seq_files("shield_blk_", [1, 2, 3, 4])
 	sfx_variants["sfx_potion"] = ["potion_take_1_1.wav", "potion_take_1_2.wav", "potion_take_2_1.wav", "potion_take_2_2.wav"]
 	sfx_variants["sfx_step_lib"] = _seq_files("step_stone_", [0, 1, 2, 3, 4])
+	# ---- P9 赛博武侠冷兵器/法术/机关/魂镰音效池（GitHub CC0 实录采样） ----
+	sfx_variants["sfx_magic_bolt"] = _seq_files("p9_magic_bolt_", [0, 1, 2, 3, 4, 5]) + _seq_files("zap_", [1, 2, 3])
+	sfx_variants["sfx_cyber_sword"] = _seq_files("p9_sword_draw_", [0, 1, 2, 3, 4]) + _seq_files("katana_swing_", [1, 2, 3])
+	sfx_variants["sfx_laser_bolt"] = _seq_files("p9_magic_bolt_", [0, 1, 2, 3, 4, 5]) + ["zap_1.wav", "zap_3.wav"]
+	sfx_variants["sfx_servo"] = ["p9_servo_mech_0.wav", "p9_servo_mech_1.wav"]
+	sfx_variants["sfx_chain"] = _seq_files("p9_chain_clink_", [0, 1, 2, 3])
+	sfx_variants["sfx_soul_wail"] = _seq_files("p9_soul_wail_", [0, 1, 2, 3, 4])
+	sfx_variants["sfx_hit_impact"] = _seq_files("meat_", [1, 2, 3, 4]) + _seq_files("punch_heavy_", [0, 1, 2])
 	# 旧逻辑 key 映射到真实录制变体（不再使用程序合成音）
 	sfx_variants["sfx_slash"] = ["slice_1.wav", "slice_2.wav", "chop.wav", "katana_swing_1.wav", "sabre_swing_2.wav"]
 	sfx_variants["sfx_sword_hit"] = _seq_files("sword_atk_", [1, 2, 3, 4, 5, 6]) + ["slice_1.wav", "slice_2.wav"]
@@ -3084,14 +3208,22 @@ func _tick_pickups(dt: float) -> void:
 # LEVEL UP / DRAFT
 # ===========================================================================
 func on_level_up() -> void:
-	pending_drafts += 1
+	pending_drafts = 0
+	hub_state["attr_points"] = int(hub_state.get("attr_points", 0)) + 1
+	var auto_cards: Array = _roll_cards(1)
+	if auto_cards.size() > 0:
+		_apply_card_effect(auto_cards[0])
 	if vfx != null and hero != null:
 		vfx.level_up(hero.position)
-		vfx.float_text(hero.position, "突破 · " + hero.realm(), Color(1.0, 0.9, 0.6), 1.15, true)
+		vfx.float_text(hero.position + Vector3(0.0, 2.85, 0.0), "潜能点 +1（山门天机碑分配）", Color("8fdcff"), 0.95)
 	sfx("sfx_levelup", 0.78)
-	ui.flash(Color(1.0, 0.9, 0.62), 0.26, 0.45)
-	if state == "playing" and not (current_biome in ["swordtomb", "crypt"] and wave_clearing):
-		_open_draft()
+	ui.flash(Color(1.0, 0.9, 0.62), 0.2, 0.4)
+	if state == "draft":
+		state = "playing"
+		ui.hide_draft()
+		if hero != null:
+			hero.input_enabled = true
+	_save()
 
 
 func _open_draft() -> void:
@@ -3191,15 +3323,7 @@ func _cn_num(n: int) -> String:
 	return str(n)
 
 
-func _choose_card(index: int) -> void:
-	if state == "route":
-		_choose_route(index)
-		return
-	if state != "draft":
-		return
-	if index < 0 or index >= draft_cards.size():
-		return
-	var card: Dictionary = draft_cards[index]
+func _apply_card_effect(card: Dictionary) -> void:
 	var kind: String = str(card.get("kind", "upgrade"))
 	match kind:
 		"relic_new":
@@ -3212,6 +3336,18 @@ func _choose_card(index: int) -> void:
 			var id: String = str(card["id"])
 			upgrade_levels[id] = int(upgrade_levels.get(id, 0)) + 1
 			hero.apply_upgrade(id)
+
+
+func _choose_card(index: int) -> void:
+	if state == "route":
+		_choose_route(index)
+		return
+	if state != "draft":
+		return
+	if index < 0 or index >= draft_cards.size():
+		return
+	var card: Dictionary = draft_cards[index]
+	_apply_card_effect(card)
 	ui.hide_draft()
 	sfx("sfx_confirm", 0.9)
 	var col: Color = card["color"]
@@ -3830,3 +3966,1115 @@ func _show_result(win: bool) -> void:
 	sfx("sfx_win" if win else "sfx_lose", 0.8)
 	if win:
 		ui.flash(Color(1.0, 0.92, 0.7), 0.32, 0.7)
+
+# ===========================================================================
+# P9_CYBER_DUNGEON_RUNTIME  赛博武侠 · 暗黑地牢 · 四职业 BD · 投射物与领域运行时
+# ===========================================================================
+func _p9_ensure_hub_defaults() -> void:
+	var def: Dictionary = P9D.default_hub_p9()
+	for k in def.keys():
+		if not hub_state.has(k):
+			hub_state[k] = def[k]
+	# 兼容配置读取时可能写入字符串的复杂结构
+	if hub_state["eq"] is String:
+		var ev = str_to_var(str(hub_state["eq"]))
+		hub_state["eq"] = ev if ev is Dictionary else {}
+	if hub_state["bag"] is String:
+		var bv = str_to_var(str(hub_state["bag"]))
+		hub_state["bag"] = bv if bv is Array else []
+	if hub_state["runes"] is String:
+		var rv = str_to_var(str(hub_state["runes"]))
+		hub_state["runes"] = rv if rv is Array else ["crit_edge", "arcane_flow"]
+	if not (hub_state.get("eq") is Dictionary):
+		hub_state["eq"] = def["eq"]
+	for s in P9D.EQUIP_SLOTS:
+		if not (hub_state["eq"] as Dictionary).has(s):
+			(hub_state["eq"] as Dictionary)[s] = {}
+	if not (hub_state.get("bag") is Array):
+		hub_state["bag"] = []
+	if not (hub_state.get("runes") is Array):
+		hub_state["runes"] = ["crit_edge"]
+	# 首次进入 P9：赠送 4 件灵品初始装备 + 3 件行囊装备便于体验穿戴/出售/强化
+	if int(hub_state.get("p9_init", 0)) == 0:
+		hub_state["p9_init"] = 1
+		var eq0: Dictionary = hub_state["eq"]
+		for s in P9D.EQUIP_SLOTS:
+			eq0[s] = P9D.make_item(rng, 2, 1, s)
+		hub_state["eq"] = eq0
+		var bag0: Array = hub_state["bag"]
+		for i in 3:
+			bag0.append(P9D.make_item(rng, 3, 0, P9D.EQUIP_SLOTS[i % 4]))
+		hub_state["bag"] = bag0
+	if hero_skin in P9D.CLASS_ORDER:
+		hub_state["class_id"] = hero_skin
+	else:
+		hero_skin = str(hub_state.get("class_id", "sword"))
+		if hero_skin not in P9D.CLASS_ORDER:
+			hero_skin = "sword"
+
+
+func _p9_persist(cf: ConfigFile, do_save: bool) -> void:
+	if do_save:
+		cf.set_value("p9", "attr_points", int(hub_state.get("attr_points", 0)))
+		cf.set_value("p9", "attr_str", int(hub_state.get("attr_str", 0)))
+		cf.set_value("p9", "attr_int", int(hub_state.get("attr_int", 0)))
+		cf.set_value("p9", "attr_con", int(hub_state.get("attr_con", 0)))
+		cf.set_value("p9", "attr_agi", int(hub_state.get("attr_agi", 0)))
+		cf.set_value("p9", "max_floor", int(hub_state.get("max_floor", 1)))
+		cf.set_value("p9", "sel_biome", int(hub_state.get("sel_biome", 0)))
+		cf.set_value("p9", "p9_init", int(hub_state.get("p9_init", 0)))
+		cf.set_value("p9", "eq_str", var_to_str(hub_state.get("eq", {})))
+		cf.set_value("p9", "bag_str", var_to_str(hub_state.get("bag", [])))
+		cf.set_value("p9", "runes_str", var_to_str(hub_state.get("runes", [])))
+		cf.set_value("p9", "class_id", str(hub_state.get("class_id", hero_skin)))
+	else:
+		for pair in [["attr_points", 0], ["attr_str", 0], ["attr_int", 0], ["attr_con", 0], ["attr_agi", 0], ["max_floor", 1], ["sel_biome", 0], ["p9_init", 0]]:
+			var key := str(pair[0])
+			hub_state[key] = int(cf.get_value("p9", key, int(hub_state.get(key, int(pair[1])))))
+		var def: Dictionary = P9D.default_hub_p9()
+		var eqv = str_to_var(str(cf.get_value("p9", "eq_str", var_to_str(def["eq"]))))
+		var bagv = str_to_var(str(cf.get_value("p9", "bag_str", "[]")))
+		var runev = str_to_var(str(cf.get_value("p9", "runes_str", var_to_str(def["runes"]))))
+		if eqv is Dictionary:
+			hub_state["eq"] = eqv
+		if bagv is Array:
+			hub_state["bag"] = bagv
+		if runev is Array:
+			hub_state["runes"] = runev
+		hub_state["class_id"] = str(cf.get_value("p9", "class_id", "sword"))
+
+
+func _p9_clear_fx_nodes() -> void:
+	for arr in [p9_projs, p9_orbiters, p9_domains, p9_meteors, p9_fx_nodes]:
+		for it in arr:
+			var n = it.get("node", null)
+			if n != null and is_instance_valid(n):
+				n.queue_free()
+		arr.clear()
+
+
+func _p9_cleanup_dungeon() -> void:
+	_p9_clear_fx_nodes()
+	if dungeon != null and is_instance_valid(dungeon):
+		if dungeon.get_parent() != null:
+			dungeon.get_parent().remove_child(dungeon)
+		dungeon.queue_free()
+	dungeon = null
+	dungeon_active = false
+	loot_feed.clear()
+
+
+func _p9_unbank_run_lingshi() -> void:
+	if run_lingshi > 0:
+		hub_state["lingshi"] = int(hub_state.get("lingshi", 0)) + run_lingshi
+		run_lingshi = 0
+
+
+func start_dungeon(floor_num: int = 1, biome_id: String = "", from_next: bool = false) -> void:
+	# 入地牢前若处于旧战斗/秘境，先把战内灵石结算入山门库
+	if state == "playing" and not dungeon_active and run_lingshi > 0:
+		_p9_unbank_run_lingshi()
+	_clear_run()
+	dialog_open = false
+	dialog_mode = ""
+	arena._clear()
+	if master != null and is_instance_valid(master):
+		master.visible = false
+	dungeon_active = true
+	dungeon_floor = maxi(1, floor_num)
+	if biome_id == "":
+		biome_id = str(P9D.BIOME_ORDER[(dungeon_floor - 1) % P9D.BIOME_ORDER.size()])
+	dungeon_biome = biome_id
+	state = "playing"
+	wave_index = 0
+	wave_active = false
+	wave_clearing = false
+	wave_spawns = []
+	wave_spawn_idx = 0
+	trib_active = false
+	secret_active = false
+	boss = null
+	boss_phase2 = false
+	pending_drafts = 0
+	draft_cards.clear()
+	if not from_next:
+		run_lingshi = 0
+	loot_feed.clear()
+	ui.hide_menu()
+	ui.hide_pause()
+	ui.hide_result()
+	ui.hide_draft()
+	ui.hide_dialog()
+	ui.hide_hub_hud()
+	ui.hide_prompt()
+	ui.show_hud()
+	ui.set_danger(0.0)
+
+	var dg: Node = P9DungeonScript.new()
+	dg.name = "P9Dungeon"
+	add_child(dg)
+	dungeon = dg
+
+	hero.visible = true
+	hero.hub_mode = false
+	if hero.skin != hero_skin:
+		hero.apply_skin(hero_skin)
+	hero.reset_run()
+	hero.skin = hero_skin
+	hero.class_id = P9D.class_id_of_skin(hero_skin)
+	hero.apply_p9_loadout(hub_state)
+	if from_next:
+		hero.heal_hp(hero.hp_max * 0.45)
+	else:
+		hero.hp = hero.hp_max
+	hero.mp = hero.mp_max
+	hero.invuln_t = 2.2
+	hero.input_enabled = true
+
+	dg.build_dungeon(self, dungeon_floor, dungeon_biome)
+	hero.position = Vector3(dg.start_pos.x, 0.0, dg.start_pos.z)
+	cam_focus = hero.position
+	var th: Dictionary = dg.theme
+	var rname := str(th.get("name", "赛博妖渊"))
+	ui.banner(rname + " · 第 %d 层" % dungeon_floor, str(th.get("sub", "")) + " · 左键点地移动 / 点怪追击 · Q E R Shift 放技", 2.6)
+	sfx("sfx_portal", 0.8, 1.0)
+	_push_hud()
+	_save()
+
+
+func _p9_class_skills_hud() -> Array:
+	var out: Array = []
+	if hero == null:
+		return out
+	var cid := str(hero.class_id)
+	if cid == "legacy" or not P9D.CLASSES.has(cid):
+		return out
+	var bd: Dictionary = P9D.CLASSES[cid]
+	var sks: Array = bd["skills"]
+	for i in mini(4, sks.size()):
+		var sk: Dictionary = sks[i]
+		var cd_t := float(hero.class_cd[i])
+		var cd_max := float(sk["cd"]) * (1.0 - float(hero.cdr))
+		out.append({
+			"key": ["Q", "E", "R", "Shift"][i],
+			"glyph": str(sk["glyph"]),
+			"name": str(sk["name"]),
+			"color": Color(str(sk["color"])),
+			"ratio": clampf(cd_t / maxf(0.01, cd_max), 0.0, 1.0),
+			"text": ("%.1f" % cd_t) if cd_t > 0.05 else "",
+			"mp": int(sk["mp"]),
+			"mp_ok": hero.mp >= float(sk["mp"]),
+		})
+	return out
+
+
+func _push_p9_hud_extra(d: Dictionary) -> void:
+	if ui == null or hero == null:
+		return
+	var pd: Dictionary = {
+		"map_on": dungeon_active,
+		"combat_hud": (state == "playing" or state == "p9_modal"),
+		"map_title": "",
+		"basic_glyph": str(P9D.CLASSES.get(hero.class_id, {}).get("glyph", "剑")) if hero.class_id != "legacy" else "拳",
+		"basic_name": str(P9D.CLASSES.get(hero.class_id, {}).get("basic_name", "剑招")) if hero.class_id != "legacy" else "拳脚",
+		"class_label": "",
+		"mp": hero.mp,
+		"mp_max": hero.mp_max,
+		"skills": [],
+		"loot_lines": [],
+	}
+	if hero.class_id != "legacy" and P9D.CLASSES.has(hero.class_id):
+		pd["class_label"] = "%s · 攻 %d · 术 %d%% · 暴 %d%% · 甲 %d%%" % [
+			str(P9D.CLASSES[hero.class_id]["name"]), int(round(hero.atk_dmg)), int(round(hero.spell_mult * 100.0)),
+			int(round(hero.crit_rate * 100.0)), int(round(hero.armor_dr * 100.0))]
+	else:
+		pd["class_label"] = "剑修 · 攻 %d · 暴 %d%%" % [int(round(hero.atk_dmg)), int(round(hero.crit_rate * 100.0))]
+	pd["skills"] = _p9_class_skills_hud()
+	if dungeon_active and dungeon != null and is_instance_valid(dungeon):
+		pd["map_title"] = "%s · %d层" % [str(dungeon.theme.get("name", "地牢")), dungeon_floor]
+		if ui.p9_minimap != null:
+			ui.p9_minimap.dungeon = dungeon
+			ui.p9_minimap.player_pos = hero.position
+			ui.p9_minimap.player_yaw = hero.rotation.y
+			ui.p9_minimap.enemies = enemies
+		d["wave_title"] = "%s · 第 %d 层" % [str(dungeon.theme.get("name", "赛博地牢")), dungeon_floor]
+		d["wave_sub"] = "已探房间 %d/%d · 场上妖物 %d · 灵石 +%d" % [dungeon.explored_count(), dungeon.rooms.size(), _p9_alive_enemies(), run_lingshi]
+	var ll: Array = []
+	for it in loot_feed:
+		ll.append(str(it["bb"]))
+	pd["loot_lines"] = ll
+	d["p9"] = pd
+
+
+func _p9_alive_enemies() -> int:
+	var n := 0
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			n += 1
+	return n
+
+
+# ---------------------------------------------------------------------------
+# 赛博武侠霓虹 3D 特效生成（全部 3D 几何网格，非纸片贴图）
+# ---------------------------------------------------------------------------
+func _p9_unshaded_mat(col: Color, alpha: float = 1.0, additive: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	if alpha < 0.999:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if additive:
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func _p9_make_sword_node(col: Color, s: float = 1.0) -> Node3D:
+	var root := Node3D.new()
+	var blade := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.11 * s, 0.035 * s, 0.92 * s)
+	blade.mesh = bm
+	blade.material_override = _p9_unshaded_mat(col)
+	blade.position = Vector3(0, 0, -0.35 * s)
+	root.add_child(blade)
+	var tip := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.12 * s, 0.24 * s, 0.035 * s)
+	tip.mesh = pm
+	tip.rotation_degrees.x = -90.0
+	tip.material_override = _p9_unshaded_mat(Color(0.94, 1.0, 1.0).lerp(col, 0.35))
+	tip.position = Vector3(0, 0, -0.92 * s)
+	root.add_child(tip)
+	var guard := MeshInstance3D.new()
+	var gm := BoxMesh.new()
+	gm.size = Vector3(0.34 * s, 0.06 * s, 0.06 * s)
+	guard.mesh = gm
+	guard.material_override = _p9_unshaded_mat(Color("ffd166"))
+	guard.position = Vector3(0, 0, 0.12 * s)
+	root.add_child(guard)
+	var hilt := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.032 * s
+	hm.bottom_radius = 0.032 * s
+	hm.height = 0.28 * s
+	hilt.mesh = hm
+	hilt.rotation_degrees.x = 90.0
+	hilt.material_override = _p9_unshaded_mat(Color("1d2233"))
+	hilt.position = Vector3(0, 0, 0.26 * s)
+	root.add_child(hilt)
+	# 外圈霓虹辉光晕（3D 球体加色）
+	var halo := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.36 * s
+	sm.height = 1.5 * s
+	sm.radial_segments = 12
+	sm.rings = 6
+	halo.mesh = sm
+	halo.material_override = _p9_unshaded_mat(col, 0.18, true)
+	halo.position = Vector3(0, 0, -0.35 * s)
+	root.add_child(halo)
+	return root
+
+
+func p9_spawn_proj(pos: Vector3, dir: Vector3, opts: Dictionary) -> void:
+	var fdir := Vector3(dir.x, 0.0, dir.z)
+	if fdir.length_squared() < 0.001:
+		fdir = Vector3.FORWARD
+	fdir = fdir.normalized()
+	var col: Color = opts.get("color", Color("4de8ff"))
+	var kind := str(opts.get("kind", "sword"))
+	var sz := float(opts.get("size", 1.0))
+	var node: Node3D
+	if kind == "sword":
+		node = _p9_make_sword_node(col, 0.85 * sz)
+	else:
+		node = Node3D.new()
+		var orb := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = (0.18 if kind == "orb" else 0.13) * sz
+		sm.height = sm.radius * 2.0
+		sm.radial_segments = 16
+		sm.rings = 8
+		orb.mesh = sm
+		orb.material_override = _p9_unshaded_mat(Color(0.95, 1.0, 1.0).lerp(col, 0.3))
+		node.add_child(orb)
+		var halo := MeshInstance3D.new()
+		var hm := SphereMesh.new()
+		hm.radius = sm.radius * 2.4
+		hm.height = hm.radius * 2.0
+		hm.radial_segments = 14
+		hm.rings = 8
+		halo.mesh = hm
+		halo.material_override = _p9_unshaded_mat(col, 0.32, true)
+		node.add_child(halo)
+		if kind == "crescent":
+			node.scale = Vector3(1.4, 0.5, 1.0)
+	var root3 := node as Node3D
+	add_child(root3)
+	root3.position = pos
+	root3.basis = Basis.looking_at(fdir, Vector3.UP)
+	p9_projs.append({
+		"node": root3, "dir": fdir, "speed": float(opts.get("speed", 20.0)),
+		"life": float(opts.get("life", 1.2)), "dmg": float(opts.get("dmg", 20.0)),
+		"pierce": int(opts.get("pierce", 0)), "radius": float(opts.get("radius", 0.55)) + 0.35 * sz,
+		"homing": float(opts.get("homing", 0.0)), "col": col, "kind": kind,
+		"hits": {}, "burn": float(opts.get("burn", 0.0)), "pull_to": opts.get("pull_to", Vector3.ZERO),
+		"leech": float(opts.get("leech", 0.0)), "has_pull": opts.has("pull_to"),
+	})
+
+
+func _p9_make_arc_mesh(radius: float, inner_ratio: float, arc_deg: float, mat: Material) -> MeshInstance3D:
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	var steps := 24
+	var half := deg_to_rad(arc_deg) * 0.5
+	for i in steps:
+		var t0 := float(i) / float(steps)
+		var t1 := float(i + 1) / float(steps)
+		var a0 := lerpf(-half, half, t0)
+		var a1 := lerpf(-half, half, t1)
+		var w0 := inner_ratio + (1.0 - inner_ratio) * sin(t0 * PI) * 0.85
+		var w1 := inner_ratio + (1.0 - inner_ratio) * sin(t1 * PI) * 0.85
+		var o0 := Vector3(sin(a0) * radius, 0.0, -cos(a0) * radius)
+		var i0 := Vector3(sin(a0) * radius * w0, 0.0, -cos(a0) * radius * w0)
+		var o1 := Vector3(sin(a1) * radius, 0.0, -cos(a1) * radius)
+		var i1 := Vector3(sin(a1) * radius * w1, 0.0, -cos(a1) * radius * w1)
+		im.surface_add_vertex(o0)
+		im.surface_add_vertex(i0)
+		im.surface_add_vertex(o1)
+		im.surface_add_vertex(o1)
+		im.surface_add_vertex(i0)
+		im.surface_add_vertex(i1)
+	im.surface_end()
+	var mi := MeshInstance3D.new()
+	mi.mesh = im
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func p9_spawn_arc_slash(pos: Vector3, dir: Vector3, col: Color, radius: float = 3.4, scale_mult: float = 1.0, style = 1) -> void:
+	var fdir := Vector3(dir.x, 0.0, dir.z)
+	if fdir.length_squared() < 0.001:
+		fdir = Vector3.FORWARD
+	fdir = fdir.normalized()
+	var st := int(style)
+	var arc := 118.0 if st == 1 else (156.0 if st == 2 else 210.0)
+	var root := Node3D.new()
+	add_child(root)
+	root.position = Vector3(pos.x, 1.05, pos.z)
+	root.basis = Basis.looking_at(fdir, Vector3.UP)
+	root.rotate_object_local(Vector3.FORWARD, deg_to_rad(-14.0 if st == 1 else (22.0 if st == 2 else 0.0)))
+	var m1 := _p9_unshaded_mat(col, 0.88, true)
+	root.add_child(_p9_make_arc_mesh(radius * scale_mult, 0.68, arc, m1))
+	var m2 := _p9_unshaded_mat(Color(0.95, 1.0, 1.0).lerp(col, 0.2), 0.9, true)
+	root.add_child(_p9_make_arc_mesh(radius * scale_mult * 1.03, 0.88, arc * 0.86, m2))
+	p9_fx_nodes.append({"node": root, "t": 0.0, "dur": 0.26, "mats": [m1, m2], "kind": "slash", "scale": scale_mult})
+
+
+func p9_spawn_orbit_swords(_center: Vector3, count: int, col: Color, dur: float, radius: float) -> void:
+	var holder := Node3D.new()
+	hero.add_child(holder)
+	holder.position = Vector3(0.0, 1.15, 0.0)
+	var rr := clampf(radius * 0.42, 1.8, 3.0)
+	var blades: Array = []
+	for i in count:
+		var sw := _p9_make_sword_node(col, 0.72)
+		holder.add_child(sw)
+		var ang := TAU * float(i) / float(maxi(1, count))
+		sw.position = Vector3(sin(ang) * rr, 0.0, cos(ang) * rr)
+		sw.rotation.y = ang + PI * 0.5
+		blades.append(sw)
+	sfx("sfx_sword_draw", 0.7, 1.2)
+	p9_orbiters.append({"node": holder, "t": dur, "dur": dur, "tick": 0.0, "col": col, "count": count, "rr": rr})
+
+
+func p9_line_damage(a: Vector3, b: Vector3, half_w: float, amount: float, col: Color) -> void:
+	var ab := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	var len2 := ab.length_squared()
+	var n := 0
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var ap := Vector3(e.position.x - a.x, 0.0, e.position.z - a.z)
+		var t := clampf(ap.dot(ab) / maxf(len2, 0.001), 0.0, 1.0)
+		var cp := Vector3(a.x, 0.0, a.z) + ab * t
+		if Vector2(e.position.x - cp.x, e.position.z - cp.z).length() <= half_w + float(e.radius):
+			damage_enemy(e, amount, {"color": col, "knock": 6.0, "kind": "p9_line"})
+			n += 1
+	# 3D 光刃斩线
+	var seg := b - a
+	var seg_l := seg.length()
+	if seg_l > 0.2 and hero != null:
+		var beam := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(half_w * 0.5, 0.12, seg_l)
+		beam.mesh = bm
+		var m := _p9_unshaded_mat(col, 0.85, true)
+		beam.material_override = m
+		add_child(beam)
+		beam.position = Vector3((a.x + b.x) * 0.5, 1.1, (a.z + b.z) * 0.5)
+		beam.rotation.y = atan2(seg.x, seg.z)
+		p9_fx_nodes.append({"node": beam, "t": 0.0, "dur": 0.32, "mats": [m], "kind": "beam", "scale": 1.0})
+		vfx.ring_pulse(a, 2.6, col, 0.4)
+
+
+func p9_add_domain(pos: Vector3, radius: float, dur: float, col: Color, kind: String, dmg_tick: float, interval: float, follow_hero: bool = false) -> void:
+	var root := Node3D.new()
+	add_child(root)
+	root.position = Vector3(pos.x, 0.04, pos.z)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - 0.14
+	tm.outer_radius = radius
+	tm.rings = 48
+	tm.ring_segments = 8
+	ring.mesh = tm
+	ring.material_override = _p9_unshaded_mat(col, 0.85, true)
+	ring.position.y = 0.05
+	root.add_child(ring)
+	var disc := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = 0.03
+	cm.radial_segments = 40
+	disc.mesh = cm
+	disc.material_override = _p9_unshaded_mat(col, 0.15, true)
+	disc.position.y = 0.02
+	root.add_child(disc)
+	if gh != null:
+		gh.seal(pos, radius * 0.72, col, minf(dur, 4.0), 3 if kind != "river" else 6, 0.7)
+	p9_domains.append({"node": root, "t": dur, "dur": dur, "tick": 0.05, "interval": interval, "radius": radius, "col": col, "kind": kind, "dmg": dmg_tick, "follow": follow_hero})
+
+
+func p9_start_meteors(center: Vector3, count: int, col: Color, dmg: float) -> void:
+	for i in count:
+		var off := Vector3.ZERO
+		if i > 0:
+			var ang := randf() * TAU
+			var rr := randf_range(1.4, 5.2)
+			off = Vector3(cos(ang) * rr, 0.0, sin(ang) * rr)
+		var tp := Vector3(center.x + off.x, 0.0, center.z + off.z)
+		if dungeon_active and dungeon != null and is_instance_valid(dungeon):
+			tp = dungeon.nearest_walkable(tp, 0.6)
+		vfx.telegraph(tp, 3.3, 0.62 + 0.13 * float(i), col)
+		p9_meteors.append({"phase": 0, "t": 0.55 + 0.13 * float(i), "target": tp, "col": col, "dmg": dmg, "node": null})
+
+
+func damage_dungeon_breakables(center: Vector3, radius: float, amount: float) -> void:
+	if dungeon != null and is_instance_valid(dungeon):
+		dungeon.damage_breakables(center, radius, amount)
+
+
+func _nearest_enemy_except(pos: Vector3, max_r: float, except: Dictionary) -> Node:
+	var best: Node = null
+	var bd := max_r
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		if except.has(e.get_instance_id()):
+			continue
+		var d := Vector2(e.position.x - pos.x, e.position.z - pos.z).length()
+		if d < bd:
+			bd = d
+			best = e
+	return best
+
+
+func _tick_p9_runtime(dt: float) -> void:
+	if dt <= 0.0:
+		return
+	# ---- 玩家投射物 ----
+	for i in range(p9_projs.size() - 1, -1, -1):
+		var p: Dictionary = p9_projs[i]
+		var n: Node3D = p["node"]
+		if n == null or not is_instance_valid(n):
+			p9_projs.remove_at(i)
+			continue
+		p["life"] = float(p["life"]) - dt
+		var dir: Vector3 = p["dir"]
+		var hom := float(p["homing"])
+		if hom > 0.01:
+			var tgt := _nearest_enemy_except(n.position, 15.0, p["hits"])
+			if tgt != null:
+				var want := Vector3(tgt.position.x - n.position.x, 0.0, tgt.position.z - n.position.z).normalized()
+				dir = dir.lerp(want, clampf(hom * dt, 0.0, 1.0)).normalized()
+				p["dir"] = dir
+		var step: float = float(p["speed"]) * dt
+		var next_p := n.position + dir * step
+		n.position = next_p
+		n.basis = Basis.looking_at(dir, Vector3.UP)
+		# 地牢撞墙销毁
+		if dungeon_active and dungeon != null and is_instance_valid(dungeon) and not dungeon.is_walkable(next_p, 0.15):
+			vfx.spark(next_p, p["col"], 5, 4.0, 0.2, 0.18, vfx.spr("sparkle"), true, -1.0)
+			n.queue_free()
+			p9_projs.remove_at(i)
+			continue
+		var rad := float(p["radius"])
+		var hits: Dictionary = p["hits"]
+		for e in enemies.duplicate():
+			if not is_instance_valid(e) or e.dead or hits.has(e.get_instance_id()):
+				continue
+			if Vector2(e.position.x - next_p.x, e.position.z - next_p.z).length() <= rad + float(e.radius) and absf(e.position.y - next_p.y) < 3.5:
+				hits[e.get_instance_id()] = true
+				damage_enemy(e, float(p["dmg"]), {"color": p["col"], "knock": 4.5, "kind": "p9_proj"})
+				if float(p["burn"]) > 0.0 and e.has_method("add_burn"):
+					e.add_burn(2, float(p["burn"]))
+				if float(p["leech"]) > 0.0:
+					hero.heal_hp(float(p["dmg"]) * float(p["leech"]))
+				if bool(p["has_pull"]):
+					var pt: Vector3 = p["pull_to"]
+					var pull := Vector3(pt.x - e.position.x, 0.0, pt.z - e.position.z) * 0.32
+					e.position += pull.limit_length(1.6)
+				vfx.impact(next_p, dir, p["col"], false)
+				if int(p["pierce"]) <= 0:
+					break
+				p["pierce"] = int(p["pierce"]) - 1
+		if float(p["life"]) <= 0.0 or (int(p["pierce"]) <= 0 and hits.size() > 0 and str(p["kind"]) != "crescent"):
+			if is_instance_valid(n):
+				n.queue_free()
+			p9_projs.remove_at(i)
+
+	# ---- 环绕浮游剑 ----
+	for i in range(p9_orbiters.size() - 1, -1, -1):
+		var o: Dictionary = p9_orbiters[i]
+		var node: Node3D = o["node"]
+		if node == null or not is_instance_valid(node):
+			p9_orbiters.remove_at(i)
+			continue
+		o["t"] = float(o["t"]) - dt
+		node.rotation.y += dt * 7.5
+		o["tick"] = float(o["tick"]) - dt
+		if float(o["tick"]) <= 0.0:
+			o["tick"] = 0.26
+			area_damage(node.global_position - Vector3(0, 1.15, 0), float(o["rr"]) + 0.9, hero.atk_dmg * 0.38 * hero.spell_mult, {"color": o["col"], "knock": 2.5, "kind": "orbit"})
+		if float(o["t"]) <= 0.0:
+			node.queue_free()
+			# 结束时向四周散射追踪飞剑
+			var cnt := int(o["count"])
+			for b in mini(cnt, 16):
+				var ang := TAU * float(b) / float(maxi(1, cnt))
+				var d2 := Vector3(sin(ang), 0.0, cos(ang))
+				var ne: Node = _nearest_enemy_except(hero.position, 18.0, {})
+				if ne != null:
+					var tv: Vector3 = ne.position - hero.position
+					tv.y = 0.0
+					d2 = tv.normalized().rotated(Vector3.UP, deg_to_rad(float(b % 5 - 2) * 11.0))
+				p9_spawn_proj(hero.position + Vector3(0, 1.2, 0) + d2 * 0.8, d2, {"speed": 24.0, "life": 1.1, "dmg": hero.atk_dmg * 0.72 * hero.spell_mult, "pierce": 1, "homing": 4.0, "kind": "sword", "color": o["col"], "size": 0.85})
+			p9_orbiters.remove_at(i)
+
+	# ---- 持续地面领域 ----
+	for i in range(p9_domains.size() - 1, -1, -1):
+		var dm: Dictionary = p9_domains[i]
+		var node: Node3D = dm["node"]
+		if node == null or not is_instance_valid(node):
+			p9_domains.remove_at(i)
+			continue
+		dm["t"] = float(dm["t"]) - dt
+		if bool(dm["follow"]) and hero != null:
+			node.position = Vector3(hero.position.x, 0.04, hero.position.z)
+		node.rotation.y += dt * 0.9
+		dm["tick"] = float(dm["tick"]) - dt
+		if float(dm["tick"]) <= 0.0:
+			dm["tick"] = float(dm["interval"])
+			var cpos := node.position
+			var rr := float(dm["radius"])
+			var kind := str(dm["kind"])
+			var col: Color = dm["col"]
+			if kind == "gravity":
+				for e in enemies.duplicate():
+					if not is_instance_valid(e) or e.dead:
+						continue
+					var to_c := Vector3(cpos.x - e.position.x, 0.0, cpos.z - e.position.z)
+					if to_c.length() <= rr * 1.25 and to_c.length() > 0.4:
+						e.position += to_c.normalized() * minf(1.35, to_c.length() * 0.24)
+			if kind == "river":
+				if hero != null and not hero.dead:
+					hero.heal_hp(hero.hp_max * 0.032)
+			area_damage(cpos, rr, float(dm["dmg"]), {"color": col, "knock": 0.8, "kind": "domain_" + kind})
+			if kind == "river":
+				for e in enemies.duplicate():
+					if is_instance_valid(e) and not e.dead and not e.is_boss and e.hp <= e.hp_max * 0.2 and Vector2(e.position.x - cpos.x, e.position.z - cpos.z).length() <= rr:
+						damage_enemy(e, e.hp + 20.0, {"color": col, "kind": "execute"})
+			if kind == "sword":
+				var a2 := randf() * TAU
+				var r2 := randf_range(0.5, rr * 0.85)
+				var sp := Vector3(cpos.x + cos(a2) * r2, 0.0, cpos.z + sin(a2) * r2)
+				var beam := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.07
+				cm.bottom_radius = 0.07
+				cm.height = 5.5
+				beam.mesh = cm
+				var bm := _p9_unshaded_mat(col, 0.85, true)
+				beam.material_override = bm
+				add_child(beam)
+				beam.position = sp + Vector3(0, 3.0, 0)
+				p9_fx_nodes.append({"node": beam, "t": 0.0, "dur": 0.22, "mats": [bm], "kind": "drop", "scale": 1.0})
+		if float(dm["t"]) <= 0.0:
+			node.queue_free()
+			p9_domains.remove_at(i)
+
+	# ---- 陨石雨 ----
+	for i in range(p9_meteors.size() - 1, -1, -1):
+		var m: Dictionary = p9_meteors[i]
+		if int(m["phase"]) == 0:
+			m["t"] = float(m["t"]) - dt
+			if float(m["t"]) <= 0.0:
+				var target: Vector3 = m["target"]
+				var mn := MeshInstance3D.new()
+				var sm := SphereMesh.new()
+				sm.radius = 0.62
+				sm.height = 1.24
+				sm.radial_segments = 16
+				sm.rings = 10
+				mn.mesh = sm
+				var mm := _p9_unshaded_mat(Color("ff9d4a"), 1.0, true)
+				mn.material_override = mm
+				add_child(mn)
+				mn.position = target + Vector3(-2.5, 15.0, -2.5)
+				m["node"] = mn
+				m["mat"] = mm
+				m["start_pos"] = mn.position
+				m["phase"] = 1
+				m["t"] = 0.0
+		else:
+			m["t"] = float(m["t"]) + dt
+			var u := clampf(float(m["t"]) / 0.18, 0.0, 1.0)
+			var mn2: Node3D = m["node"]
+			if mn2 != null and is_instance_valid(mn2):
+				mn2.position = (m["start_pos"] as Vector3).lerp((m["target"] as Vector3) + Vector3(0, 0.5, 0), u)
+			if u >= 1.0:
+				if mn2 != null and is_instance_valid(mn2):
+					mn2.queue_free()
+				var tp: Vector3 = m["target"]
+				area_damage(tp, 3.5, float(m["dmg"]), {"color": m["col"], "knock": 6.0, "kind": "meteor"})
+				vfx.boss_slam(tp, 3.2)
+				vfx.ring_pulse(tp, 4.2, m["col"], 0.45)
+				vfx.flash_light(tp + Vector3(0, 1.5, 0), m["col"], 4.0, 9.0, 0.25)
+				sfx("sfx_fire_cast", 0.55, randf_range(0.85, 1.1))
+				p9_meteors.remove_at(i)
+
+	# ---- 短生命周期特效几何 ----
+	for i in range(p9_fx_nodes.size() - 1, -1, -1):
+		var fx: Dictionary = p9_fx_nodes[i]
+		fx["t"] = float(fx["t"]) + dt
+		var fnode: Node3D = fx["node"]
+		if fnode == null or not is_instance_valid(fnode):
+			p9_fx_nodes.remove_at(i)
+			continue
+		var u := clampf(float(fx["t"]) / maxf(0.01, float(fx["dur"])), 0.0, 1.0)
+		var mats: Array = fx["mats"]
+		for mm in mats:
+			if mm is StandardMaterial3D:
+				var c: Color = (mm as StandardMaterial3D).albedo_color
+				(mm as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, 0.88 * (1.0 - u))
+		if str(fx["kind"]) == "slash":
+			fnode.scale = Vector3.ONE * (1.0 + u * 0.16)
+		elif str(fx["kind"]) == "drop":
+			fnode.scale.x = 1.0 - u * 0.6
+			fnode.scale.z = 1.0 - u * 0.6
+		if u >= 1.0:
+			fnode.queue_free()
+			p9_fx_nodes.remove_at(i)
+
+
+# ---------------------------------------------------------------------------
+# 装备掉落 / 拾取 / 词缀提示（战斗中绝不弹选卡，只走非阻塞浮字与拾取信息列表）
+# ---------------------------------------------------------------------------
+func p9_collect_item(item: Dictionary) -> void:
+	if item == null or item.is_empty():
+		return
+	_p9_ensure_hub_defaults()
+	var bag: Array = hub_state["bag"]
+	var eq: Dictionary = hub_state["eq"]
+	var slot := str(item.get("slot", "ring"))
+	var rarity := int(item.get("rarity", 0))
+	var rcol := str(P9D.ITEM_RARITY[rarity]["color"])
+	var ilines := P9D.item_lines(item)
+	var title := str(ilines[0]) if ilines.size() > 0 else str(item.get("name", "装备"))
+	# 自动装备更优词条装备（当前槽位为空或战力高 12% 以上），其余进背包
+	var cur: Dictionary = eq.get(slot, {})
+	var auto_eq := false
+	if cur.is_empty() or P9D.item_power(item) > P9D.item_power(cur) * 1.12:
+		eq[slot] = item
+		if not cur.is_empty():
+			bag.append(cur)
+		auto_eq = true
+	else:
+		if bag.size() >= 40:
+			# 背包满时自动出售最低战力旧件换灵石
+			var worst_i := 0
+			var worst_p := 1e9
+			for bi in bag.size():
+				var bp := P9D.item_power(bag[bi])
+				if bp < worst_p:
+					worst_p = bp
+					worst_i = bi
+			var sold: Dictionary = bag[worst_i]
+			hub_state["lingshi"] = int(hub_state.get("lingshi", 0)) + P9D.sell_price(sold)
+			bag.remove_at(worst_i)
+		bag.append(item)
+	hub_state["bag"] = bag
+	hub_state["eq"] = eq
+	if auto_eq and hero != null and hero.class_id != "legacy":
+		hero.apply_p9_loadout(hub_state)
+	var tag := "已自动装备" if auto_eq else "入背包（山门天机碑穿戴）"
+	var bb := "[color=#%s]◆ %s[/color] [color=#b9c6dc]%s[/color]" % [rcol, title, tag]
+	loot_feed.push_front({"bb": bb})
+	if loot_feed.size() > 7:
+		loot_feed.resize(7)
+	sfx("sfx_equip" if auto_eq else "sfx_pickup", 0.65, 1.08 if rarity >= 2 else 0.95)
+	if rarity >= 2:
+		ui.banner("珍稀装备入手 · " + str(item["name"]), tag, 1.4)
+
+
+func p9_announce_boss(bk: String) -> void:
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and str(e.kind) == bk and e.is_boss:
+			boss = e
+			break
+	var bd: Dictionary = P9D.BOSSES.get(bk, {"name": boss.display_name if boss != null else "妖王", "title": "地牢镇守者"})
+	ui.banner(str(bd["name"]), str(bd.get("title", "深渊妖王 · 注意地面红圈预警")) + " · 留意出招前摇", 2.2)
+	sfx("sfx_boss_roar", 0.95)
+	sfx("sfx_soul_wail", 0.7, 0.8)
+	shake(0.42)
+	punch(0.28)
+
+
+func p9_on_boss_defeated() -> void:
+	ui.banner("镇守妖王伏诛 · 血仇再雪", "深渊传送门已开启 · 靠近后按 F 前往下一层或携宝归山", 2.6)
+	sfx("sfx_win", 0.85)
+	hub_state["max_floor"] = maxi(int(hub_state.get("max_floor", 1)), dungeon_floor + 1)
+	_save()
+
+
+# ---------------------------------------------------------------------------
+# 地牢内 F 交互：宝箱（即时开启掉落，不弹窗） / 圣坛（三选一祝福） / 传送门
+# ---------------------------------------------------------------------------
+func _p9_interact_dungeon() -> void:
+	if dungeon == null or not is_instance_valid(dungeon) or hero == null or state != "playing" or dialog_open:
+		return
+	var it: Dictionary = dungeon.nearest_interactable(hero.position)
+	if it.is_empty():
+		return
+	match str(it["kind"]):
+		"chest":
+			var idx := int(it.get("idx", -1))
+			if idx >= 0 and idx < dungeon.chests.size():
+				var c: Dictionary = dungeon.chests[idx]
+				c["opened"] = true
+				if c.get("node") != null and is_instance_valid(c["node"]):
+					for ch in (c["node"] as Node).get_children():
+						if ch is MeshInstance3D:
+							(ch as MeshInstance3D).modulate = Color(0.65, 0.58, 0.5)
+				var pos: Vector3 = c["pos"]
+				var n_items := 3 if rng.randf() < 0.35 else 2
+				for k in n_items:
+					var ipos := pos + Vector3(rng.randf_range(-1.4, 1.4), 0.0, rng.randf_range(1.0, 2.0))
+					ipos = dungeon.nearest_walkable(ipos, 0.4)
+					dungeon.spawn_item_drop(ipos, P9D.make_item(rng, dungeon_floor + 1, 1 if k == 0 else 0))
+				var bonus_l := 24 + dungeon_floor * 5
+				run_lingshi += bonus_l
+				vfx.ring_pulse(pos, 4.0, Color("ffd24a"), 0.6)
+				vfx.spark(pos + Vector3(0, 1.0, 0), Color("ffd86b"), 24, 7.0, 0.6, 0.3, vfx.spr("sparkle"), true, -2.0)
+				sfx("sfx_treasure", 0.85)
+				ui.banner("暗黑秘宝箱开启", "词缀装备掉落已爆出 · 走近自动拾取 · 灵石 +%d" % bonus_l, 1.8)
+		"shrine":
+			var idx := int(it.get("idx", -1))
+			if idx >= 0 and idx < dungeon.shrines.size():
+				p9_persist_shrine_idx = idx
+				state = "p9_modal"
+				dialog_open = true
+				hero.input_enabled = false
+				hero._vel = Vector3.ZERO
+				hero.click_has = false
+				hero.click_enemy = null
+				ui.show_dialog({
+					"title": "秘法圣坛 · 深渊赐福", "sub": "择一永久本次深入地牢的强化祝福（选完即刻继续战斗）",
+					"accent": Color("52ffd2"),
+					"lines": ["圣坛幽光流转，三道法则之力任你引动一道：",
+						"【血煞金身】气血上限 +18%，立即补满气血，并获得等量护体气盾。",
+						"【神行雷引】8 分钟内攻速与冷却缩减大幅强化，立即刷新全部职业技能冷却。",
+						"【灵海倒灌】法力上限 +35% 且灵能再生翻倍，立即释放一次环绕剑气冲击周围妖群。"],
+					"buttons": [
+						{"id": "shrine_0", "text": "血煞金身（气血与护盾）", "primary": true},
+						{"id": "shrine_1", "text": "神行雷引（急速与刷新冷却）"},
+						{"id": "shrine_2", "text": "灵海倒灌（法力与剑气冲击）"},
+						{"id": "close", "text": "暂不祈祷 · 继续探索"},
+					],
+				})
+		"portal":
+			state = "p9_modal"
+			dialog_open = true
+			hero.input_enabled = false
+			hero._vel = Vector3.ZERO
+			hero.click_has = false
+			hero.click_enemy = null
+			ui.show_dialog({
+				"title": "深渊传送门 · 抉择前路", "sub": "第 %d 层镇守妖王已灭 · 战利品尽数收入行囊" % dungeon_floor,
+				"accent": Color("52ffd2"),
+				"lines": ["通往下一层的光门已经开启，下方妖物更凶残，词缀宝装掉率也更高。",
+					"也可携宝归山，前往天机碑搭配功法、穿戴新装备、再图复仇大计。"],
+				"buttons": [
+					{"id": "dungeon_next", "text": "深入下一层 · 第 %d 层" % (dungeon_floor + 1), "primary": true},
+					{"id": "dungeon_return", "text": "携宝归山"},
+					{"id": "close", "text": "暂留本层搜刮"},
+				],
+			})
+
+
+func p9_dungeon_close_modal() -> void:
+	if state == "p9_modal":
+		state = "playing"
+		dialog_open = false
+		ui.hide_dialog()
+		if hero != null:
+			hero.input_enabled = true
+
+
+func _p9_rune_names_str(runes: Array) -> String:
+	if runes.is_empty():
+		return "空"
+	var out: Array = []
+	for x in runes:
+		out.append(str(P9D.RUNES.get(str(x), {}).get("name", str(x))))
+	return " · ".join(PackedStringArray(out))
+
+
+# ---------------------------------------------------------------------------
+# 山门天机碑：四职业切换、四维加点、功法符文槽（3 枚）、行囊穿戴出售、装备强化
+# ---------------------------------------------------------------------------
+func _open_bd_panel() -> void:
+	_p9_ensure_hub_defaults()
+	var cid := str(hub_state.get("class_id", "sword"))
+	if cid not in P9D.CLASS_ORDER:
+		cid = "sword"
+	hero_skin = cid
+	if hero != null and hero.class_id != cid:
+		hero.apply_skin(cid)
+	if hero != null:
+		hero.class_id = P9D.class_id_of_skin(cid)
+		hero.apply_p9_loadout(hub_state)
+	var bd: Dictionary = P9D.CLASSES[cid]
+	var lingshi := int(hub_state.get("lingshi", 0))
+	var pts := int(hub_state.get("attr_points", 0))
+	var runes: Array = hub_state.get("runes", [])
+	var eq: Dictionary = hub_state.get("eq", {})
+	var bag: Array = hub_state.get("bag", [])
+	var lines: Array = []
+	lines.append("【当前职业】%s —— %s" % [str(bd["name"]), str(bd.get("desc", ""))])
+	lines.append("普攻流派：%s　·　主武器：%s" % [str(bd.get("basic_name", "普攻")), str(bd.get("weapon", "法器"))])
+	if hero != null:
+		lines.append("面板战力：气血 %d ｜ 法力 %d（灵能再生 %.1f/秒）｜ 攻击 %d" % [int(round(hero.hp_max)), int(round(hero.mp_max)), float(hero.mp_regen), int(round(hero.atk_dmg))])
+		lines.append("进阶属性：暴击 %d%% ｜ 暴伤 %d%% ｜ 术伤加成 %d%% ｜ 减伤 %d%% ｜ 吸血 %d%%" % [
+			int(round(hero.crit_rate * 100.0)), int(round(hero.crit_dmg * 100.0)), int(round((hero.spell_mult - 1.0) * 100.0)),
+			int(round(hero.armor_dr * 100.0)), int(round(hero.lifesteal * 100.0))])
+	lines.append("可分配属性点：%d（臂力加攻暴伤 / 灵识加法力术伤 / 体魄加血减伤 / 身法加攻速移速暴击）" % pts)
+	var rune_descs: Array = []
+	for rk in P9D.RUNES.keys():
+		var rd: Dictionary = P9D.RUNES[rk]
+		var tag := "【已装配】" if str(rk) in runes else "　　"
+		rune_descs.append("%s%s：%s" % [tag, str(rd.get("name", rk)), str(rd.get("desc", ""))])
+	lines.append("功法槽（%d/3）：%s" % [runes.size(), _p9_rune_names_str(runes)])
+	for rl in rune_descs:
+		lines.append(rl)
+	lines.append("已穿戴装备（铸剑炉可强化）：")
+	for s in P9D.EQUIP_SLOTS:
+		var it: Dictionary = eq.get(s, {})
+		if it.is_empty():
+			lines.append("  · %s：未穿戴" % str(P9D.EQUIP_SLOT_NAMES.get(s, s)))
+		else:
+			var enh := int(it.get("enh", 0))
+			lines.append("  · %s：%s%s（战力 %d）" % [str(P9D.EQUIP_SLOT_NAMES.get(s, s)), str(it["name"]), (" +%d" % enh) if enh > 0 else "", int(round(P9D.item_power(it)))])
+	lines.append("行囊共 %d 件（当前模式：%s）　库中灵石：%d" % [bag.size(), "出售换灵石" if bag_sell_mode else "穿戴替换", lingshi])
+
+	var btns: Array = []
+	for ckey in P9D.CLASS_ORDER:
+		var cd2: Dictionary = P9D.CLASSES[ckey]
+		var is_cur: bool = str(ckey) == cid
+		btns.append({"id": "class_" + str(ckey), "text": ("当前 · %s" % str(cd2["name"])) if is_cur else ("转职 · %s" % str(cd2["name"])), "primary": is_cur, "disabled": is_cur})
+	btns.append({"id": "attr_str", "text": "臂力 +1（%d）" % pts, "disabled": pts <= 0})
+	btns.append({"id": "attr_int", "text": "灵识 +1（%d）" % pts, "disabled": pts <= 0})
+	btns.append({"id": "attr_con", "text": "体魄 +1（%d）" % pts, "disabled": pts <= 0})
+	btns.append({"id": "attr_agi", "text": "身法 +1（%d）" % pts, "disabled": pts <= 0})
+	for rk in P9D.RUNES.keys():
+		var rd2: Dictionary = P9D.RUNES[rk]
+		var eq_r: bool = str(rk) in runes
+		btns.append({"id": "rune_" + str(rk), "text": ("卸下功法 · %s" % str(rd2.get("name", rk))) if eq_r else ("装配功法 · %s" % str(rd2.get("name", rk))), "primary": false})
+	btns.append({"id": "toggle_bag_mode", "text": ("切换行囊模式：改为穿戴" if bag_sell_mode else "切换行囊模式：改为出售")})
+	var show_n := mini(12, bag.size())
+	for i in show_n:
+		var bi: Dictionary = bag[i]
+		var en_b := int(bi.get("enh", 0))
+		var nm := str(bi.get("name", "装备")) + ("+%d" % en_b if en_b > 0 else "")
+		if bag_sell_mode:
+			btns.append({"id": "sell_%d" % i, "text": "出售 %s（+%d石）" % [nm, P9D.sell_price(bi)]})
+		else:
+			btns.append({"id": "wear_%d" % i, "text": "穿戴 %s" % nm, "primary": i < 2})
+	btns.append({"id": "enh_to_forge", "text": "去铸剑炉强化装备"})
+	btns.append({"id": "close", "text": "整备完毕 · 关闭天机碑", "primary": false})
+	ui.show_dialog({
+		"title": "天机碑 · 赛博修仙功法阁",
+		"sub": "四职业自由转职 · 属性加点 · 功法符文 BD · 词缀装备搭配（战斗中不弹卡，全在山门定乾坤）",
+		"accent": Color("6fe3ff"), "lines": lines, "buttons": btns,
+	})
+	dialog_open = true
+	dialog_mode = "hub"
+
+
+func _p9_handle_dialog(id: String) -> bool:
+	if id.begins_with("class_"):
+		var cid := id.substr(6)
+		if cid in P9D.CLASS_ORDER:
+			hub_state["class_id"] = cid
+			hero_skin = cid
+			if hero != null:
+				hero.apply_skin(cid)
+				hero.class_id = cid
+				hero.apply_p9_loadout(hub_state)
+			_refresh_skin_ui()
+			_save()
+			sfx("sfx_equip", 0.8)
+			if state == "hub":
+				_open_bd_panel()
+		return true
+	if id in ["attr_str", "attr_int", "attr_con", "attr_agi"]:
+		if int(hub_state.get("attr_points", 0)) > 0:
+			hub_state["attr_points"] = int(hub_state["attr_points"]) - 1
+			hub_state[id] = int(hub_state.get(id, 0)) + 1
+			if hero != null:
+				hero.apply_p9_loadout(hub_state)
+			_save()
+			sfx("sfx_levelup", 0.55, 1.15)
+			_open_bd_panel()
+		return true
+	if id.begins_with("rune_") and id.substr(5) in P9D.RUNES:
+		var rk := id.substr(5)
+		var runes: Array = hub_state.get("runes", [])
+		if rk in runes:
+			runes.erase(rk)
+		elif runes.size() < 3:
+			runes.append(rk)
+		else:
+			vfx.float_text(hero.position + Vector3(0, 2.2, 0), "功法槽已满（3 枚）· 请先卸下一枚", Color("ff9d7a"), 0.95)
+			sfx("sfx_ui", 0.6, 0.8)
+		hub_state["runes"] = runes
+		if hero != null:
+			hero.apply_p9_loadout(hub_state)
+		_save()
+		_open_bd_panel()
+		return true
+	if id == "toggle_bag_mode":
+		bag_sell_mode = not bag_sell_mode
+		_open_bd_panel()
+		return true
+	if id.begins_with("wear_"):
+		var idx := int(id.substr(5))
+		var bag: Array = hub_state.get("bag", [])
+		var eq: Dictionary = hub_state.get("eq", {})
+		if idx >= 0 and idx < bag.size():
+			var it: Dictionary = bag[idx]
+			var slot := str(it.get("slot", "ring"))
+			bag.remove_at(idx)
+			var old: Dictionary = eq.get(slot, {})
+			eq[slot] = it
+			if not old.is_empty():
+				bag.append(old)
+			hub_state["bag"] = bag
+			hub_state["eq"] = eq
+			if hero != null:
+				hero.apply_p9_loadout(hub_state)
+			_save()
+			sfx("sfx_equip", 0.8)
+			_open_bd_panel()
+		return true
+	if id.begins_with("sell_"):
+		var idx := int(id.substr(5))
+		var bag: Array = hub_state.get("bag", [])
+		if idx >= 0 and idx < bag.size():
+			var it: Dictionary = bag[idx]
+			var gain := P9D.sell_price(it)
+			bag.remove_at(idx)
+			hub_state["lingshi"] = int(hub_state.get("lingshi", 0)) + gain
+			hub_state["bag"] = bag
+			_save()
+			sfx("sfx_coins", 0.8)
+			_open_bd_panel()
+		return true
+	if id.begins_with("enh_"):
+		var slot := id.substr(4)
+		var eq: Dictionary = hub_state.get("eq", {})
+		var it: Dictionary = eq.get(slot, {})
+		if not it.is_empty():
+			var cost := P9D.enhance_cost(it)
+			if int(hub_state.get("lingshi", 0)) >= cost:
+				hub_state["lingshi"] = int(hub_state["lingshi"]) - cost
+				it["enh"] = int(it.get("enh", 0)) + 1
+				eq[slot] = it
+				hub_state["eq"] = eq
+				if hero != null:
+					hero.apply_p9_loadout(hub_state)
+				_save()
+				sfx("sfx_forge", 0.85)
+				ui.banner("装备强化成功", "%s 强化至 +%d" % [str(it["name"]), int(it["enh"])], 1.3)
+				_open_forge()
+		return true
+	if id == "enh_to_forge":
+		dialog_open = false
+		ui.hide_dialog()
+		_open_forge()
+		return true
+	if id.begins_with("p9_biome_"):
+		hub_state["sel_biome"] = clampi(int(id.substr(9)), 0, 3)
+		_save()
+		_open_portal()
+		return true
+	if id == "p9_enter_dungeon":
+		var sel_b := clampi(int(hub_state.get("sel_biome", 0)), 0, 3)
+		var start_floors := [1, 3, 6, 9]
+		dialog_open = false
+		ui.hide_dialog()
+		start_dungeon(int(start_floors[sel_b]), str(P9D.BIOME_ORDER[sel_b]))
+		return true
+	if id == "dungeon_next":
+		var next_b := str(P9D.BIOME_ORDER[dungeon_floor % P9D.BIOME_ORDER.size()])
+		p9_dungeon_close_modal()
+		start_dungeon(dungeon_floor + 1, next_b, true)
+		return true
+	if id == "dungeon_return":
+		p9_dungeon_close_modal()
+		_p9_unbank_run_lingshi()
+		_enter_hub()
+		_save()
+		return true
+	if id in ["shrine_0", "shrine_1", "shrine_2"]:
+		if dungeon != null and is_instance_valid(dungeon) and p9_persist_shrine_idx >= 0 and p9_persist_shrine_idx < dungeon.shrines.size():
+			var sh: Dictionary = dungeon.shrines[p9_persist_shrine_idx]
+			sh["used"] = true
+			if sh.get("crystal") != null and is_instance_valid(sh["crystal"]):
+				(sh["crystal"] as Node3D).visible = false
+		if hero != null:
+			if id == "shrine_0":
+				hero.hp_max = round(hero.hp_max * 1.18)
+				hero.heal_hp(hero.hp_max)
+				hero.shield_max = maxf(hero.shield_max, hero.hp_max * 0.22)
+				hero.shield = hero.shield_max
+			elif id == "shrine_1":
+				hero.cdr = clampf(hero.cdr + 0.22, 0.0, 0.62)
+				hero.atk_interval_mult *= 0.78
+				hero.class_cd = [0.0, 0.0, 0.0, 0.0]
+			elif id == "shrine_2":
+				hero.mp_max = round(hero.mp_max * 1.35)
+				hero.mp = hero.mp_max
+				hero.mp_regen *= 2.0
+				p9_spawn_orbit_swords(hero.position, 8, Color("52ffd2"), 6.0, 3.0)
+				area_damage(hero.position, 6.5, hero.skill_dmg(2.2), {"color": Color("52ffd2"), "knock": 8.0, "kind": "shrine"})
+			vfx.ring_pulse(hero.position, 5.0, Color("52ffd2"), 0.7)
+			sfx("sfx_levelup", 0.85)
+		p9_dungeon_close_modal()
+		return true
+	return false

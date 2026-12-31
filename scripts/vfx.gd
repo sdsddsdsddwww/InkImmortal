@@ -26,7 +26,7 @@ func spr(name: String) -> String:
 # Flipbook sprite (8x8 frames of 128px, 64 frames total)
 # ---------------------------------------------------------------------------
 func flip(idx: int, pos: Vector3, size: float = 2.4, additive: bool = true, tint: Color = Color.WHITE, fps: float = 36.0, life_scale: float = 1.0) -> void:
-	var path: String = FLIP_DIR % idx
+	var path: String = FLIP_DIR % clampi(idx, 1, 14)
 	var s := Sprite3D.new()
 	s.texture = FxUtil.tex(path)
 	s.hframes = 8

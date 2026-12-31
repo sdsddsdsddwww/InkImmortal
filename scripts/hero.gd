@@ -10,15 +10,51 @@ signal died
 
 const HERO_SCENE := preload("res://assets/models/hero_ml.glb")
 ## 主角皮肤表：yunyi = 青云剑宗遗孤·云逸（墨衣剑修）；yanzhao = 《九泉引灯录》执灯人·晏昭（WorkBuddy 设定图 → Blender 建模）
+const P9D = preload("res://scripts/p9_data.gd")
 const HERO_SCENES := {
 	"yunyi": "res://assets/models/hero_ml.glb",
 	"yanzhao": "res://assets/models/hero_ml_yz.glb",
+	"sword": "res://assets/models/cyber_sword.glb",
+	"mage": "res://assets/models/cyber_mage.glb",
+	"ferry": "res://assets/models/cyber_ferry.glb",
+	"warrior": "res://assets/models/cyber_warrior.glb",
 }
 const SKIN_INFO := {
 	"yunyi": {"name": "云逸 · 暗夜剑修", "desc": "手绘设定 → Blender 写实建模 · 20 骨骼 · 18 段动作"},
 	"yanzhao": {"name": "晏昭 · 执灯人", "desc": "《九泉引灯录》设定图 → Blender 建模 · 乌纱高冠 · 腰悬青灯 · 米白朱边道袍"},
+	"sword": {"name": "剑仙 · 青冥剑修", "desc": "赛博斗笠 · 高频光刃 · 浮游剑群"},
+	"mage": {"name": "法师 · 秘法执政官", "desc": "尖顶兜帽 · 紫晶法杖 · 符文法环"},
+	"ferry": {"name": "灵魂摆渡人 · 引灯使", "desc": "冥帽垂符 · 引魂灯笼与幽绿巨镰"},
+	"warrior": {"name": "武士 · 赤刃修罗将", "desc": "鬼面兜鍪 · 热能野太刀 · 推进器"},
 }
 var skin := "yunyi"
+
+# ---- P9 四职业 BD / 法力 MP / 点击移动攻击 ----
+var class_id := "legacy"
+var mp := 105.0
+var mp_max := 105.0
+var mp_regen := 5.5
+var cdr := 0.0
+var armor_dr := 0.0
+var lifesteal := 0.0
+var kill_heal := 0.0
+var proj_bonus := 0
+var spell_mult := 1.0
+var dmg_taken_extra := 0.0
+var atk_interval_mult := 1.0
+var class_cd: Array = [0.0, 0.0, 0.0, 0.0]
+var buff_t := 0.0
+var spin_t := 0.0
+var spin_tick_t := 0.0
+var shrine_cdr_t := 0.0
+var click_dest := Vector3.ZERO
+var click_has := false
+var click_enemy: Node = null
+var _click_stuck_t := 0.0
+var _click_last_d := 0.0
+var _pos_pre_move := Vector3.ZERO
+var _basic_step := 0
+var _p9_runes: Array = []
 const SWORD_SCENE := preload("res://assets/models/sword.glb")
 const BOUND := 13.2
 const HUB_BOUND := 14.4
@@ -190,8 +226,10 @@ func setup(m: Node) -> void:
 ## 换肤（标题界面「换装」按钮 / 存档读取）：释放旧模型，按皮肤重建模型引用并续播当前动作
 func apply_skin(skin_name: String) -> void:
 	if not HERO_SCENES.has(skin_name):
-		skin_name = "yunyi"
+		skin_name = "sword"
+	class_id = P9D.class_id_of_skin(skin_name)
 	if skin_name == skin and model != null:
+		_sync_class_weapon()
 		return
 	skin = skin_name
 	var keep_anim := cur_anim
@@ -236,6 +274,7 @@ func _attach_model(skin_name: String) -> void:
 			_hilt_local = rest_inv * Vector3(-0.21, 0.80, 0.03)
 	_setup_cloth(skin_name)
 	_set_sword_in_hand(false)
+	_sync_class_weapon()
 	if anim != null:
 		for nm in ["Idle", "Walk", "Run", "Meditate", "U_Spell_Idle", "U_Lantern_Idle", "U_IdleArms"]:
 			if anim.has_animation(nm):
@@ -249,7 +288,33 @@ func hide_hand_sword() -> void:
 	_set_sword_in_hand(false)
 
 
+func _sync_class_weapon() -> void:
+	if class_id in ["mage", "ferry"]:
+		_sword_in_hand = false
+		if sword_mesh != null and is_instance_valid(sword_mesh):
+			sword_mesh.visible = false
+		if sheath_mesh != null and is_instance_valid(sheath_mesh):
+			sheath_mesh.visible = true
+	elif class_id in ["sword", "warrior"]:
+		_sword_in_hand = true
+		if sword_mesh != null and is_instance_valid(sword_mesh):
+			sword_mesh.visible = true
+		if sheath_mesh != null and is_instance_valid(sheath_mesh):
+			sheath_mesh.visible = false
+	else:
+		_set_sword_in_hand(false)
+
+
 func _set_sword_in_hand(on: bool) -> void:
+	if class_id in ["mage", "ferry"]:
+		_sword_in_hand = false
+		if sword_mesh != null and is_instance_valid(sword_mesh):
+			sword_mesh.visible = false
+		if sheath_mesh != null and is_instance_valid(sheath_mesh):
+			sheath_mesh.visible = true
+		return
+	if class_id in ["sword", "warrior"]:
+		on = true
 	_sword_in_hand = on
 	if sword_mesh != null and is_instance_valid(sword_mesh):
 		sword_mesh.visible = on
@@ -258,6 +323,7 @@ func _set_sword_in_hand(on: bool) -> void:
 
 
 func reset_run() -> void:
+	class_id = P9D.class_id_of_skin(skin)
 	_vel = Vector3.ZERO
 	_vel_prev = Vector3.ZERO
 	_lean_p = 0.0
@@ -357,6 +423,18 @@ func reset_run() -> void:
 	# 山门积累：修炼境界 + 装备强化（持久成长）
 	if main != null:
 		apply_persistent(main.hub_state)
+	if class_id != "legacy":
+		class_cd = [0.0, 0.0, 0.0, 0.0]
+		buff_t = 0.0
+		spin_t = 0.0
+		shrine_cdr_t = 0.0
+		click_has = false
+		click_enemy = null
+		_basic_step = 0
+		_sync_class_weapon()
+		mp = mp_max
+		if model != null:
+			model.rotation = Vector3.ZERO
 	if anim != null:
 		_anim_speed = 1.0
 		anim.speed_scale = 1.0
@@ -465,7 +543,7 @@ func realm() -> String:
 
 
 func mult() -> float:
-	return dmg_mult * (1.0 + 0.03 * float(kill_stacks))
+	return dmg_mult * (1.0 + 0.03 * float(kill_stacks)) * buff_atk_mult_val()
 
 
 static func xp_next_for(lv: int) -> float:
@@ -525,11 +603,21 @@ func tick(dt: float) -> void:
 		if sword_draw_pending <= 0.0:
 			_on_sword_drawn()
 
+	if class_id != "legacy":
+		_p9_tick_timers(dt)
 	var mv := Vector3.ZERO
 	if input_enabled:
-		mv = _move_input_world()
-		_update_move_facing(mv, dt)
-		_try_input(mv)
+		if class_id != "legacy":
+			mv = _p9_move_vector(dt)
+			_p9_update_facing(mv, dt)
+			_try_input(mv)
+		else:
+			mv = _move_input_world()
+			_update_move_facing(mv, dt)
+			_try_input(mv)
+	if spin_t > 0.0:
+		mv *= 0.55
+	_pos_pre_move = position
 
 	# 移动：加减速速度矢量（不是贴图平移）—— 起步蹬地加速、松键滑步刹停、出招时刹步有重量
 	if dash_active > 0.0:
@@ -561,10 +649,13 @@ func tick(dt: float) -> void:
 			position += _vel * dt
 		is_moving = _vel.length() > 0.55
 
-	var flat := Vector3(position.x, 0.0, position.z)
-	if flat.length() > BOUND:
-		flat = flat.normalized() * BOUND
-	position = Vector3(flat.x, 0.0, flat.z)
+	if main != null and bool(main.get("dungeon_active")) and main.dungeon != null:
+		position = main.dungeon.resolve_move(_pos_pre_move, position, 0.42)
+	else:
+		var flat := Vector3(position.x, 0.0, position.z)
+		if flat.length() > BOUND:
+			flat = flat.normalized() * BOUND
+		position = Vector3(flat.x, 0.0, flat.z)
 
 	var target_yaw := atan2(face_dir.x, face_dir.z)
 	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(1.0 - exp(-20.0 * dt), 0.0, 1.0))
@@ -577,7 +668,10 @@ func tick(dt: float) -> void:
 			_cast_meteor()
 			meteor_t = meteor_every
 	_tick_trail(dt)
-	_update_anim()
+	if class_id != "legacy":
+		_p9_update_anim()
+	else:
+		_update_anim()
 	_tick_steps(dt)
 	_tick_cloth(dt)
 	_weight_shift(dt)
@@ -625,6 +719,10 @@ func _setup_cloth(skin_name: String) -> void:
 	if skin_name == "yanzhao":
 		c_root = Color(0.40, 0.08, 0.06)
 		c_tip = Color(0.96, 0.38, 0.16)
+	if skin_name in P9D.CLASSES:
+		var cc := Color(str(P9D.CLASSES[skin_name]["color"]))
+		c_root = cc.darkened(0.42)
+		c_tip = cc.lightened(0.2)
 	if cloth.is_empty():
 		for i in 2:
 			var rb := ClothRibbon.new()
@@ -765,6 +863,8 @@ func _tick_hub(dt: float) -> void:
 	var mv := Vector3.ZERO
 	if input_enabled and not meditating:
 		mv = _move_input_world()
+		if class_id != "legacy":
+			mv = _p9_hub_move(mv)
 	# 山门闲逛：同样走加减速模型（起步 → 快步 → 收步），脚速与地面速度同步
 	var desired := mv * HUB_WALK_SPEED
 	var rate := ACCEL if mv.length() > 0.08 else DECEL
@@ -947,6 +1047,9 @@ func _push_lunge(dist: float, dur: float) -> void:
 
 
 func _try_input(_mv: Vector3) -> void:
+	if class_id != "legacy":
+		_p9_try_input(_mv)
+		return
 	if Input.is_action_pressed("attack"):
 		if atk_t <= 0.0 and action_lock <= 0.02:
 			_cast_slash()
@@ -1312,6 +1415,9 @@ func _tick_swords(dt: float) -> void:
 
 
 func _cast_dash(mv: Vector3) -> void:
+	if class_id != "legacy":
+		_p9_dash(mv)
+		return
 	dash_t = dash_cd
 	var dd := mv if mv.length() > 0.15 else face_dir
 	dash_dir = dd.normalized()
@@ -1447,6 +1553,8 @@ func take_damage(amount: float, _from_pos: Vector3 = Vector3.ZERO) -> void:
 	if dead:
 		return
 	var total := amount * dmg_taken_mult
+	if class_id != "legacy":
+		total *= (1.0 - clampf(armor_dr + (0.16 if buff_t > 0.0 else 0.0) - dmg_taken_extra, 0.0, 0.75))
 	if shield > 0.0:
 		var s := minf(shield, total)
 		shield -= s
@@ -1626,3 +1734,816 @@ func _update_anim() -> void:
 			anim.speed_scale = sp
 
 
+
+
+# ===========================================================================
+# P9 四职业技能、属性 BD、点击移动与追击普攻（追加模块）
+# ===========================================================================
+func apply_p9_loadout(hs: Dictionary) -> void:
+	if class_id == "legacy":
+		return
+	var bd: Dictionary = P9D.CLASSES.get(class_id, P9D.CLASSES["sword"])
+	var base: Dictionary = bd["base"]
+	hp_max = float(base["hp"])
+	hp = hp_max
+	mp_max = float(base["mp"])
+	mp = mp_max
+	mp_regen = float(base["mr"])
+	move_speed = float(base["speed"])
+	atk_dmg = float(base["atk"])
+	qi_mult = 1.0
+	thunder_dmg = 16.0
+	crit_rate = float(base["crit"])
+	cdr = 0.0
+	armor_dr = float(base["dr"])
+	lifesteal = float(base["ls"])
+	kill_heal = 0.0
+	proj_bonus = 0
+	spell_mult = 1.0
+	dmg_taken_extra = 0.0
+	atk_interval_mult = 1.0
+	crit_dmg = float(base["crit_dmg"])
+	var saved_shield_max := shield_max
+	apply_persistent(hs)
+	shield_max = maxf(shield_max, saved_shield_max)
+
+	var a_str := int(hs.get("attr_str", 0))
+	var a_int := int(hs.get("attr_int", 0))
+	var a_con := int(hs.get("attr_con", 0))
+	var a_agi := int(hs.get("attr_agi", 0))
+	var item_atk := 0.0
+	var item_hp := 0.0
+	var item_mp := 0.0
+	var item_crit := 0.0
+	var item_cdmg := 0.0
+	var item_cdr := 0.0
+	var item_ls := 0.0
+	var item_dr := 0.0
+	var item_mr := 0.0
+	var item_spd := 0.0
+	var item_dmg := 0.0
+	var eq: Dictionary = hs.get("eq", {})
+	for s_key in P9D.EQUIP_SLOTS:
+		var it: Dictionary = eq.get(s_key, {})
+		if it.is_empty():
+			continue
+		for af in P9D.item_affixes_scaled(it):
+			var ak := str(af["key"])
+			var av := float(af["val"])
+			match ak:
+				"atk_flat": item_atk += av
+				"hp_flat": item_hp += av
+				"mp_flat": item_mp += av
+				"crit_pct": item_crit += av
+				"cdmg_pct": item_cdmg += av
+				"cdr_pct": item_cdr += av
+				"ls_pct": item_ls += av
+				"dr_pct": item_dr += av
+				"mr_flat": item_mr += av
+				"spd_pct": item_spd += av
+				"dmg_pct": item_dmg += av
+
+	var runes: Array = hs.get("runes", [])
+	_p9_runes = runes.duplicate()
+	var r_cdr := 0.0
+	var r_dash_cd := 1.0
+	for rn in runes:
+		match str(rn):
+			"crit_edge":
+				item_crit += 0.12
+				item_cdmg += 0.45
+			"arcane_flow":
+				item_mp += 45.0
+				item_mr += 4.0
+				r_cdr += 0.18
+			"blood_pact":
+				item_ls += 0.045
+				kill_heal += 7.0
+				item_hp += 30.0
+			"storm_echo":
+				proj_bonus += 1
+				item_dmg += 0.12
+			"iron_body":
+				item_dr += 0.18
+				shield_max += 40.0
+			"swift_thunder":
+				item_spd += 0.14
+				atk_interval_mult *= 0.84
+				r_dash_cd = 0.7
+
+	cdr = clampf(item_cdr + r_cdr, 0.0, 0.5)
+	armor_dr = clampf(armor_dr + item_dr + float(a_con) * 0.008, 0.0, 0.6)
+	lifesteal = clampf(lifesteal + item_ls, 0.0, 0.35)
+	crit_rate = clampf(crit_rate + item_crit + float(a_agi) * 0.012, 0.05, 0.85)
+	crit_dmg += item_cdmg + float(a_str) * 0.012
+	mp_max += item_mp + float(a_int) * 5.0
+	mp = clampf(mp, 1.0, mp_max)
+	mp_regen += item_mr + float(a_int) * 0.15
+	hp_max += item_hp + float(a_con) * 14.0
+	hp = hp_max
+	shield = maxf(shield, minf(shield_max, 40.0)) if "iron_body" in runes else shield
+	move_speed = minf(7.2, move_speed * (1.0 + item_spd + float(a_agi) * 0.01))
+	spell_mult = 1.0 + float(a_int) * 0.04
+	atk_interval_mult *= maxf(0.65, 1.0 - float(a_agi) * 0.012)
+	atk_dmg = (atk_dmg + item_atk + float(a_str) * 3.0) * (1.0 + item_dmg + float(a_str) * 0.008)
+	dash_cd = 0.95 * r_dash_cd
+
+
+func skill_dmg(pct: float) -> float:
+	return atk_dmg * pct * spell_mult * mult()
+
+
+func buff_atk_mult_val() -> float:
+	return 1.35 if buff_t > 0.0 else 1.0
+
+
+func _p9_tick_timers(dt: float) -> void:
+	for i in 4:
+		class_cd[i] = maxf(0.0, float(class_cd[i]) - dt)
+	thunder_t = float(class_cd[0])
+	swords_t = float(class_cd[1])
+	heavy_t = float(class_cd[3])
+	var m_reg := mp_regen + (4.0 if shrine_cdr_t > 0.0 else 0.0)
+	mp = minf(mp_max, mp + m_reg * dt)
+	if buff_t > 0.0:
+		buff_t = maxf(0.0, buff_t - dt)
+	if shrine_cdr_t > 0.0:
+		shrine_cdr_t = maxf(0.0, shrine_cdr_t - dt)
+	if spin_t > 0.0:
+		spin_t = maxf(0.0, spin_t - dt)
+		if model != null:
+			model.rotation.y += dt * 15.0
+		spin_tick_t -= dt
+		if spin_tick_t <= 0.0 and main != null and str(main.state) == "playing":
+			spin_tick_t = 0.27
+			var col := Color("ff4a32")
+			main.vfx.ring_pulse(position, 3.9, Color(col.r, col.g, col.b, 0.78), 0.26)
+			main.p9_spawn_arc_slash(position, face_dir, col, 3.6, 1.0, 1)
+			main.area_damage(position, 3.8, skill_dmg(0.78), {"kind": "spin", "hit_vfx": "slash", "color": col, "knock": 5.5})
+			main.damage_dungeon_breakables(position, 3.8, skill_dmg(0.78))
+			main.sfx("sfx_cyber_sword", 0.5, randf_range(1.15, 1.3))
+		if spin_t <= 0.0 and model != null:
+			model.rotation.y = 0.0
+
+
+func _p9_try_input(_mv: Vector3) -> void:
+	if dead or not input_enabled:
+		return
+	if Input.is_action_just_pressed("attack") and not _is_mouse_over_ui():
+		var hover_now: Node = main.p9_enemy_near_point(main.aim_point, 1.45)
+		var near_now: Node = main._nearest_enemy_to(position, _basic_range() + 1.4)
+		if hover_now != null or near_now != null:
+			buffer_atk = 0.25
+	if atk_t <= 0.0 and action_lock <= 0.02:
+		var want_atk := false
+		if buffer_atk > 0.0:
+			want_atk = true
+		elif Input.is_action_pressed("attack") and not bool(main.dialog_open):
+			var near_e = main._nearest_enemy_to(position, _basic_range())
+			if click_enemy != null or near_e != null:
+				want_atk = true
+		elif click_enemy != null and is_instance_valid(click_enemy) and not click_enemy.dead:
+			if position.distance_to(click_enemy.position) <= _basic_range():
+				want_atk = true
+		if want_atk:
+			_p9_basic_attack()
+
+	if Input.is_action_just_pressed("skill_thunder"):
+		cast_class_skill(0)
+	elif Input.is_action_just_pressed("skill_swords"):
+		cast_class_skill(1)
+	elif Input.is_action_just_pressed("sword_draw"):
+		cast_class_skill(2)
+	elif Input.is_action_just_pressed("heavy_strike"):
+		cast_class_skill(3)
+	elif Input.is_action_just_pressed("dash") and dash_t <= 0.0:
+		_cast_dash(_mv)
+	elif Input.is_action_just_pressed("parry") and parry_t <= 0.0:
+		_cast_parry()
+
+
+func _basic_range() -> float:
+	if class_id in P9D.CLASSES:
+		return float(P9D.CLASSES[class_id]["basic_range"])
+	return 2.6
+
+
+func _p9_basic_attack() -> void:
+	buffer_atk = 0.0
+	var step := _basic_step % 3
+	_basic_step += 1
+	var face_to := _aim_dir()
+	if click_enemy != null and is_instance_valid(click_enemy) and not click_enemy.dead and position.distance_to(click_enemy.position) <= _basic_range() + 0.6:
+		var to_e: Vector3 = click_enemy.position - position
+		to_e.y = 0.0
+		if to_e.length_squared() > 0.01:
+			face_to = to_e.normalized()
+	elif click_enemy == null:
+		_soft_aim(5.5, 52.0)
+		face_to = _aim_dir()
+	face_dir = face_to
+	invuln_t = maxf(invuln_t, 0.2)
+
+	if class_id == "sword":
+		var clips := ["Attack1", "Attack2", "Attack3"]
+		var delays := [0.60, 0.55, 0.64]
+		var locks := [0.80, 0.76, 0.96]
+		var atks := [1.12, 1.06, 1.26]
+		play_action(clips[step], locks[step] * atk_interval_mult, 1.0)
+		lunge_t = 0.18
+		lunge_dir = face_to
+		lunge_speed = _closing_step(1.9, 0.95) / lunge_t
+		main.sfx("sfx_cyber_sword", 0.72, 0.94 + step * 0.08)
+		main.schedule(delays[step] * atk_interval_mult, _p9_sword_hit.bind(step, face_to, atk_interval_mult))
+	elif class_id == "warrior":
+		var clips2 := ["Attack1", "Attack2", "Heavy"]
+		var delays2 := [0.60, 0.58, 0.73]
+		var locks2 := [0.88, 0.86, 1.16]
+		var atks2 := [1.14, 1.12, 1.45]
+		play_action(clips2[step], locks2[step] * atk_interval_mult, 1.0)
+		lunge_t = 0.20
+		lunge_dir = face_to
+		lunge_speed = _closing_step(2.0, 0.95) / lunge_t
+		main.sfx("sfx_cyber_sword", 0.85, 0.82 + step * 0.06)
+		main.schedule(delays2[step] * atk_interval_mult, _p9_warrior_hit.bind(step, face_to))
+	elif class_id == "mage":
+		var clips3 := ["Attack1", "Attack2", "Attack1"]
+		var delays3 := [0.50, 0.53, 0.50]
+		play_action(clips3[step], (0.62 + step * 0.02) * atk_interval_mult, 1.0)
+		_mp_gain(2.5)
+		main.sfx("sfx_magic_bolt", 0.62, 1.05 + step * 0.07)
+		main.schedule(delays3[step] * atk_interval_mult, _p9_mage_bolt.bind(face_to))
+	elif class_id == "ferry":
+		var clips4 := ["Attack1", "Attack2", "Attack3"]
+		var delays4 := [0.50, 0.53, 0.65]
+		play_action(clips4[step], [0.68, 0.70, 0.86][step] * atk_interval_mult, 1.0)
+		main.sfx("sfx_chain", 0.55, 0.95 + step * 0.08)
+		main.schedule(delays4[step] * atk_interval_mult, _p9_ferry_cleave.bind(step, face_to))
+
+
+func _p9_sword_hit(step: int, dir: Vector3, _rate: float = 1.0) -> void:
+	if dead or str(main.state) != "playing":
+		return
+	var col := Color(0.25, 0.92, 1.0)
+	main.p9_spawn_arc_slash(position, dir, col, 3.3, 1.0 if step < 2 else 1.28, 1)
+	main.vfx.slash_arc(position, dir, 3.25, 105.0 if step < 2 else 150.0, Color(col.r, col.g, col.b, 0.88))
+	if main.gh != null:
+		main.gh.slash(position + Vector3(0, 1.1, 0), dir, 2.8, 115.0 if step < 2 else 150.0, -14.0 if step == 0 else 16.0, col, 0.30, step == 1, step == 2)
+	var base: float = atk_dmg * float([1.0, 1.12, 1.42][step]) * mult()
+	var n: int = int(main.melee_arc(position, dir, 3.3, 112.0 if step < 2 else 148.0, base, {
+		"kind": "sword_p9", "hit_vfx": "slash", "color": col, "big": step == 2, "knock": 8.0 if step == 2 else 5.0,
+	}))
+	var qi_dir := dir.rotated(Vector3.UP, deg_to_rad(-6.0 if step % 2 == 0 else 6.0))
+	main.p9_spawn_proj(position + Vector3(0, 1.1, 0) + dir * 0.6, qi_dir, {
+		"speed": 21.0, "life": 0.85, "dmg": base * (0.55 if step < 2 else 0.85), "pierce": 3, "size": 0.95, "kind": "sword", "color": col,
+	})
+	main.damage_dungeon_breakables(position, 3.3, base)
+	_mp_gain(3.5)
+	if n > 0:
+		_on_hit_feedback(n, col, step == 2)
+
+
+func _p9_warrior_hit(step: int, dir: Vector3) -> void:
+	if dead or str(main.state) != "playing":
+		return
+	var col := Color(1.0, 0.36, 0.18)
+	main.p9_spawn_arc_slash(position, dir, col, 3.6, 1.35 if step < 2 else 1.6, 2)
+	main.vfx.slash_arc(position, dir, 3.5, 125.0 if step < 2 else 170.0, Color(1.0, 0.45, 0.2, 0.92))
+	if main.gh != null:
+		main.gh.slash(position + Vector3(0, 1.05, 0), dir, 3.2, 135.0 if step < 2 else 165.0, 18.0, col, 0.32, step == 1, step == 2)
+	var base: float = atk_dmg * float([1.1, 1.2, 1.75][step]) * mult()
+	var n: int = int(main.melee_arc(position, dir, 3.45, 130.0 if step < 2 else 175.0, base, {
+		"kind": "warrior_p9", "hit_vfx": "slash", "color": col, "big": step == 2, "knock": 11.0 if step == 2 else 7.0,
+	}))
+	main.damage_dungeon_breakables(position, 3.45, base)
+	if step == 2:
+		main.vfx.ring_pulse(position + dir * 1.2, 4.4, Color(1.0, 0.42, 0.15, 0.9), 0.4)
+		main.vfx.boss_slam(position + dir * 1.4, 2.6)
+		main.shake(0.38)
+		main.sfx("sfx_boss_slam", 0.6, 1.12)
+	_mp_gain(4.0)
+	if n > 0:
+		_on_hit_feedback(n, col, step == 2)
+
+
+func _p9_mage_bolt(dir: Vector3) -> void:
+	if dead or str(main.state) != "playing":
+		return
+	var col := Color(0.72, 0.44, 1.0)
+	var base := skill_dmg(1.22)
+	var cnt := 1 + proj_bonus
+	for i in cnt:
+		var spread := (float(i) - float(cnt - 1) * 0.5) * 9.0
+		var d2 := dir.rotated(Vector3.UP, deg_to_rad(spread))
+		var homing := 3.8 if (click_enemy != null and is_instance_valid(click_enemy) and not click_enemy.dead) else 1.6
+		main.p9_spawn_proj(position + Vector3(0, 1.32, 0) + d2 * 0.55, d2, {
+			"speed": 25.0, "life": 1.25, "dmg": base, "pierce": 0, "radius": 0.55, "size": 1.05, "kind": "orb", "homing": homing, "color": col,
+		})
+	main.vfx.spark(position + Vector3(0, 1.3, 0) + dir * 0.8, col, 8, 4.5, 0.22, 0.2, main.vfx.spr("star"), true, -1.0)
+
+
+func _p9_ferry_cleave(step: int, dir: Vector3) -> void:
+	if dead or str(main.state) != "playing":
+		return
+	var col := Color(0.2, 0.96, 0.64)
+	main.p9_spawn_arc_slash(position, dir, col, 3.6, 1.2, 3)
+	main.vfx.slash_arc(position, dir, 3.6, 125.0 if step < 2 else 150.0, Color(0.2, 0.96, 0.64, 0.88))
+	var base := skill_dmg(1.1 if step < 2 else 1.45)
+	var n: int = int(main.melee_arc(position, dir, 3.7, 130.0 if step < 2 else 155.0, base, {
+		"kind": "ferry_p9", "hit_vfx": "slash", "color": col, "knock": 5.0,
+	}))
+	main.damage_dungeon_breakables(position, 3.7, base)
+	for e in main.enemies:
+		if is_instance_valid(e) and not e.dead and not e.is_boss:
+			var to_h: Vector3 = position - e.position
+			to_h.y = 0.0
+			if to_h.length() < 3.8 and to_h.length() > 0.4:
+				var pull_p: Vector3 = e.position + to_h.normalized() * 0.28
+				if main.dungeon != null and bool(main.dungeon_active):
+					e.position = main.dungeon.resolve_move(e.position, pull_p, e.radius * 0.35)
+	_mp_gain(5.0)
+	if n > 0:
+		heal_hp(2.5 * float(n) + lifesteal * base * float(n) * 0.5)
+		_on_hit_feedback(n, col, step == 2)
+
+
+func _on_hit_feedback(n: int, col: Color, big: bool) -> void:
+	if main.gh != null:
+		main.vfx.impact(position + face_dir * 1.8 + Vector3(0, 1.1, 0), face_dir, col, big)
+	main.sfx("sfx_steel_clash" if big else "sfx_hit_impact", 0.6 if big else 0.42, 1.05)
+
+
+func _mp_gain(v: float) -> void:
+	mp = minf(mp_max, mp + v)
+
+
+func heal_hp(v: float) -> void:
+	if dead or v <= 0.0:
+		return
+	var before := hp
+	hp = minf(hp_max, hp + v)
+	if hp - before >= 5.0 and main != null and str(main.state) == "playing":
+		main.vfx.float_text(position + Vector3(0, 2.2, 0), "+%d" % int(round(hp - before)), Color("5dff9e"), 0.75)
+
+
+func cast_class_skill(slot: int) -> bool:
+	if dead or class_id == "legacy" or not (class_id in P9D.CLASSES):
+		return false
+	if str(main.state) != "playing" or slot < 0 or slot >= 4:
+		return false
+	var defs: Array = P9D.CLASSES[class_id]["skills"]
+	var sk: Dictionary = defs[slot]
+	var cd_need: float = float(sk["cd"]) * maxf(0.45, 1.0 - cdr - (0.12 if shrine_cdr_t > 0.0 else 0.0))
+	var mp_need: float = float(sk["mp"])
+	if float(class_cd[slot]) > 0.02:
+		return false
+	if mp < mp_need:
+		main.vfx.float_text(position + Vector3(0, 2.1, 0), "法力不足", Color("6fb8ff"), 0.8)
+		main.sfx("sfx_wood_deny", 0.35, 1.4)
+		return false
+	mp -= mp_need
+	class_cd[slot] = cd_need
+	thunder_t = float(class_cd[0])
+	swords_t = float(class_cd[1])
+	heavy_t = float(class_cd[3])
+	var col := Color(str(sk["color"]))
+	var dir := _aim_dir()
+	if click_enemy != null and is_instance_valid(click_enemy) and not click_enemy.dead:
+		var te: Vector3 = click_enemy.position - position
+		te.y = 0.0
+		if te.length_squared() > 0.01:
+			dir = te.normalized()
+	face_dir = dir
+	invuln_t = maxf(invuln_t, 0.35)
+	play_action(str(sk["anim"]), float(sk["lock"]), 1.0, true)
+	var tpos: Vector3 = main.aim_point
+	tpos.y = 0.0
+	var dist_to := Vector2(tpos.x - position.x, tpos.z - position.z).length()
+	if dist_to > 11.5:
+		var dvec := tpos - position
+		dvec.y = 0.0
+		if dvec.length_squared() > 0.01:
+			tpos = position + dvec.normalized() * 11.5
+	if main.dungeon != null and bool(main.dungeon_active):
+		tpos = main.dungeon.nearest_walkable(tpos, 0.6)
+	match class_id:
+		"sword":
+			_skill_sword(slot, dir, tpos, col)
+		"mage":
+			_skill_mage(slot, dir, tpos, col)
+		"ferry":
+			_skill_ferry(slot, dir, tpos, col)
+		"warrior":
+			_skill_warrior(slot, dir, tpos, col)
+	return true
+
+
+func _alive_playing() -> bool:
+	return (not dead) and str(main.state) == "playing"
+
+
+func _skill_sword(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
+	match slot:
+		0:
+			main.schedule(0.48, func() -> void:
+				if not _alive_playing(): return
+				var cnt := 3 + proj_bonus
+				for i in cnt:
+					var sp_ang := (float(i) - float(cnt - 1) * 0.5) * 12.0
+					var d2 := dir.rotated(Vector3.UP, deg_to_rad(sp_ang))
+					main.p9_spawn_proj(position + Vector3(0, 1.2, 0) + d2 * 0.6, d2, {
+						"speed": 24.0, "life": 1.35, "dmg": skill_dmg(1.75), "pierce": 4, "radius": 0.7, "size": 1.35, "kind": "sword", "color": col,
+					})
+				main.vfx.slash_arc(position, dir, 4.4, 100.0, Color(col.r, col.g, col.b, 0.92))
+				main.sfx("sfx_cyber_sword", 0.95, 1.08)
+				main.sfx("sfx_laser_bolt", 0.55, 1.1)
+			)
+		1:
+			main.schedule(0.45, func() -> void:
+				if not _alive_playing(): return
+				main.p9_spawn_orbit_swords(position, 10 + proj_bonus * 2, col, 1.5, 6.0)
+				main.sfx("sfx_servo", 0.8, 1.15)
+			)
+		2:
+			main.schedule(0.52, func() -> void:
+				if not _alive_playing(): return
+				var start_p := position
+				var dest := start_p + dir * 7.2
+				if main.dungeon != null and bool(main.dungeon_active):
+					for k in range(1, 13):
+						var p_test: Vector3 = start_p.lerp(dest, float(k) / 12.0)
+						p_test = main.dungeon.resolve_move(position, p_test, 0.4)
+						position = p_test
+						main.vfx.spark(p_test + Vector3(0, 1.1, 0), col, 4, 3.0, 0.2, 0.2, main.vfx.spr("sparkle"), true, -1.0)
+				else:
+					position = dest
+				main.p9_line_damage(start_p, position, 2.8, skill_dmg(3.3), col)
+				main.p9_spawn_arc_slash(start_p.lerp(position, 0.5), dir, col, 5.5, 1.6, 1)
+				main.p9_spawn_arc_slash(start_p.lerp(position, 0.5), dir.rotated(Vector3.UP, PI * 0.5), col, 5.0, 1.6, 1)
+				if main.gh != null:
+					main.gh.slash(start_p + Vector3(0, 1.1, 0), dir, 2.8, 120.0, 15.0, col, 0.32, false, false)
+				invuln_t = maxf(invuln_t, 0.45)
+				main.shake(0.55)
+				main.hitstop_t = maxf(main.hitstop_t, 0.05)
+				main.sfx("sfx_cyber_sword", 1.0, 0.85)
+				main.sfx("sfx_thunder", 0.75, 1.15)
+			)
+		3:
+			main.schedule(0.78, func() -> void:
+				if not _alive_playing(): return
+				main.p9_add_domain(tpos, 6.4, 5.2, col, "sword", skill_dmg(0.95), 0.38)
+				main.vfx.ring_pulse(tpos, 6.4, Color(col.r, col.g, col.b, 0.95), 0.7)
+				main.sfx("sfx_thunder", 0.9, 1.05)
+			)
+
+
+func _skill_mage(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
+	match slot:
+		0:
+			main.schedule(0.52, func() -> void:
+				if not _alive_playing(): return
+				var cnt := 1 + proj_bonus
+				for i in cnt:
+					var off := (float(i) - float(cnt - 1) * 0.5) * 0.75
+					var side := Vector3(dir.z, 0.0, -dir.x) * off
+					main.p9_spawn_proj(position + Vector3(0, 1.3, 0) + dir * 0.6 + side, dir, {
+						"speed": 34.0, "life": 0.95, "dmg": skill_dmg(2.45), "pierce": 8, "radius": 0.85, "size": 1.8, "kind": "lance", "color": col,
+					})
+				main.vfx.ring_pulse(position + dir * 0.8, 2.0, col, 0.25)
+				main.sfx("sfx_laser_bolt", 0.95, 0.92)
+			)
+		1:
+			main.schedule(0.72, func() -> void:
+				if not _alive_playing(): return
+				main.p9_add_domain(tpos, 5.4, 4.2, col, "gravity", skill_dmg(0.62), 0.4)
+				main.sfx("sfx_magic_bolt", 0.85, 0.65)
+			)
+		2:
+			main.schedule(0.5, func() -> void:
+				if not _alive_playing(): return
+				var icy := Color(0.45, 0.85, 1.0)
+				main.vfx.ring_pulse(position, 6.4, Color(icy.r, icy.g, icy.b, 0.95), 0.5)
+				main.vfx.flip(6, position + Vector3(0, 0.6, 0), 4.5, false, Color(icy.r, icy.g, icy.b, 0.8), 1.4)
+				for e in main.enemies:
+					if is_instance_valid(e) and not e.dead and position.distance_to(e.position) <= 6.4:
+						e.add_slow(0.55, 3.5)
+				main.area_damage(position, 6.4, skill_dmg(1.5), {"kind": "frost", "color": icy, "hit_vfx": "slash", "knock": 4.0})
+				main.sfx("sfx_ice_cast", 0.9)
+				main.schedule(0.35, func() -> void:
+					if not _alive_playing(): return
+					var fire := Color(1.0, 0.45, 0.16)
+					main.vfx.ring_pulse(position, 7.0, Color(fire.r, fire.g, fire.b, 0.95), 0.45)
+					if main.gh != null:
+						main.gh.fire_ring(position, 6.8, fire, Color(1.0, 0.8, 0.35), 0.55)
+					main.area_damage(position, 6.6, skill_dmg(2.1), {"kind": "fire", "color": fire, "burn": 4.0, "knock": 8.0})
+					main.shake(0.5)
+					main.sfx("sfx_fire_cast", 0.95)
+				)
+			)
+		3:
+			main.schedule(0.8, func() -> void:
+				if not _alive_playing(): return
+				main.p9_start_meteors(tpos, 8 + proj_bonus * 2, col, skill_dmg(2.15))
+			)
+
+
+func _skill_ferry(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
+	match slot:
+		0:
+			main.schedule(0.50, func() -> void:
+				if not _alive_playing(): return
+				main.p9_spawn_arc_slash(position, dir, col, 5.2, 1.5, 3)
+				main.p9_spawn_proj(position + Vector3(0, 1.2, 0) + dir * 0.5, dir, {
+					"speed": 20.0, "life": 0.8, "dmg": skill_dmg(1.85), "pierce": 5, "radius": 1.1, "size": 2.2, "kind": "crescent", "color": col, "pull_to": position, "leech": 6.0,
+				})
+				for e in main.enemies:
+					if is_instance_valid(e) and not e.dead and not e.is_boss:
+						var rel: Vector3 = e.position - position
+						rel.y = 0.0
+						if rel.length() < 5.0 and rel.length() > 0.05 and rad_to_deg(acos(clampf(rel.normalized().dot(dir), -1.0, 1.0))) < 70.0:
+							var dest: Vector3 = e.position - rel.normalized() * 2.0
+							if main.dungeon != null and bool(main.dungeon_active):
+								e.position = main.dungeon.resolve_move(e.position, dest, e.radius * 0.35)
+							else:
+								e.position = dest
+				heal_hp(10.0)
+				main.sfx("sfx_chain", 0.9, 0.8)
+				main.sfx("sfx_soul_wail", 0.8)
+			)
+		1:
+			main.schedule(0.62, func() -> void:
+				if not _alive_playing(): return
+				main.vfx.ring_pulse(position, 6.6, Color(col.r, col.g, col.b, 0.95), 0.55)
+				main.vfx.flip(randi_range(1, 14), position + Vector3(0, 0.8, 0), 6.0, false, col, 1.8)
+				var hit_n := 0
+				for e in main.enemies:
+					if is_instance_valid(e) and not e.dead and position.distance_to(e.position) <= 6.6:
+						e.add_slow(0.35, 3.0)
+						hit_n += 1
+				main.area_damage(position, 6.6, skill_dmg(1.95), {"kind": "soul", "color": col, "knock": 9.0})
+				main.damage_dungeon_breakables(position, 6.6, skill_dmg(1.95))
+				heal_hp(12.0 + float(mini(hit_n, 12)) * 4.0)
+				_mp_gain(12.0 + float(mini(hit_n, 12)) * 3.0)
+				main.sfx("sfx_soul_wail", 1.0, 0.9)
+				main.sfx("sfx_thunder", 0.5, 1.4)
+			)
+		2:
+			main.schedule(0.65, func() -> void:
+				if not _alive_playing(): return
+				var cnt := 6 + proj_bonus
+				for i in cnt:
+					var ang := TAU * float(i) / float(cnt)
+					var d2 := Vector3(cos(ang), 0, sin(ang)).lerp(dir, 0.45).normalized()
+					main.p9_spawn_proj(position + Vector3(0, 1.4, 0) + d2 * 0.7, d2, {
+						"speed": 15.5, "life": 4.5, "dmg": skill_dmg(1.85), "pierce": 0, "radius": 0.65, "size": 1.25, "kind": "soul", "homing": 5.8, "color": col,
+					})
+				main.sfx("sfx_soul_wail", 1.0, 0.75)
+			)
+		3:
+			main.schedule(0.8, func() -> void:
+				if not _alive_playing(): return
+				main.p9_add_domain(position, 7.2, 5.5, col, "river", skill_dmg(0.95), 0.35, true)
+				main.sfx("sfx_soul_wail", 1.0, 0.65)
+				main.sfx("sfx_boss_roar", 0.5, 1.35)
+			)
+
+
+func _skill_warrior(slot: int, dir: Vector3, _tpos: Vector3, col: Color) -> void:
+	match slot:
+		0:
+			main.schedule(0.56, func() -> void:
+				if not _alive_playing(): return
+				for ang in [-45.0, 45.0]:
+					var d2 := dir.rotated(Vector3.UP, deg_to_rad(ang))
+					main.p9_spawn_proj(position + Vector3(0, 1.15, 0) + d2 * 0.5, d2, {
+						"speed": 25.0, "life": 1.1, "dmg": skill_dmg(2.05), "pierce": 5, "radius": 1.0, "size": 2.0, "kind": "crescent", "color": col, "burn": 3.0,
+					})
+				for extra in proj_bonus:
+					main.p9_spawn_proj(position + Vector3(0, 1.15, 0), dir.rotated(Vector3.UP, deg_to_rad(20.0 * float(extra + 1))), {
+						"speed": 23.0, "life": 1.0, "dmg": skill_dmg(1.4), "pierce": 4, "radius": 0.8, "size": 1.5, "kind": "crescent", "color": col, "burn": 2.0,
+					})
+				main.p9_spawn_arc_slash(position, dir, col, 4.6, 1.5, 2)
+				main.sfx("sfx_cyber_sword", 0.95, 0.8)
+				main.sfx("sfx_fire_cast", 0.7, 1.1)
+			)
+		1:
+			invuln_t = maxf(invuln_t, 0.8)
+			main.schedule(0.72, func() -> void:
+				if not _alive_playing(): return
+				var dir_d: Vector3 = face_dir
+				for k in range(6):
+					var next_p: Vector3 = position + dir_d * 0.6
+					if main.dungeon != null and bool(main.dungeon_active):
+						position = main.dungeon.resolve_move(position, next_p, 0.4)
+					else:
+						position = next_p
+				var fc := Vector3(position.x, 0.0, position.z) + dir_d * 1.3
+				main.vfx.boss_slam(fc, 4.2)
+				if main.gh != null:
+					main.gh.ground_arc(fc, col, 5.2, 1.3)
+				main.vfx.ring_pulse(fc, 5.4, Color(1.0, 0.45, 0.14, 0.95), 0.55)
+				main.area_damage(fc, 5.4, skill_dmg(2.7), {"kind": "slam", "color": col, "knock": 15.0})
+				main.damage_dungeon_breakables(fc, 5.4, skill_dmg(2.7))
+				main.shake(0.75)
+				main.hitstop_t = maxf(main.hitstop_t, 0.06)
+				main.sfx("sfx_boss_slam", 1.0, 0.88)
+				main.sfx("sfx_servo", 0.9, 0.6)
+				main.schedule(0.3, func() -> void:
+					if not _alive_playing(): return
+					main.vfx.ring_pulse(fc, 7.0, Color(col.r, col.g, col.b, 0.65), 0.4)
+					main.area_damage(fc, 6.8, skill_dmg(0.8), {"kind": "slam2", "color": col, "knock": 8.0})
+				)
+			)
+		2:
+			main.schedule(0.35, func() -> void:
+				if not _alive_playing(): return
+				spin_t = 2.3
+				spin_tick_t = 0.05
+				main.sfx("sfx_boss_roar", 0.65, 1.2)
+				main.sfx("sfx_cyber_sword", 0.85, 0.9)
+			)
+		3:
+			main.schedule(0.76, func() -> void:
+				if not _alive_playing(): return
+				buff_t = 8.0
+				shield_max = maxf(shield_max, 45.0)
+				shield = minf(shield_max + 45.0, shield + 45.0)
+				var rc := Color(1.0, 0.16, 0.24)
+				main.vfx.boss_slam(position, 6.8)
+				main.vfx.ring_pulse(position, 8.0, rc, 0.75)
+				if main.gh != null:
+					main.gh.fire_ring(position, 8.2, rc, Color(1.0, 0.65, 0.3), 0.8)
+				main.area_damage(position, 8.2, skill_dmg(2.9), {"kind": "ult_warrior", "color": rc, "knock": 16.0})
+				main.damage_dungeon_breakables(position, 8.2, skill_dmg(2.9))
+				main.shake(0.85)
+				main.sfx("sfx_boss_roar", 1.0, 0.9)
+				main.sfx("sfx_boss_slam", 1.0, 0.9)
+			)
+
+
+func _p9_dash(dir: Vector3) -> void:
+	var d := dir
+	if d.length_squared() < 0.01:
+		d = face_dir
+	d.y = 0.0
+	d = d.normalized()
+	dash_dir = d
+	face_dir = d
+	dash_speed = 12.5
+	dash_active = 0.25
+	dash_t = dash_cd
+	invuln_t = 0.36
+	dash_hit.clear()
+	var dc := Color(str(P9D.CLASSES[class_id]["color"])) if class_id in P9D.CLASSES else blade_col
+	main.vfx.dash_trail(position, dc)
+	play_action("Dash" if (anim != null and anim.has_animation("Dash")) else "U_Roll", 0.26, 1.2, true)
+	main.sfx("sfx_dash", 0.55, 1.1)
+
+
+func cmd_move_to(target: Vector3) -> void:
+	click_dest = Vector3(target.x, 0.0, target.z)
+	click_has = true
+	click_enemy = null
+	_click_stuck_t = 0.0
+	_click_last_d = position.distance_to(click_dest)
+	if main != null and str(main.state) == "hub" and anim != null:
+		pass
+
+
+func cmd_attack_enemy(e: Node) -> void:
+	if e == null:
+		return
+	click_enemy = e
+	click_has = false
+	_click_stuck_t = 0.0
+
+
+func _is_mouse_over_ui() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var ctrl := vp.gui_get_hovered_control()
+	if ctrl == null:
+		return false
+	return ctrl.mouse_filter != Control.MOUSE_FILTER_IGNORE
+
+
+func _p9_move_vector(dt: float) -> Vector3:
+	var kb := _move_input_world()
+	if kb.length_squared() > 0.04:
+		click_has = false
+		click_enemy = null
+		return kb
+
+	if main != null and bool(main.dialog_open):
+		return Vector3.ZERO
+
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _is_mouse_over_ui() and str(main.state) == "playing":
+		var hover_e: Node = main.p9_enemy_near_point(main.aim_point, 1.45)
+		if hover_e != null:
+			click_enemy = hover_e
+			click_has = false
+		elif click_enemy == null or not is_instance_valid(click_enemy) or click_enemy.dead:
+			click_dest = Vector3(main.aim_point.x, 0.0, main.aim_point.z)
+			click_has = true
+
+	if click_enemy != null:
+		if not is_instance_valid(click_enemy) or click_enemy.dead:
+			click_enemy = null
+		else:
+			var to_e: Vector3 = click_enemy.position - position
+			to_e.y = 0.0
+			var d_e := to_e.length()
+			if d_e <= _basic_range() * 0.86:
+				return Vector3.ZERO
+			var dir_e := to_e / maxf(d_e, 0.001)
+			if _vel.length() < 0.9:
+				_click_stuck_t += dt
+			else:
+				_click_stuck_t = maxf(0.0, _click_stuck_t - dt * 0.5)
+			if _click_stuck_t > 0.35:
+				var turn_a := clampf((_click_stuck_t - 0.35) * 1.4, 0.0, 1.25)
+				dir_e = dir_e.rotated(Vector3.UP, turn_a)
+			return dir_e
+
+	if click_has:
+		var to_d: Vector3 = click_dest - position
+		to_d.y = 0.0
+		var dd := to_d.length()
+		if dd < 0.28:
+			click_has = false
+			return Vector3.ZERO
+		return to_d / dd
+	return Vector3.ZERO
+
+
+func _p9_update_facing(mv: Vector3, dt: float) -> void:
+	if action_lock > 0.05:
+		return
+	var target_dir := Vector3.ZERO
+	if click_enemy != null and is_instance_valid(click_enemy) and not click_enemy.dead:
+		target_dir = click_enemy.position - position
+	elif mv.length() > 0.08:
+		target_dir = mv
+	elif main != null:
+		target_dir = main.aim_point - position
+	target_dir.y = 0.0
+	if target_dir.length_squared() < 0.001:
+		return
+	face_dir = target_dir.normalized()
+	var want_yaw := atan2(face_dir.x, face_dir.z)
+	var rate := 12.0 if (mv.length() > 0.08 or click_enemy != null) else 6.0
+	rotation.y = lerp_angle(rotation.y, want_yaw, clampf(dt * rate, 0.0, 1.0))
+
+
+func _p9_update_anim() -> void:
+	if anim == null or dead:
+		return
+	if spin_t > 0.0:
+		if cur_anim != "Attack3" or not anim.is_playing():
+			play_action("Attack3", 0.24, 2.0, true)
+		return
+	if action_lock > 0.0:
+		return
+	if cur_anim in ONESHOTS and anim.is_playing():
+		return
+	var spd := _vel.length()
+	var want := "Idle"
+	var sp := 1.0
+	if is_moving and spd > 0.5:
+		if spd <= 1.85:
+			want = "Walk"
+			sp = clampf(spd / 1.32, 0.6, 1.5)
+		else:
+			want = "Run"
+			sp = clampf(spd / 2.85, 0.65, 1.75)
+	if cur_anim != want or not anim.is_playing():
+		play_loop(want, 0.15)
+	if want != "Idle":
+		_anim_speed = sp
+		if not _frozen:
+			anim.speed_scale = sp
+
+
+func _p9_hub_move(kb: Vector3) -> Vector3:
+	# 山门闲逛：蓝量缓慢回满、点击地面走向落点，键盘按下立即接管
+	mp = minf(mp_max, mp + mp_regen * 0.016)
+	for i in 4:
+		class_cd[i] = maxf(0.0, float(class_cd[i]) - 0.016)
+	if kb.length_squared() > 0.04:
+		click_has = false
+		click_enemy = null
+		return kb
+	if main != null and bool(main.dialog_open):
+		return Vector3.ZERO
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _is_mouse_over_ui():
+		click_dest = Vector3(main.aim_point.x, 0.0, main.aim_point.z)
+		click_has = true
+	if click_has:
+		var to_d: Vector3 = click_dest - position
+		to_d.y = 0.0
+		if to_d.length() < 0.3:
+			click_has = false
+			return Vector3.ZERO
+		return to_d.normalized()
+	return Vector3.ZERO
