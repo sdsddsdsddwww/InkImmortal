@@ -12,6 +12,52 @@ var rng := RandomNumberGenerator.new()
 var _num_font: Font
 var _flip_mats: Dictionary = {}
 
+const SAKU_META := {
+	"dark_charge_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 18, "size": 1.40, "anchor": "center", "form": "charge"},
+	"dark_impact_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 2, "size": 2.00, "anchor": "center", "form": "impact"},
+	"dark_impact_02": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.00, "anchor": "center", "form": "impact"},
+	"dark_impact_03": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": true, "contact": 0, "size": 3.50, "anchor": "ground", "form": "impact"},
+	"dark_projectile_01": {"gx": 8, "gy": 5, "n": 40, "fps": 30.0, "loop": true, "contact": 0, "size": 1.00, "anchor": "center", "form": "projectile"},
+	"dark_slash_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.40, "anchor": "center", "form": "slash"},
+	"fire_aura_01": {"gx": 8, "gy": 5, "n": 40, "fps": 30.0, "loop": true, "contact": 0, "size": 2.40, "anchor": "ground", "form": "aura"},
+	"fire_charge_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 18, "size": 1.40, "anchor": "center", "form": "charge"},
+	"fire_impact_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 3, "size": 2.00, "anchor": "center", "form": "impact"},
+	"fire_impact_02": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 3, "size": 2.00, "anchor": "center", "form": "impact"},
+	"fire_impact_03": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 3, "size": 2.70, "anchor": "center", "form": "impact"},
+	"fire_projectile_01": {"gx": 8, "gy": 5, "n": 40, "fps": 30.0, "loop": true, "contact": 0, "size": 1.00, "anchor": "center", "form": "projectile"},
+	"fire_slash_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.40, "anchor": "center", "form": "slash"},
+	"ice_charge_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 14, "size": 1.40, "anchor": "center", "form": "charge"},
+	"ice_impact_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 1, "size": 2.00, "anchor": "center", "form": "impact"},
+	"ice_impact_02": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 3, "size": 3.50, "anchor": "ground", "form": "impact"},
+	"ice_slash_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.40, "anchor": "center", "form": "slash"},
+	"light_aura_01": {"gx": 8, "gy": 5, "n": 40, "fps": 30.0, "loop": true, "contact": 0, "size": 2.40, "anchor": "ground", "form": "aura"},
+	"light_charge_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 14, "size": 1.40, "anchor": "center", "form": "charge"},
+	"light_column_01": {"gx": 8, "gy": 7, "n": 56, "fps": 30.0, "loop": false, "contact": 5, "size": 3.20, "anchor": "ground", "form": "column"},
+	"light_column_02": {"gx": 8, "gy": 7, "n": 56, "fps": 30.0, "loop": false, "contact": 6, "size": 3.20, "anchor": "ground", "form": "column"},
+	"light_impact_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 2, "size": 2.00, "anchor": "center", "form": "impact"},
+	"light_impact_02": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.00, "anchor": "center", "form": "impact"},
+	"light_slash_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.40, "anchor": "center", "form": "slash"},
+	"poison_impact_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 1, "size": 2.00, "anchor": "center", "form": "impact"},
+	"poison_impact_02": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 1, "size": 3.50, "anchor": "ground", "form": "impact"},
+	"poison_projectile_01": {"gx": 8, "gy": 5, "n": 40, "fps": 30.0, "loop": true, "contact": 0, "size": 1.00, "anchor": "center", "form": "projectile"},
+	"poison_slash_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.40, "anchor": "center", "form": "slash"},
+	"rock_charge_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 18, "size": 1.40, "anchor": "center", "form": "charge"},
+	"rock_column_01": {"gx": 8, "gy": 7, "n": 56, "fps": 30.0, "loop": false, "contact": 2, "size": 3.20, "anchor": "ground", "form": "column"},
+	"rock_impact_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.00, "anchor": "center", "form": "impact"},
+	"thunder_impact_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 1, "size": 2.00, "anchor": "center", "form": "impact"},
+	"thunder_impact_02": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 1, "size": 2.00, "anchor": "center", "form": "impact"},
+	"thunder_slash_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.40, "anchor": "center", "form": "slash"},
+	"thunder_strike_01": {"gx": 8, "gy": 7, "n": 56, "fps": 30.0, "loop": false, "contact": 1, "size": 4.00, "anchor": "ground", "form": "strike"},
+	"thunder_strike_02": {"gx": 8, "gy": 7, "n": 56, "fps": 30.0, "loop": false, "contact": 11, "size": 4.00, "anchor": "ground", "form": "strike"},
+	"water_column_01": {"gx": 8, "gy": 7, "n": 56, "fps": 30.0, "loop": false, "contact": 2, "size": 3.20, "anchor": "ground", "form": "column"},
+	"water_impact_01": {"gx": 8, "gy": 8, "n": 45, "fps": 30.0, "loop": false, "contact": 0, "size": 2.00, "anchor": "center", "form": "impact"},
+	"wind_impact_01": {"gx": 8, "gy": 8, "n": 41, "fps": 30.0, "loop": false, "contact": 0, "size": 2.00, "anchor": "center", "form": "impact"},
+	"wind_slash_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.40, "anchor": "center", "form": "slash"},
+	"wind_vortex_01": {"gx": 8, "gy": 8, "n": 64, "fps": 30.0, "loop": false, "contact": 0, "size": 2.80, "anchor": "ground", "form": "vortex"},
+}
+var _saku: Array = []
+var _saku_mats: Dictionary = {}
+
 
 func _ready() -> void:
 	rng.seed = 20261226
@@ -681,3 +727,145 @@ func dust_wave(pos: Vector3, color: Color = Color(0.66, 0.60, 0.52, 0.52), size:
 	tw.tween_property(q.material_override, "albedo_color:a", 0.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(q.queue_free)
 	spark(p + Vector3(0.0, 0.08, 0.0), color, 12, size * 1.3, dur + 0.18, 0.5, TEX + "soft_circle.png", false, 0.45, 88.0, Vector3.UP)
+
+
+# ===========================================================================
+# P11 手绘动作 VFX（GitHub: kanaworksai-hue/kanaworks-sakuga-vfx，90 组手绘序列帧，免费使用并署名 @KanaWorks_AI）
+# 用 Sprite3D + hframes/vframes 逐帧播放，作为命中/技能/打击感的主视觉层
+# ===========================================================================
+const SAKU_DIR := "res://assets/vfx/sakuga/"
+
+
+func _saku_mat(add: bool, tint: Color, tex: Texture2D = null) -> StandardMaterial3D:
+	# 注意：Sprite3D 一旦挂 material_override，节点自身 texture 不再自动绑定，必须在材质里显式 albedo_texture
+	var tkey := (tex.resource_path if tex != null else "")
+	var key := "%s|%s|%s" % [str(add), tint.to_html(), tkey]
+	if _saku_mats.has(key):
+		return _saku_mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if add else BaseMaterial3D.BLEND_MODE_MIX
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED if add else BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
+	m.disable_receive_shadows = true
+	m.disable_fog = true
+	m.albedo_color = tint
+	_saku_mats[key] = m
+	return m
+
+
+## 播放一组手绘序列帧特效。opts: add/flip/tint/fps/start/loop/life/ground/rot/alpha/anchor_ground
+func sakuga(id: String, pos: Vector3, size: float = -1.0, opts: Dictionary = {}) -> Sprite3D:
+	var meta: Dictionary = SAKU_META.get(id, {})
+	if meta.is_empty():
+		return null
+	var tex: Texture2D = FxUtil.tex(SAKU_DIR + id + ".png")
+	if tex == null:
+		return null
+	var form := str(meta.get("form", ""))
+	var ground_auto: bool = str(meta.get("anchor", "center")) == "ground" and (form in ["column", "strike", "vortex", "aura"])
+	var on_ground: bool = bool(opts.get("ground", ground_auto))
+	var gx := int(meta["gx"])
+	var gy := int(meta["gy"])
+	var n := int(meta["n"])
+	var w := float(tex.get_width()) / float(gx)
+	var h := float(tex.get_height()) / float(gy)
+	if size <= 0.0:
+		size = float(meta["size"]) * 0.92
+	var s := Sprite3D.new()
+	s.texture = tex
+	s.hframes = gx
+	s.vframes = gy
+	s.frame = clampi(int(opts.get("start", meta.get("contact", 0))), 0, n - 1)
+	s.pixel_size = size / w
+	s.shaded = false
+	s.double_sided = true
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	s.modulate = Color.WHITE
+	s.render_priority = 2
+	s.flip_h = bool(opts.get("flip", false))
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var add: bool = bool(opts.get("add", false))
+	var al: float = float(opts.get("alpha", 1.0))
+	var tint: Color = opts.get("tint", Color(1, 1, 1))
+	tint = Color(tint.r, tint.g, tint.b, al)
+	var m: StandardMaterial3D = _saku_mat(add, tint, tex)
+	if on_ground:
+		var gm := m.duplicate() as StandardMaterial3D
+		gm.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+		s.material_override = gm
+		s.rotation = Vector3(-PI * 0.5, 0.0, float(opts.get("rot", 0.0)))
+		s.position = Vector3(pos.x, 0.06 + float(opts.get("lift", 0.0)), pos.z)
+	else:
+		s.material_override = m
+		var yoff := 0.0
+		if form in ["column", "strike"] and not bool(opts.get("no_lift", false)):
+			yoff = 0.5 * (h / w) * size * 0.92
+		s.position = Vector3(pos.x, pos.y + yoff, pos.z)
+	add_child(s)
+	var loop: bool = bool(opts.get("loop", meta.get("loop", false)))
+	var fps: float = float(opts.get("fps", float(meta["fps"])))
+	_saku.append({
+		"s": s, "n": n, "fps": fps, "t": 0.0, "f": float(s.frame), "loop": loop,
+		"life": float(opts.get("life", float(n) / maxf(1.0, fps))), "size": size,
+	})
+	return s
+
+
+## 命中冲击：按元素挑选手绘冲击波（风=拳脚 / 冰=剑仙青蓝 / 火=武士 / 毒=摆渡人 / 暗=法师 / 雷 / 光）
+func sakuga_hit(elem: String, pos: Vector3, big: bool = false, tint: Color = Color.WHITE) -> void:
+	var id := "wind_impact_01"
+	match elem:
+		"sword":
+			id = "ice_impact_02" if big else "ice_impact_01"
+		"fire":
+			id = "fire_impact_02" if big else "fire_impact_01"
+		"thunder":
+			id = "thunder_impact_02" if big else "thunder_impact_01"
+		"dark":
+			id = "dark_impact_02" if big else "dark_impact_01"
+		"poison":
+			id = "poison_impact_02" if big else "poison_impact_01"
+		"light":
+			id = "light_impact_02" if big else "light_impact_01"
+		"rock":
+			id = "rock_impact_01"
+		"water":
+			id = "water_impact_01"
+		_:
+			id = "wind_impact_01"
+	sakuga(id, pos, 3.7 if big else 2.5, {"fps": 34.0 if big else 40.0, "tint": tint})
+	if elem == "fist" and big:
+		sakuga("rock_impact_01", Vector3(pos.x, 0.55, pos.z), 3.2, {"fps": 36.0})
+
+
+func _process(delta: float) -> void:
+	if _saku.is_empty():
+		return
+	for i in range(_saku.size() - 1, -1, -1):
+		var e: Dictionary = _saku[i]
+		var s: Sprite3D = e["s"]
+		if s == null or not is_instance_valid(s):
+			_saku.remove_at(i)
+			continue
+		e["t"] = float(e["t"]) + delta
+		var tt: float = float(e["t"])
+		var f: int = int(e["f"]) + int(tt * float(e["fps"]))
+		if bool(e["loop"]):
+			if tt >= float(e["life"]):
+				s.queue_free()
+				_saku.remove_at(i)
+				continue
+			f = f % int(e["n"])
+		elif f >= int(e["n"]):
+			s.queue_free()
+			_saku.remove_at(i)
+			continue
+		if f != s.frame:
+			s.frame = f

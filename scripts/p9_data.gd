@@ -6,13 +6,26 @@ const CLASS_ORDER := ["sword", "mage", "ferry", "warrior"]
 const EQUIP_SLOTS := ["weapon", "armor", "ring", "amulet"]
 const EQUIP_SLOT_NAMES := {"weapon": "兵刃", "armor": "战甲", "ring": "戒指", "amulet": "项链"}
 
-# 暗黑风格五档稀有度：凡白 / 灵蓝 / 玄金 / 仙橙 / 神红
+# 五档兵刃品阶（用户钦定）：绿 → 黄 → 红 → 橙 → 紫，紫品为最高阶，仅镇守妖王掉落
 const ITEM_RARITY := [
-	{"name": "凡品", "color": "d8d8d8", "affixes": 1, "mult": 1.0},
-	{"name": "灵品", "color": "5b8cff", "affixes": 2, "mult": 1.22},
-	{"name": "玄品", "color": "ffd24a", "affixes": 3, "mult": 1.5},
-	{"name": "仙品", "color": "ff7a1a", "affixes": 4, "mult": 1.85},
-	{"name": "神品", "color": "ff3b4e", "affixes": 5, "mult": 2.3},
+	{"name": "绿品·凡铁", "short": "绿", "color": "3fd06c", "affixes": 1, "mult": 1.0},
+	{"name": "黄品·精钢", "short": "黄", "color": "f2cc3a", "affixes": 2, "mult": 1.24},
+	{"name": "红品·赤炼", "short": "红", "color": "ec4a36", "affixes": 3, "mult": 1.54},
+	{"name": "橙品·天工", "short": "橙", "color": "ff8c1e", "affixes": 4, "mult": 1.9},
+	{"name": "紫品·神兵", "short": "紫", "color": "b44dff", "affixes": 5, "mult": 2.4},
+]
+const RARITY_MAX := 4
+const RARITY_BOSS_ONLY := 4
+const SKILL_MAX_LV := 5
+const SKILL_POW_PER_LV := 0.16
+const SKILL_CD_PER_LV := 0.05
+# 四职业本命兵刃（武器掉落 / 铁匠铺打造按职业区分造型与专精）
+const WEAPON_CLASS_NAMES := {"sword": "青冥光刃", "mage": "紫晶法杖", "ferry": "引魂巨镰", "warrior": "热能野太刀"}
+# 铁匠铺三档炉火：[-灵石, 最低品阶, 各品阶权重(绿/黄/红/橙) ]
+const FORGE_TIERS := [
+	{"name": "凡工炉", "cost": 70, "weights": [52, 34, 12, 2], "desc": "寻常炉火 · 多出绿黄兵刃，小概率红品"},
+	{"name": "精工炉", "cost": 220, "weights": [0, 52, 36, 12], "desc": "地火淬锋 · 必出黄品以上，红橙可期"},
+	{"name": "天工炉", "cost": 520, "weights": [0, 0, 48, 52], "desc": "引雷入炉 · 必出红品以上，橙品过半（紫品仍只能斩王夺取）"},
 ]
 
 const CLASSES := {
@@ -23,10 +36,10 @@ const CLASSES := {
 		"weapon": "高频光刃", "basic_range": 3.05, "basic_name": "青冥剑三连",
 		"base": {"hp": 135.0, "mp": 105.0, "speed": 4.55, "atk": 27.0, "crit": 0.15, "crit_dmg": 1.75, "dr": 0.0, "mr": 5.5, "ls": 0.0},
 		"skills": [
-			{"key": "Q", "name": "青冥剑气", "glyph": "气", "cd": 2.3, "mp": 14.0, "color": "38e8ff", "anim": "Attack3", "lock": 0.72, "desc": "扇形斩出多道高频青冥剑气，穿透妖群"},
-			{"key": "E", "name": "万剑磁暴", "glyph": "剑", "cd": 8.5, "mp": 26.0, "color": "6cf2ff", "anim": "Cast", "lock": 1.05, "desc": "召唤浮游磁暴飞剑环绕护主，随后激射追杀群妖"},
-			{"key": "R", "name": "雷弧拔刀斩", "glyph": "拔", "cd": 6.8, "mp": 28.0, "color": "9ff6ff", "anim": "DrawSword", "lock": 1.05, "desc": "按住刀柄蓄势，瞬步拔刀，沿途斩出雷霆十字光弧"},
-			{"key": "Shift", "name": "九天剑域", "glyph": "域", "cd": 18.0, "mp": 48.0, "color": "5ce8ff", "anim": "Heavy", "lock": 1.25, "desc": "在目标区域展开巨型剑阵领域，天剑持续坠落轰击"},
+			{"key": "Q", "name": "青冥剑气", "glyph": "气", "cd": 2.3, "mp": 14.0, "color": "38e8ff", "magic": true, "anim": "Attack3", "lock": 0.72, "icon": "res://assets/ui/skills/sword_0.png", "desc": "扇形斩出多道高频青冥剑气，穿透妖群"},
+			{"key": "E", "name": "万剑磁暴", "glyph": "剑", "cd": 8.5, "mp": 26.0, "color": "6cf2ff", "magic": true, "anim": "Cast", "lock": 1.05, "icon": "res://assets/ui/skills/sword_1.png", "desc": "召唤浮游磁暴飞剑环绕护主，随后激射追杀群妖"},
+			{"key": "R", "name": "雷弧拔刀斩", "glyph": "拔", "cd": 6.8, "mp": 28.0, "color": "9ff6ff", "magic": false, "anim": "DrawSword", "lock": 1.05, "icon": "res://assets/ui/skills/sword_2.png", "desc": "按住刀柄蓄势，瞬步拔刀，沿途斩出雷霆十字光弧"},
+			{"key": "Shift", "name": "九天剑域", "glyph": "域", "cd": 18.0, "mp": 48.0, "color": "5ce8ff", "magic": true, "anim": "Heavy", "lock": 1.25, "icon": "res://assets/ui/skills/sword_3.png", "desc": "在目标区域展开巨型剑阵领域，天剑持续坠落轰击"},
 		],
 	},
 	"mage": {
@@ -36,10 +49,10 @@ const CLASSES := {
 		"weapon": "紫晶法杖", "basic_range": 17.5, "basic_name": "秘法飞弹",
 		"base": {"hp": 108.0, "mp": 155.0, "speed": 4.25, "atk": 31.0, "crit": 0.12, "crit_dmg": 1.7, "dr": 0.0, "mr": 8.5, "ls": 0.0},
 		"skills": [
-			{"key": "Q", "name": "奥术雷枪", "glyph": "雷", "cd": 2.1, "mp": 16.0, "color": "b98cff", "anim": "Attack2", "lock": 0.78, "desc": "发射贯穿整排敌人的高能奥术雷霆长枪"},
-			{"key": "E", "name": "虚空引力阱", "glyph": "涡", "cd": 8.5, "mp": 30.0, "color": "9b5cff", "anim": "Cast", "lock": 1.05, "desc": "在指定区域撕开引力黑洞，拉扯并持续碾碎敌群"},
-			{"key": "R", "name": "霜火爆裂", "glyph": "霜", "cd": 7.5, "mp": 28.0, "color": "7ad8ff", "anim": "Attack3", "lock": 0.95, "desc": "先爆极寒新星冻结减速四周，0.35 秒后引爆炽炎冲击"},
-			{"key": "Shift", "name": "末日星陨", "glyph": "星", "cd": 16.0, "mp": 55.0, "color": "ff8a3d", "anim": "Cast", "lock": 1.25, "desc": "召唤 8 颗奥术陨石轰炸指定区域，红光预警接连爆炸"},
+			{"key": "Q", "name": "奥术雷枪", "glyph": "雷", "cd": 2.1, "mp": 16.0, "color": "b98cff", "magic": true, "anim": "Attack2", "lock": 0.78, "icon": "res://assets/ui/skills/mage_0.png", "desc": "发射贯穿整排敌人的高能奥术雷霆长枪"},
+			{"key": "E", "name": "虚空引力阱", "glyph": "涡", "cd": 8.5, "mp": 30.0, "color": "9b5cff", "magic": true, "anim": "Cast", "lock": 1.05, "icon": "res://assets/ui/skills/mage_1.png", "desc": "在指定区域撕开引力黑洞，拉扯并持续碾碎敌群"},
+			{"key": "R", "name": "霜火爆裂", "glyph": "霜", "cd": 7.5, "mp": 28.0, "color": "7ad8ff", "magic": true, "anim": "Attack3", "lock": 0.95, "icon": "res://assets/ui/skills/mage_2.png", "desc": "先爆极寒新星冻结减速四周，0.35 秒后引爆炽炎冲击"},
+			{"key": "Shift", "name": "末日星陨", "glyph": "星", "cd": 16.0, "mp": 55.0, "color": "ff8a3d", "magic": true, "anim": "Cast", "lock": 1.25, "icon": "res://assets/ui/skills/mage_3.png", "desc": "召唤 8 颗奥术陨石轰炸指定区域，红光预警接连爆炸"},
 		],
 	},
 	"ferry": {
@@ -49,10 +62,10 @@ const CLASSES := {
 		"weapon": "引魂巨镰", "basic_range": 3.5, "basic_name": "幽冥勾魂斩",
 		"base": {"hp": 145.0, "mp": 125.0, "speed": 4.3, "atk": 25.0, "crit": 0.12, "crit_dmg": 1.65, "dr": 0.05, "mr": 6.5, "ls": 0.05},
 		"skills": [
-			{"key": "Q", "name": "引魂勾镰", "glyph": "钩", "cd": 2.5, "mp": 12.0, "color": "35f5a8", "anim": "Attack1", "lock": 0.82, "desc": "甩出翡翠魂镰链芒，大范围拉拽近身并汲取气血"},
-			{"key": "E", "name": "幽灯摄魂", "glyph": "灯", "cd": 7.5, "mp": 24.0, "color": "52ffbe", "anim": "U_Throw", "lock": 0.95, "desc": "引魂灯震荡幽魂冲击波，收割周围魂火为充盈灵力"},
-			{"key": "R", "name": "百鬼夜行", "glyph": "鬼", "cd": 8.0, "mp": 32.0, "color": "2be89a", "anim": "Cast", "lock": 1.0, "desc": "释放一群追魂厉鬼自动追踪撕咬敌人"},
-			{"key": "Shift", "name": "冥河摆渡", "glyph": "冥", "cd": 19.0, "mp": 48.0, "color": "2aff9e", "anim": "Heavy", "lock": 1.25, "desc": "召唤随行的冥河魂域，持续吞噬敌军并收割残血妖魂"},
+			{"key": "Q", "name": "引魂勾镰", "glyph": "钩", "cd": 2.5, "mp": 12.0, "color": "35f5a8", "magic": true, "anim": "Attack1", "lock": 0.82, "icon": "res://assets/ui/skills/ferry_0.png", "desc": "甩出翡翠魂镰链芒，大范围拉拽近身并汲取气血"},
+			{"key": "E", "name": "幽灯摄魂", "glyph": "灯", "cd": 7.5, "mp": 24.0, "color": "52ffbe", "magic": true, "anim": "U_Throw", "lock": 0.95, "icon": "res://assets/ui/skills/ferry_1.png", "desc": "引魂灯震荡幽魂冲击波，收割周围魂火为充盈灵力"},
+			{"key": "R", "name": "百鬼夜行", "glyph": "鬼", "cd": 8.0, "mp": 32.0, "color": "2be89a", "magic": true, "anim": "Cast", "lock": 1.0, "icon": "res://assets/ui/skills/ferry_2.png", "desc": "释放一群追魂厉鬼自动追踪撕咬敌人"},
+			{"key": "Shift", "name": "冥河摆渡", "glyph": "冥", "cd": 19.0, "mp": 48.0, "color": "2aff9e", "magic": true, "anim": "Heavy", "lock": 1.25, "icon": "res://assets/ui/skills/ferry_3.png", "desc": "召唤随行的冥河魂域，持续吞噬敌军并收割残血妖魂"},
 		],
 	},
 	"warrior": {
@@ -62,10 +75,10 @@ const CLASSES := {
 		"weapon": "热能野太刀", "basic_range": 3.3, "basic_name": "热能重刃斩",
 		"base": {"hp": 185.0, "mp": 90.0, "speed": 4.15, "atk": 35.0, "crit": 0.13, "crit_dmg": 1.85, "dr": 0.12, "mr": 5.0, "ls": 0.0},
 		"skills": [
-			{"key": "Q", "name": "炎刃十字斩", "glyph": "炎", "cd": 2.7, "mp": 12.0, "color": "ff6a3a", "anim": "Attack2", "lock": 0.86, "desc": "向前方斩出十字交错的热能火焰刀波，贯穿灼烧"},
-			{"key": "E", "name": "崩山裂地", "glyph": "崩", "cd": 7.2, "mp": 24.0, "color": "ff8b38", "anim": "Heavy", "lock": 1.35, "desc": "踏步凌空重劈大地，岩浆地裂环三次向外爆发"},
-			{"key": "R", "name": "修罗旋风", "glyph": "旋", "cd": 8.5, "mp": 26.0, "color": "ff4530", "anim": "Attack3", "lock": 1.0, "desc": "化作赤刃旋风持续绞杀周围一切敌人，可缓步移动"},
-			{"key": "Shift", "name": "不动明王·修罗降", "glyph": "王", "cd": 20.0, "mp": 45.0, "color": "ff2a44", "anim": "Heavy", "lock": 1.3, "desc": "修罗战吼震碎大地，8 秒内攻防速全面提升并获得护盾"},
+			{"key": "Q", "name": "炎刃十字斩", "glyph": "炎", "cd": 2.7, "mp": 12.0, "color": "ff6a3a", "magic": true, "anim": "Attack2", "lock": 0.86, "icon": "res://assets/ui/skills/warrior_0.png", "desc": "向前方斩出十字交错的热能火焰刀波，贯穿灼烧"},
+			{"key": "E", "name": "崩山裂地", "glyph": "崩", "cd": 7.2, "mp": 24.0, "color": "ff8b38", "magic": false, "anim": "Heavy", "lock": 1.35, "icon": "res://assets/ui/skills/warrior_1.png", "desc": "踏步凌空重劈大地，岩浆地裂环三次向外爆发"},
+			{"key": "R", "name": "修罗旋风", "glyph": "旋", "cd": 8.5, "mp": 26.0, "color": "ff4530", "magic": false, "anim": "Attack3", "lock": 1.0, "icon": "res://assets/ui/skills/warrior_2.png", "desc": "化作赤刃旋风持续绞杀周围一切敌人，可缓步移动"},
+			{"key": "Shift", "name": "不动明王·修罗降", "glyph": "王", "cd": 20.0, "mp": 45.0, "color": "ff2a44", "magic": false, "anim": "Heavy", "lock": 1.3, "icon": "res://assets/ui/skills/warrior_3.png", "desc": "修罗战吼震碎大地，8 秒内攻防速全面提升并获得护盾"},
 		],
 	},
 }
@@ -151,17 +164,20 @@ static func class_id_of_skin(skin_name: String) -> String:
 	return "legacy"
 
 
-static func make_item(rng: RandomNumberGenerator, ilvl: int, min_rarity: int = 0, slot_hint: String = "") -> Dictionary:
-	var r := min_rarity
-	var roll := rng.randf()
-	if roll < 0.06 + float(ilvl) * 0.004:
-		r = maxi(r, 3)
-	elif roll < 0.20 + float(ilvl) * 0.008:
-		r = maxi(r, 2)
-	elif roll < 0.48:
-		r = maxi(r, 1)
-	if r >= 3 and rng.randf() < 0.16:
-		r = mini(4, r + 1)
+static func make_item(rng: RandomNumberGenerator, ilvl: int, min_rarity: int = 0, slot_hint: String = "", exact_rarity: int = -1, class_hint: String = "") -> Dictionary:
+	ilvl = maxi(1, ilvl)
+	var r := clampi(min_rarity, 0, 3)
+	if exact_rarity >= 0:
+		r = clampi(exact_rarity, 0, RARITY_MAX)
+	else:
+		var roll := rng.randf()
+		if roll < 0.07 + float(ilvl) * 0.005:
+			r = maxi(r, 3)
+		elif roll < 0.24 + float(ilvl) * 0.010:
+			r = maxi(r, 2)
+		elif roll < 0.56:
+			r = maxi(r, 1)
+		r = mini(r, 3)  # 橙品是常规掉落与打造的上限，紫品神兵只能由镇守妖王掉落
 	var slot: String = slot_hint if slot_hint in EQUIP_SLOTS else str(EQUIP_SLOTS[rng.randi_range(0, EQUIP_SLOTS.size() - 1)])
 	var rd: Dictionary = ITEM_RARITY[r]
 	var n_aff: int = int(rd["affixes"])
@@ -192,13 +208,24 @@ static func make_item(rng: RandomNumberGenerator, ilvl: int, min_rarity: int = 0
 		affixes.push_front({"key": "hp_flat", "val": snappedf(hp_base * 1.5, 0.1)})
 	var pre: Array = ITEM_PREFIX[slot]
 	var suf: Array = ITEM_SUFFIX[slot]
-	var nm := "%s·%s" % [str(pre[rng.randi_range(0, pre.size() - 1)]), str(suf[rng.randi_range(0, suf.size() - 1)])]
-	return {
+	var nm := ""
+	var wclass := ""
+	if slot == "weapon":
+		wclass = class_hint if class_hint in CLASS_ORDER else str(CLASS_ORDER[rng.randi_range(0, CLASS_ORDER.size() - 1)])
+		nm = "%s·%s" % [str(pre[rng.randi_range(0, pre.size() - 1)]), str(WEAPON_CLASS_NAMES.get(wclass, "兵刃"))]
+		if r >= RARITY_BOSS_ONLY:
+			nm = "神兵·" + nm
+	else:
+		nm = "%s·%s" % [str(pre[rng.randi_range(0, pre.size() - 1)]), str(suf[rng.randi_range(0, suf.size() - 1)])]
+	var out := {
 		"uid": "%d_%d" % [int(rng.randi_range(10000, 999999)), Time.get_ticks_msec()],
 		"slot": slot, "name": nm, "rarity": r, "ilvl": ilvl, "enh": 0,
 		"base_hp": snappedf(hp_base, 0.1), "base_atk": snappedf(atk_base, 0.1),
 		"affixes": affixes, "base_val": snappedf(base_val, 0.1),
 	}
+	if wclass != "":
+		out["wclass"] = wclass
+	return out
 
 
 static func affix_text(af: Dictionary) -> String:
@@ -252,6 +279,9 @@ static func item_lines(item: Dictionary) -> Array:
 		return []
 	var lines: Array = []
 	lines.append("【%s · %s】%s · 物等 %d%s" % [str(ITEM_RARITY[int(item["rarity"])]["name"]), str(EQUIP_SLOT_NAMES.get(str(item["slot"]), "装备")), str(item["name"]), int(item.get("ilvl", 1)), (" · 强化 +%d" % int(item["enh"])) if int(item.get("enh", 0)) > 0 else ""])
+	if str(item.get("slot", "")) == "weapon" and str(item.get("wclass", "")) != "":
+		var wcid := str(item["wclass"])
+		lines.append("  · 兵刃专精：%s（%s 本命兵刃 +15%% 攻击；他职执掌仅发挥五成）" % [str(WEAPON_CLASS_NAMES.get(wcid, "兵刃")), str(CLASSES.get(wcid, {}).get("short", "通用"))])
 	for af in item_affixes_scaled(item):
 		lines.append("  · " + affix_text(af))
 	return lines
@@ -273,7 +303,47 @@ static func default_hub_p9() -> Dictionary:
 		"class_id": "sword",
 		"attr_str": 0, "attr_int": 0, "attr_con": 0, "attr_agi": 0,
 		"attr_points": 5,
+		"skill_pts": 0, "skills": {},
 		"runes": ["crit_edge", "arcane_flow"],
 		"eq": eq, "bag": [],
 		"max_floor": 1, "sel_floor": 1,
 	}
+
+
+static func skill_cd_mult(lv: int) -> float:
+	return maxf(0.55, 1.0 - SKILL_CD_PER_LV * float(maxi(0, lv - 1)))
+
+
+static func skill_pow_mult(lv: int) -> float:
+	var base := 1.0 + SKILL_POW_PER_LV * float(maxi(0, lv - 1))
+	if lv >= SKILL_MAX_LV:
+		base += 0.20
+	return base
+
+
+static func class_skill_lvs(hs: Dictionary, cid: String) -> Array:
+	var out: Array = [0, 0, 0, 0]
+	var all_sk = hs.get("skills", {})
+	if all_sk is Dictionary and all_sk.has(cid) and all_sk[cid] is Array:
+		var arr: Array = all_sk[cid]
+		for i in mini(4, arr.size()):
+			out[i] = clampi(int(arr[i]), 0, SKILL_MAX_LV)
+	return out
+
+
+static func class_has_magic(hs: Dictionary, cid: String) -> bool:
+	if not CLASSES.has(cid):
+		return false
+	var lvs := class_skill_lvs(hs, cid)
+	var sks: Array = CLASSES[cid]["skills"]
+	for i in mini(4, sks.size()):
+		if int(lvs[i]) > 0 and bool(sks[i].get("magic", false)):
+			return true
+	return false
+
+
+static func weapon_is_native(cid: String, item: Dictionary) -> bool:
+	if item.is_empty() or str(item.get("slot", "")) != "weapon":
+		return false
+	var wc := str(item.get("wclass", ""))
+	return wc == "" or wc == cid

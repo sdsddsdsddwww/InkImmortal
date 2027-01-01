@@ -1676,7 +1676,7 @@ func _p9_build_hud() -> void:
 	hud_root.add_child(p9_box)
 	_full(p9_box)
 
-	# 左下大红血球 + 右侧稍小蓝法球
+	# P11：左下大红血球；魔法蓝球挪到右下角与红球彻底分开，且只有习得魔法技能的角色才显示
 	p9_orb_hp = OrbScript.new()
 	p9_box.add_child(p9_orb_hp)
 	p9_orb_hp.anchor_left = 0.0
@@ -1684,9 +1684,9 @@ func _p9_build_hud() -> void:
 	p9_orb_hp.anchor_top = 1.0
 	p9_orb_hp.anchor_bottom = 1.0
 	p9_orb_hp.offset_left = 16.0
-	p9_orb_hp.offset_right = 174.0
-	p9_orb_hp.offset_top = -176.0
-	p9_orb_hp.offset_bottom = -18.0
+	p9_orb_hp.offset_right = 160.0
+	p9_orb_hp.offset_top = -160.0
+	p9_orb_hp.offset_bottom = -16.0
 	p9_orb_hp.liquid_top = Color("ef3d36")
 	p9_orb_hp.liquid_bottom = Color("5e0914")
 	p9_orb_hp.rim_color = Color("c49a52")
@@ -1696,32 +1696,33 @@ func _p9_build_hud() -> void:
 
 	p9_orb_mp = OrbScript.new()
 	p9_box.add_child(p9_orb_mp)
-	p9_orb_mp.anchor_left = 0.0
-	p9_orb_mp.anchor_right = 0.0
+	p9_orb_mp.anchor_left = 1.0
+	p9_orb_mp.anchor_right = 1.0
 	p9_orb_mp.anchor_top = 1.0
 	p9_orb_mp.anchor_bottom = 1.0
-	p9_orb_mp.offset_left = 172.0
-	p9_orb_mp.offset_right = 300.0
-	p9_orb_mp.offset_top = -146.0
-	p9_orb_mp.offset_bottom = -18.0
+	p9_orb_mp.offset_left = -126.0
+	p9_orb_mp.offset_right = -16.0
+	p9_orb_mp.offset_top = -126.0
+	p9_orb_mp.offset_bottom = -16.0
 	p9_orb_mp.liquid_top = Color("2d8cff")
 	p9_orb_mp.liquid_bottom = Color("081d63")
 	p9_orb_mp.rim_color = Color("b88e48")
 	p9_orb_mp.attach_labels(FONT_BODY)
 	if p9_orb_mp.name_label != null:
 		p9_orb_mp.name_label.visible = false
+	p9_orb_mp.visible = false
 
-	# 暗铁铆钉技能底栏
+	# 暗铁铆钉技能底栏（P11 缩小槽位：50×44 技能图槽 + 键位提示，整体宽度收窄到 492）
 	var belt := Panel.new()
-	belt.position = Vector2(308, 0)
+	belt.position = Vector2(168, 0)
 	belt.anchor_top = 1.0
 	belt.anchor_bottom = 1.0
-	belt.offset_left = 308.0
-	belt.offset_right = 1040.0
-	belt.offset_top = -104.0
-	belt.offset_bottom = -16.0
+	belt.offset_left = 168.0
+	belt.offset_right = 660.0
+	belt.offset_top = -72.0
+	belt.offset_bottom = -10.0
 	belt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	belt.add_theme_stylebox_override("panel", _sb(Color(0.05, 0.042, 0.058, 0.95), Color("9c7838"), 2, 10, true))
+	belt.add_theme_stylebox_override("panel", _sb(Color(0.05, 0.042, 0.058, 0.95), Color("9c7838"), 2, 8, true))
 	p9_box.add_child(belt)
 
 	var keys := ["左键", "Q", "E", "R", "Shift", "Space", "1", "2"]
@@ -1729,26 +1730,34 @@ func _p9_build_hud() -> void:
 	var gcols := [Color("9feaff"), Color("8fe8ff"), Color("9d8cff"), Color("ffd166"), Color("ff8a5c"), Color("8fe6c8"), Color("ffb35c"), Color("c6a8ff")]
 	for i in 8:
 		var slot := Control.new()
-		slot.custom_minimum_size = Vector2(84, 84)
+		slot.custom_minimum_size = Vector2(56, 60)
+		slot.size = Vector2(56, 60)
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		belt.add_child(slot)
-		# 直接在 belt 上用 position 定位（belt 不是 Container）
-		slot.position = Vector2(12.0 + float(i) * 89.0, 7.0)
-		belt.move_child(slot, belt.get_child_count() - 1)
+		slot.position = Vector2(8.0 + float(i) * 60.0, 4.0)
 		var pnl := Panel.new()
 		pnl.position = Vector2(0, 0)
-		pnl.size = Vector2(68, 60)
+		pnl.size = Vector2(50, 44)
 		pnl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pnl.add_theme_stylebox_override("panel", _sb(Color(0.085, 0.072, 0.11, 0.96), Color("6c5328"), 2, 8, false))
+		pnl.clip_contents = true
+		pnl.add_theme_stylebox_override("panel", _sb(Color(0.085, 0.072, 0.11, 0.96), Color("6c5328"), 2, 6, false))
 		slot.add_child(pnl)
-		var glyph := _lbl(glyphs[i], 32, gcols[i], FONT_BRUSH, 5, Color(0, 0, 0, 0.95))
+		var icon := TextureRect.new()
+		icon.position = Vector2(1, 1)
+		icon.size = Vector2(48, 42)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.visible = false
+		pnl.add_child(icon)
+		var glyph := _lbl(glyphs[i], 26, gcols[i], FONT_BRUSH, 5, Color(0, 0, 0, 0.95))
 		glyph.position = Vector2(0, -2)
-		glyph.size = Vector2(68, 58)
+		glyph.size = Vector2(50, 44)
 		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pnl.add_child(glyph)
 		var cd_rect := ColorRect.new()
-		cd_rect.color = Color(0.01, 0.01, 0.03, 0.76)
+		cd_rect.color = Color(0.01, 0.01, 0.03, 0.72)
 		cd_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pnl.add_child(cd_rect)
 		cd_rect.anchor_left = 0.0
@@ -1760,35 +1769,42 @@ func _p9_build_hud() -> void:
 		cd_rect.offset_top = 0.0
 		cd_rect.offset_bottom = 0.0
 		cd_rect.visible = false
-		var cd_label := _lbl("", 24, Color("fff6de"), FONT_NUM, 6, Color(0, 0, 0, 0.95))
+		var cd_label := _lbl("", 17, Color("fff6de"), FONT_NUM, 6, Color(0, 0, 0, 0.95))
 		cd_label.position = Vector2(0, 0)
-		cd_label.size = Vector2(68, 60)
+		cd_label.size = Vector2(50, 44)
 		cd_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cd_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cd_label.visible = false
 		pnl.add_child(cd_label)
-		var mp_lbl := _lbl("", 11, Color("74b9ff"), FONT_NUM, 3, Color(0, 0, 0, 0.9))
-		mp_lbl.position = Vector2(38, -2)
-		mp_lbl.size = Vector2(30, 16)
+		var mp_lbl := _lbl("", 10, Color("74b9ff"), FONT_NUM, 3, Color(0, 0, 0, 0.9))
+		mp_lbl.position = Vector2(27, -1)
+		mp_lbl.size = Vector2(23, 13)
 		mp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		mp_lbl.visible = false
 		pnl.add_child(mp_lbl)
-		var key_lbl := _lbl(keys[i], 13, Color("d6c49c"), FONT_BODY, 4, Color(0, 0, 0, 0.95))
-		key_lbl.position = Vector2(-4, 61)
-		key_lbl.size = Vector2(76, 18)
+		var lv_lbl := _lbl("", 9, Color("ffe08a"), FONT_NUM, 3, Color(0, 0, 0, 0.95))
+		lv_lbl.position = Vector2(2, 29)
+		lv_lbl.size = Vector2(46, 13)
+		lv_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		lv_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		lv_lbl.visible = false
+		pnl.add_child(lv_lbl)
+		var key_lbl := _lbl(keys[i], 11, Color("d6c49c"), FONT_BODY, 4, Color(0, 0, 0, 0.95))
+		key_lbl.position = Vector2(-2, 45)
+		key_lbl.size = Vector2(54, 15)
 		key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		slot.add_child(key_lbl)
-		p9_slots.append({"pnl": pnl, "glyph": glyph, "cd_rect": cd_rect, "cd_label": cd_label, "mp_lbl": mp_lbl, "key_lbl": key_lbl})
+		p9_slots.append({"pnl": pnl, "glyph": glyph, "icon": icon, "icon_path": "", "lv_lbl": lv_lbl, "cd_rect": cd_rect, "cd_label": cd_label, "mp_lbl": mp_lbl, "key_lbl": key_lbl})
 
 	# 槽上方：职业与核心面板摘要
-	p9_power_label = _lbl("", 15, Color("e7c87a"), FONT_BODY, 6, Color(0.02, 0.02, 0.04, 0.95))
-	p9_power_label.position = Vector2(312, -124)
+	p9_power_label = _lbl("", 13, Color("e7c87a"), FONT_BODY, 6, Color(0.02, 0.02, 0.04, 0.95))
 	p9_power_label.anchor_top = 1.0
 	p9_power_label.anchor_bottom = 1.0
-	p9_power_label.offset_left = 312.0
-	p9_power_label.offset_right = 1040.0
-	p9_power_label.offset_top = -126.0
-	p9_power_label.offset_bottom = -106.0
+	p9_power_label.offset_left = 170.0
+	p9_power_label.offset_right = 720.0
+	p9_power_label.offset_top = -94.0
+	p9_power_label.offset_bottom = -76.0
+	p9_power_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	p9_box.add_child(p9_power_label)
 
 	# 右上迷雾小地图与层数标题
@@ -1825,10 +1841,10 @@ func _p9_build_hud() -> void:
 	p9_loot_label.anchor_right = 1.0
 	p9_loot_label.anchor_top = 1.0
 	p9_loot_label.anchor_bottom = 1.0
-	p9_loot_label.offset_left = -520.0
-	p9_loot_label.offset_right = -20.0
-	p9_loot_label.offset_top = -290.0
-	p9_loot_label.offset_bottom = -24.0
+	p9_loot_label.offset_left = -460.0
+	p9_loot_label.offset_right = -16.0
+	p9_loot_label.offset_top = -440.0
+	p9_loot_label.offset_bottom = -146.0
 	p9_loot_label.add_theme_font_override("normal_font", FONT_BODY)
 	p9_loot_label.add_theme_font_override("bold_font", FONT_BODY)
 	p9_loot_label.add_theme_font_size_override("normal_font_size", 15)
@@ -1853,6 +1869,22 @@ func _p9_build_hud() -> void:
 		hud_pet_label.visible = false
 
 
+func _p9_slot_icon(sl: Dictionary, path: String, mod_col: Color) -> bool:
+	var ic: TextureRect = sl.get("icon", null)
+	if ic == null:
+		return false
+	if path == "" or not ResourceLoader.exists(path):
+		ic.visible = false
+		return false
+	var cur := str(sl.get("icon_path", ""))
+	if cur != path:
+		ic.texture = load(path)
+		sl["icon_path"] = path
+	ic.visible = true
+	ic.modulate = mod_col
+	return true
+
+
 func _p9_update_hud(d: Dictionary) -> void:
 	if p9_box == null:
 		return
@@ -1863,11 +1895,15 @@ func _p9_update_hud(d: Dictionary) -> void:
 	var hp_cur := float(d.get("hp", 0.0))
 	var hp_max := maxf(1.0, float(d.get("hp_max", 1.0)))
 	p9_orb_hp.set_values(hp_cur / hp_max, hp_cur, hp_max, "气血")
-	var mp_cur := float(pd.get("mp", 0.0))
-	var mp_max := maxf(1.0, float(pd.get("mp_max", 1.0)))
-	p9_orb_mp.set_values(mp_cur / mp_max, mp_cur, mp_max, "法力")
+	# P11：蓝球只在“习得魔法技能”后出现（右下角），与左侧红球分开；没学过法术技能时法力条彻底隐藏
+	var show_mp := bool(pd.get("show_mp", true))
+	p9_orb_mp.visible = show_mp
+	if show_mp:
+		var mp_cur := float(pd.get("mp", 0.0))
+		var mp_max := maxf(1.0, float(pd.get("mp_max", 1.0)))
+		p9_orb_mp.set_values(mp_cur / mp_max, mp_cur, mp_max, "法力")
 
-	# 槽 0：普攻；槽 1..4：职业技能（Q E R Shift）；槽 5：空格闪避；槽 6..7：墨宝
+	# 槽 0：普攻；槽 1..4：职业技能（Q E R Shift，未习得则显示暗色图标+“未学”）；槽 5：空格闪避；槽 6..7：墨宝
 	var cds: Array = d.get("cds", [])
 	for i in p9_slots.size():
 		var sl: Dictionary = p9_slots[i]
@@ -1876,19 +1912,38 @@ func _p9_update_hud(d: Dictionary) -> void:
 		var cl: Label = sl["cd_label"]
 		var ml: Label = sl["mp_lbl"]
 		var pl: Panel = sl["pnl"]
+		var lvl: Label = sl.get("lv_lbl", null)
 		if i == 0:
 			g.text = str(pd.get("basic_glyph", "拳"))
 			g.add_theme_color_override("font_color", Color("d8f4ff"))
+			var has_bic: bool = _p9_slot_icon(sl, str(pd.get("basic_icon", "")), Color(1, 1, 1, 1))
+			g.visible = not has_bic
 			r.visible = false
 			cl.visible = false
 			ml.visible = false
+			if lvl != null:
+				lvl.visible = false
 		elif i >= 1 and i <= 4:
 			var sks: Array = pd.get("skills", [])
 			if sks.size() >= i:
 				var sk: Dictionary = sks[i - 1]
+				var locked := bool(sk.get("locked", false))
+				var lv_n := int(sk.get("lv", 0))
+				var has_ic: bool = _p9_slot_icon(sl, str(sk.get("icon", "")), Color(0.28, 0.30, 0.40, 0.92) if locked else Color(1, 1, 1, 1))
 				g.text = str(sk.get("glyph", "技"))
 				var col: Color = sk.get("color", Color.WHITE)
 				g.add_theme_color_override("font_color", col if bool(sk.get("mp_ok", true)) else Color("5d6b82"))
+				g.visible = not has_ic
+				if lvl != null:
+					lvl.visible = true
+					lvl.text = "未学" if lv_n <= 0 else "Lv%d" % lv_n
+					lvl.add_theme_color_override("font_color", Color("ff9d6b") if lv_n <= 0 else (Color("ffe08a") if lv_n >= 5 else Color("d8e6f6")))
+				if locked:
+					r.visible = false
+					cl.visible = false
+					ml.visible = false
+					pl.modulate.a = 1.0
+					continue
 				var ratio := float(sk.get("ratio", 0.0))
 				if ratio > 0.02:
 					r.visible = true
@@ -1903,6 +1958,10 @@ func _p9_update_hud(d: Dictionary) -> void:
 				ml.add_theme_color_override("font_color", Color("6fc0ff") if bool(sk.get("mp_ok", true)) else Color("ff6b5b"))
 			else:
 				# legacy 拳脚模式：映射旧 Q / E / R / Shift 槽位冷却
+				_p9_slot_icon(sl, "", Color.WHITE)
+				g.visible = true
+				if lvl != null:
+					lvl.visible = false
 				var legacy_idx := i - 1
 				var lc: Dictionary = cds[legacy_idx + 1] if legacy_idx + 1 < cds.size() else {}
 				var lr := float(lc.get("ratio", 0.0)) if i <= 3 else 0.0
@@ -1914,6 +1973,10 @@ func _p9_update_hud(d: Dictionary) -> void:
 		elif i == 5:
 			g.text = "闪"
 			g.add_theme_color_override("font_color", Color("9ef0cf"))
+			var has_dic: bool = _p9_slot_icon(sl, str(pd.get("dash_icon", "")), Color(1, 1, 1, 1))
+			g.visible = not has_dic
+			if lvl != null:
+				lvl.visible = false
 			var dash_c: Dictionary = cds[3] if cds.size() > 3 else {}
 			var dr := float(dash_c.get("ratio", 0.0))
 			r.visible = dr > 0.02
@@ -1926,6 +1989,10 @@ func _p9_update_hud(d: Dictionary) -> void:
 			var rc: Dictionary = rcards[i - 6] if i - 6 < rcards.size() else {}
 			var rrect: ColorRect = sl["cd_rect"]
 			var rlbl: Label = sl["cd_label"]
+			_p9_slot_icon(sl, "", Color.WHITE)
+			g.visible = true
+			if lvl != null:
+				lvl.visible = false
 			ml.visible = false
 			if rc.is_empty() or bool(rc.get("empty", true)):
 				g.text = "空"

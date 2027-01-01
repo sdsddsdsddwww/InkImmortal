@@ -55,6 +55,12 @@ var _click_last_d := 0.0
 var _pos_pre_move := Vector3.ZERO
 var _basic_step := 0
 var _p9_runes: Array = []
+# ---- P11 技能树（0=未习得，1..5 级）/ 兵刃显隐 / 本命兵刃 ----
+var skill_lv: Array = [0, 0, 0, 0]
+var has_magic_skill := false
+var has_weapon := false
+var _weapon_rarity := -1
+var _weapon_tint_key := ""
 const SWORD_SCENE := preload("res://assets/models/sword.glb")
 const BOUND := 13.2
 const HUB_BOUND := 14.4
@@ -282,6 +288,7 @@ func _attach_model(skin_name: String) -> void:
 				_tip_local = rest_inv * Vector3(0.0, 0.65, 0.0)
 				_hilt_local = rest_inv * Vector3(0.0, 0.05, 0.0)
 	_setup_cloth(skin_name)
+	_weapon_tint_key = ""
 	_set_sword_in_hand(false)
 	_sync_class_weapon()
 	if anim != null:
@@ -298,37 +305,85 @@ func hide_hand_sword() -> void:
 
 
 func _sync_class_weapon() -> void:
-	if class_id in ["mage", "ferry"]:
-		_sword_in_hand = false
-		if sword_mesh != null and is_instance_valid(sword_mesh):
-			sword_mesh.visible = false
-		if sheath_mesh != null and is_instance_valid(sheath_mesh):
-			sheath_mesh.visible = true
-	elif class_id in ["sword", "warrior"]:
-		_sword_in_hand = true
-		if sword_mesh != null and is_instance_valid(sword_mesh):
-			sword_mesh.visible = true
-		if sheath_mesh != null and is_instance_valid(sheath_mesh):
-			sheath_mesh.visible = false
-	else:
-		_set_sword_in_hand(false)
+	# P11 兵刃规矩：非战斗（山门闲逛 / 整备）一律收起武器；踏入地牢战斗才从虚空中取出握在手里；
+	# 没有装备兵刃时全程空手（拳脚），不再默认送武器。
+	_apply_weapon_look()
+	var show_now: bool = bool(has_weapon) and not hub_mode and (not dead)
+	_set_sword_in_hand(show_now)
 
 
 func _set_sword_in_hand(on: bool) -> void:
+	if class_id == "legacy":
+		_sword_in_hand = on
+		if sword_mesh != null and is_instance_valid(sword_mesh):
+			sword_mesh.visible = on
+		if sheath_mesh != null and is_instance_valid(sheath_mesh):
+			sheath_mesh.visible = not on
+		return
+	# 剑仙/武士的主兵刃节点为 HeroSword；法师/摆渡人的法杖/巨镰主节点为 HeroSheath
+	var show_w: bool = on and bool(has_weapon) and not hub_mode and (not dead)
 	if class_id in ["mage", "ferry"]:
 		_sword_in_hand = false
 		if sword_mesh != null and is_instance_valid(sword_mesh):
 			sword_mesh.visible = false
 		if sheath_mesh != null and is_instance_valid(sheath_mesh):
-			sheath_mesh.visible = true
+			sheath_mesh.visible = show_w
 		return
-	if class_id in ["sword", "warrior"]:
-		on = true
-	_sword_in_hand = on
+	_sword_in_hand = show_w
 	if sword_mesh != null and is_instance_valid(sword_mesh):
-		sword_mesh.visible = on
+		sword_mesh.visible = show_w
 	if sheath_mesh != null and is_instance_valid(sheath_mesh):
-		sheath_mesh.visible = not on
+		sheath_mesh.visible = false
+
+
+## 兵刃品阶外观：绿/黄/红/橙/紫越高，刃身自发光越盛、体量略增（配色取 ITEM_RARITY）
+func _apply_weapon_look() -> void:
+	var node: Node3D = null
+	if class_id in ["sword", "warrior"]:
+		node = sword_mesh
+	elif class_id in ["mage", "ferry"]:
+		node = sheath_mesh
+	if node == null or not is_instance_valid(node):
+		return
+	var rar: int = _weapon_rarity if has_weapon else -1
+	var tint_key := "%s|%d" % [str(class_id), rar]
+	if _weapon_tint_key == tint_key:
+		return
+	_weapon_tint_key = tint_key
+	var col := Color("cfefff")
+	var energy := 2.0
+	var sc := 1.0
+	if rar >= 0:
+		col = Color(str(P9D.ITEM_RARITY[clampi(rar, 0, P9D.RARITY_MAX)]["color"]))
+		energy = 2.0 + float(rar) * 0.95
+		sc = 1.0 + float(rar) * 0.05
+	node.scale = Vector3.ONE * sc
+	_tint_weapon_node(node, col, energy)
+
+
+func _tint_weapon_node(n: Node, col: Color, energy: float) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh != null:
+			for si in mi.mesh.get_surface_count():
+				var m = mi.get_active_material(si)
+				if m is StandardMaterial3D:
+					var dm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+					dm.emission_enabled = true
+					dm.emission = col
+					dm.emission_energy_multiplier = energy
+					var hi := Color(minf(1.0, col.r * 0.55 + 0.42), minf(1.0, col.g * 0.55 + 0.42), minf(1.0, col.b * 0.55 + 0.42))
+					dm.albedo_color = dm.albedo_color.lerp(hi, 0.42)
+					mi.set_surface_override_material(si, dm)
+	for c in n.get_children():
+		_tint_weapon_node(c, col, energy)
+
+
+func _skill_power(slot: int) -> float:
+	var lv := 1
+	if slot >= 0 and slot < skill_lv.size():
+		lv = maxi(1, int(skill_lv[slot]))
+	return P9D.skill_pow_mult(lv)
 
 
 func reset_run() -> void:
@@ -1793,13 +1848,20 @@ func apply_p9_loadout(hs: Dictionary) -> void:
 	var item_spd := 0.0
 	var item_dmg := 0.0
 	var eq: Dictionary = hs.get("eq", {})
+	var wpn: Dictionary = eq.get("weapon", {})
+	has_weapon = not wpn.is_empty()
+	_weapon_rarity = int(wpn.get("rarity", 0)) if has_weapon else -1
+	var wpn_native: bool = P9D.weapon_is_native(class_id, wpn)
 	for s_key in P9D.EQUIP_SLOTS:
 		var it: Dictionary = eq.get(s_key, {})
 		if it.is_empty():
 			continue
+		var slot_mul := 1.0
+		if s_key == "weapon":
+			slot_mul = 1.15 if wpn_native else 0.5
 		for af in P9D.item_affixes_scaled(it):
 			var ak := str(af["key"])
-			var av := float(af["val"])
+			var av := float(af["val"]) * slot_mul
 			match ak:
 				"atk_flat": item_atk += av
 				"hp_flat": item_hp += av
@@ -1857,6 +1919,10 @@ func apply_p9_loadout(hs: Dictionary) -> void:
 	atk_interval_mult *= maxf(0.65, 1.0 - float(a_agi) * 0.012)
 	atk_dmg = (atk_dmg + item_atk + float(a_str) * 3.0) * (1.0 + item_dmg + float(a_str) * 0.008)
 	dash_cd = 0.95 * r_dash_cd
+	# P11：技能树等级（没学过的技能为 0 级，无法施放）+ 是否习得魔法技能（决定蓝球是否出现）
+	skill_lv = P9D.class_skill_lvs(hs, class_id)
+	has_magic_skill = P9D.class_has_magic(hs, class_id)
+	_sync_class_weapon()
 
 
 func skill_dmg(pct: float) -> float:
@@ -1889,6 +1955,7 @@ func _p9_tick_timers(dt: float) -> void:
 			var col := Color("ff4a32")
 			main.vfx.ring_pulse(position, 3.9, Color(col.r, col.g, col.b, 0.78), 0.26)
 			main.p9_spawn_arc_slash(position, face_dir, col, 3.6, 1.0, 1)
+			main.vfx.sakuga("fire_slash_01", position + Vector3(0, 1.15, 0), 4.8, {"fps": 46.0, "flip": int(main.game_time * 6.0) % 2 == 0})
 			main.area_damage(position, 3.8, skill_dmg(0.78), {"kind": "spin", "hit_vfx": "slash", "color": col, "knock": 5.5})
 			main.damage_dungeon_breakables(position, 3.8, skill_dmg(0.78))
 			main.sfx("sfx_cyber_sword", 0.5, randf_range(1.15, 1.3))
@@ -2096,7 +2163,12 @@ func cast_class_skill(slot: int) -> bool:
 		return false
 	var defs: Array = P9D.CLASSES[class_id]["skills"]
 	var sk: Dictionary = defs[slot]
-	var cd_need: float = float(sk["cd"]) * maxf(0.45, 1.0 - cdr - (0.12 if shrine_cdr_t > 0.0 else 0.0))
+	var sk_lv: int = int(skill_lv[slot]) if slot < skill_lv.size() else 0
+	if sk_lv <= 0:
+		main.vfx.float_text(position + Vector3(0, 2.1, 0), "未习得 · 往山门天机碑技能树修习", Color("ffb86b"), 0.85)
+		main.sfx("sfx_wood_deny", 0.35, 1.22)
+		return false
+	var cd_need: float = float(sk["cd"]) * P9D.skill_cd_mult(sk_lv) * maxf(0.45, 1.0 - cdr - (0.12 if shrine_cdr_t > 0.0 else 0.0))
 	var mp_need: float = float(sk["mp"])
 	if float(class_cd[slot]) > 0.02:
 		return false
@@ -2119,6 +2191,11 @@ func cast_class_skill(slot: int) -> bool:
 	face_dir = dir
 	invuln_t = maxf(invuln_t, 0.35)
 	play_action(str(sk["anim"]), float(sk["lock"]), 1.0, true)
+	# 圆满（Lv5）额外灵光爆发，等级越高越有“大成”的仪式感
+	if sk_lv >= P9D.SKILL_MAX_LV and main.vfx != null and main.vfx.has_method("sakuga"):
+		main.vfx.sakuga("light_charge_01", position + Vector3(0, 1.2, 0), 3.4, {"add": true, "tint": col})
+	if main.vfx != null and main.vfx.has_method("sakuga"):
+		main.vfx.sakuga("light_charge_01" if sk_lv < 3 else "light_aura_01", position + Vector3(0, 1.0, 0), 2.4 + 0.25 * float(sk_lv), {"add": true, "tint": col, "fps": 34.0})
 	var tpos: Vector3 = main.aim_point
 	tpos.y = 0.0
 	var dist_to := Vector2(tpos.x - position.x, tpos.z - position.z).length()
@@ -2146,6 +2223,7 @@ func _alive_playing() -> bool:
 
 
 func _skill_sword(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
+	var pow: float = _skill_power(slot)
 	match slot:
 		0:
 			main.schedule(0.48, func() -> void:
@@ -2155,9 +2233,11 @@ func _skill_sword(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 					var sp_ang := (float(i) - float(cnt - 1) * 0.5) * 12.0
 					var d2 := dir.rotated(Vector3.UP, deg_to_rad(sp_ang))
 					main.p9_spawn_proj(position + Vector3(0, 1.2, 0) + d2 * 0.6, d2, {
-						"speed": 24.0, "life": 1.35, "dmg": skill_dmg(1.75), "pierce": 4, "radius": 0.7, "size": 1.35, "kind": "sword", "color": col,
+						"speed": 24.0, "life": 1.35, "dmg": skill_dmg(pow * 1.75), "pierce": 4, "radius": 0.7, "size": 1.35, "kind": "sword", "color": col,
 					})
 				main.vfx.slash_arc(position, dir, 4.4, 100.0, Color(col.r, col.g, col.b, 0.92))
+				main.vfx.sakuga("ice_slash_01", position + dir * 1.1 + Vector3(0, 1.18, 0), 4.9, {"fps": 38.0})
+				main.vfx.sakuga("light_impact_01", position + dir * 1.7 + Vector3(0, 1.1, 0), 3.2, {"fps": 42.0, "add": true})
 				main.sfx("sfx_cyber_sword", 0.95, 1.08)
 				main.sfx("sfx_laser_bolt", 0.55, 1.1)
 			)
@@ -2165,6 +2245,8 @@ func _skill_sword(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 			main.schedule(0.45, func() -> void:
 				if not _alive_playing(): return
 				main.p9_spawn_orbit_swords(position, 10 + proj_bonus * 2, col, 1.5, 6.0)
+				main.vfx.sakuga("light_aura_01", position + Vector3(0, 0.85, 0), 4.8, {"loop": true, "life": 1.5})
+				main.vfx.sakuga("wind_vortex_01", position, 5.0, {"ground": true, "loop": true, "life": 1.5})
 				main.sfx("sfx_servo", 0.8, 1.15)
 			)
 		2:
@@ -2180,11 +2262,14 @@ func _skill_sword(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 						main.vfx.spark(p_test + Vector3(0, 1.1, 0), col, 4, 3.0, 0.2, 0.2, main.vfx.spr("sparkle"), true, -1.0)
 				else:
 					position = dest
-				main.p9_line_damage(start_p, position, 2.8, skill_dmg(3.3), col)
+				main.p9_line_damage(start_p, position, 2.8, skill_dmg(pow * 3.3), col)
 				main.p9_spawn_arc_slash(start_p.lerp(position, 0.5), dir, col, 5.5, 1.6, 1)
 				main.p9_spawn_arc_slash(start_p.lerp(position, 0.5), dir.rotated(Vector3.UP, PI * 0.5), col, 5.0, 1.6, 1)
 				if main.gh != null:
 					main.gh.slash(start_p + Vector3(0, 1.1, 0), dir, 2.8, 120.0, 15.0, col, 0.32, false, false)
+				var mid_sw: Vector3 = start_p.lerp(position, 0.5)
+				main.vfx.sakuga("thunder_impact_02", Vector3(mid_sw.x, 1.05, mid_sw.z), 4.8, {"fps": 40.0})
+				main.vfx.sakuga("light_slash_01", Vector3(mid_sw.x, 1.2, mid_sw.z), 5.8, {"fps": 42.0})
 				invuln_t = maxf(invuln_t, 0.45)
 				main.shake(0.55)
 				main.hitstop_t = maxf(main.hitstop_t, 0.05)
@@ -2194,13 +2279,16 @@ func _skill_sword(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 		3:
 			main.schedule(0.78, func() -> void:
 				if not _alive_playing(): return
-				main.p9_add_domain(tpos, 6.4, 5.2, col, "sword", skill_dmg(0.95), 0.38)
+				main.p9_add_domain(tpos, 6.4, 5.2, col, "sword", skill_dmg(pow * 0.95), 0.38)
 				main.vfx.ring_pulse(tpos, 6.4, Color(col.r, col.g, col.b, 0.95), 0.7)
+				main.vfx.sakuga("light_column_02", tpos, 3.6, {"fps": 32.0})
+				main.vfx.sakuga("light_impact_02", tpos + Vector3(0, 0.7, 0), 6.4, {"fps": 34.0})
 				main.sfx("sfx_thunder", 0.9, 1.05)
 			)
 
 
 func _skill_mage(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
+	var pow: float = _skill_power(slot)
 	match slot:
 		0:
 			main.schedule(0.52, func() -> void:
@@ -2210,15 +2298,19 @@ func _skill_mage(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 					var off := (float(i) - float(cnt - 1) * 0.5) * 0.75
 					var side := Vector3(dir.z, 0.0, -dir.x) * off
 					main.p9_spawn_proj(position + Vector3(0, 1.3, 0) + dir * 0.6 + side, dir, {
-						"speed": 34.0, "life": 0.95, "dmg": skill_dmg(2.45), "pierce": 8, "radius": 0.85, "size": 1.8, "kind": "lance", "color": col,
+						"speed": 34.0, "life": 0.95, "dmg": skill_dmg(pow * 2.45), "pierce": 8, "radius": 0.85, "size": 1.8, "kind": "lance", "color": col,
 					})
 				main.vfx.ring_pulse(position + dir * 0.8, 2.0, col, 0.25)
+				main.vfx.sakuga("dark_slash_01", position + dir * 1.0 + Vector3(0, 1.25, 0), 4.5, {"fps": 40.0})
+				main.vfx.sakuga("dark_charge_01", position + Vector3(0, 1.2, 0), 2.8, {"fps": 36.0})
 				main.sfx("sfx_laser_bolt", 0.95, 0.92)
 			)
 		1:
 			main.schedule(0.72, func() -> void:
 				if not _alive_playing(): return
-				main.p9_add_domain(tpos, 5.4, 4.2, col, "gravity", skill_dmg(0.62), 0.4)
+				main.p9_add_domain(tpos, 5.4, 4.2, col, "gravity", skill_dmg(pow * 0.62), 0.4)
+				main.vfx.sakuga("dark_impact_03", tpos, 5.8, {"loop": true, "life": 3.8, "fps": 20.0})
+				main.vfx.sakuga("dark_impact_02", tpos + Vector3(0, 0.9, 0), 4.8, {"fps": 34.0})
 				main.sfx("sfx_magic_bolt", 0.85, 0.65)
 			)
 		2:
@@ -2227,10 +2319,11 @@ func _skill_mage(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 				var icy := Color(0.45, 0.85, 1.0)
 				main.vfx.ring_pulse(position, 6.4, Color(icy.r, icy.g, icy.b, 0.95), 0.5)
 				main.vfx.flip(6, position + Vector3(0, 0.6, 0), 4.5, false, Color(icy.r, icy.g, icy.b, 0.8), 1.4)
+				main.vfx.sakuga("ice_impact_01", position + Vector3(0, 0.95, 0), 7.0, {"fps": 40.0})
 				for e in main.enemies:
 					if is_instance_valid(e) and not e.dead and position.distance_to(e.position) <= 6.4:
 						e.add_slow(0.55, 3.5)
-				main.area_damage(position, 6.4, skill_dmg(1.5), {"kind": "frost", "color": icy, "hit_vfx": "slash", "knock": 4.0})
+				main.area_damage(position, 6.4, skill_dmg(pow * 1.5), {"kind": "frost", "color": icy, "hit_vfx": "slash", "knock": 4.0})
 				main.sfx("sfx_ice_cast", 0.9)
 				main.schedule(0.35, func() -> void:
 					if not _alive_playing(): return
@@ -2238,7 +2331,8 @@ func _skill_mage(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 					main.vfx.ring_pulse(position, 7.0, Color(fire.r, fire.g, fire.b, 0.95), 0.45)
 					if main.gh != null:
 						main.gh.fire_ring(position, 6.8, fire, Color(1.0, 0.8, 0.35), 0.55)
-					main.area_damage(position, 6.6, skill_dmg(2.1), {"kind": "fire", "color": fire, "burn": 4.0, "knock": 8.0})
+					main.vfx.sakuga("fire_impact_02", position + Vector3(0, 0.95, 0), 7.8, {"fps": 38.0})
+					main.area_damage(position, 6.6, skill_dmg(pow * 2.1), {"kind": "fire", "color": fire, "burn": 4.0, "knock": 8.0})
 					main.shake(0.5)
 					main.sfx("sfx_fire_cast", 0.95)
 				)
@@ -2246,18 +2340,20 @@ func _skill_mage(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 		3:
 			main.schedule(0.8, func() -> void:
 				if not _alive_playing(): return
-				main.p9_start_meteors(tpos, 8 + proj_bonus * 2, col, skill_dmg(2.15))
+				main.p9_start_meteors(tpos, 8 + proj_bonus * 2, col, skill_dmg(pow * 2.15))
 			)
 
 
 func _skill_ferry(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
+	var pow: float = _skill_power(slot)
 	match slot:
 		0:
 			main.schedule(0.50, func() -> void:
 				if not _alive_playing(): return
 				main.p9_spawn_arc_slash(position, dir, col, 5.2, 1.5, 3)
+				main.vfx.sakuga("poison_slash_01", position + dir * 1.5 + Vector3(0, 1.16, 0), 5.4, {"fps": 38.0})
 				main.p9_spawn_proj(position + Vector3(0, 1.2, 0) + dir * 0.5, dir, {
-					"speed": 20.0, "life": 0.8, "dmg": skill_dmg(1.85), "pierce": 5, "radius": 1.1, "size": 2.2, "kind": "crescent", "color": col, "pull_to": position, "leech": 6.0,
+					"speed": 20.0, "life": 0.8, "dmg": skill_dmg(pow * 1.85), "pierce": 5, "radius": 1.1, "size": 2.2, "kind": "crescent", "color": col, "pull_to": position, "leech": 6.0,
 				})
 				for e in main.enemies:
 					if is_instance_valid(e) and not e.dead and not e.is_boss:
@@ -2278,13 +2374,14 @@ func _skill_ferry(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 				if not _alive_playing(): return
 				main.vfx.ring_pulse(position, 6.6, Color(col.r, col.g, col.b, 0.95), 0.55)
 				main.vfx.flip(randi_range(1, 14), position + Vector3(0, 0.8, 0), 6.0, false, col, 1.8)
+				main.vfx.sakuga("poison_impact_02", position + Vector3(0, 0.95, 0), 7.0, {"fps": 36.0})
 				var hit_n := 0
 				for e in main.enemies:
 					if is_instance_valid(e) and not e.dead and position.distance_to(e.position) <= 6.6:
 						e.add_slow(0.35, 3.0)
 						hit_n += 1
-				main.area_damage(position, 6.6, skill_dmg(1.95), {"kind": "soul", "color": col, "knock": 9.0})
-				main.damage_dungeon_breakables(position, 6.6, skill_dmg(1.95))
+				main.area_damage(position, 6.6, skill_dmg(pow * 1.95), {"kind": "soul", "color": col, "knock": 9.0})
+				main.damage_dungeon_breakables(position, 6.6, skill_dmg(pow * 1.95))
 				heal_hp(12.0 + float(mini(hit_n, 12)) * 4.0)
 				_mp_gain(12.0 + float(mini(hit_n, 12)) * 3.0)
 				main.sfx("sfx_soul_wail", 1.0, 0.9)
@@ -2293,25 +2390,30 @@ func _skill_ferry(slot: int, dir: Vector3, tpos: Vector3, col: Color) -> void:
 		2:
 			main.schedule(0.65, func() -> void:
 				if not _alive_playing(): return
+				main.vfx.sakuga("dark_charge_01", position + Vector3(0, 1.2, 0), 3.6, {"fps": 38.0})
 				var cnt := 6 + proj_bonus
 				for i in cnt:
 					var ang := TAU * float(i) / float(cnt)
 					var d2 := Vector3(cos(ang), 0, sin(ang)).lerp(dir, 0.45).normalized()
 					main.p9_spawn_proj(position + Vector3(0, 1.4, 0) + d2 * 0.7, d2, {
-						"speed": 15.5, "life": 4.5, "dmg": skill_dmg(1.85), "pierce": 0, "radius": 0.65, "size": 1.25, "kind": "soul", "homing": 5.8, "color": col,
+						"speed": 15.5, "life": 4.5, "dmg": skill_dmg(pow * 1.85), "pierce": 0, "radius": 0.65, "size": 1.25, "kind": "soul", "homing": 5.8, "color": col,
 					})
+				main.vfx.sakuga("poison_impact_01", position + Vector3(0, 1.05, 0), 5.2, {"fps": 36.0})
 				main.sfx("sfx_soul_wail", 1.0, 0.75)
 			)
 		3:
 			main.schedule(0.8, func() -> void:
 				if not _alive_playing(): return
-				main.p9_add_domain(position, 7.2, 5.5, col, "river", skill_dmg(0.95), 0.35, true)
+				main.p9_add_domain(position, 7.2, 5.5, col, "river", skill_dmg(pow * 0.95), 0.35, true)
+				main.vfx.sakuga("water_column_01", position, 3.8, {"fps": 30.0})
+				main.vfx.sakuga("poison_impact_01", position, 4.6, {"ground": true, "loop": true, "life": 4.2, "fps": 24.0})
 				main.sfx("sfx_soul_wail", 1.0, 0.65)
 				main.sfx("sfx_boss_roar", 0.5, 1.35)
 			)
 
 
 func _skill_warrior(slot: int, dir: Vector3, _tpos: Vector3, col: Color) -> void:
+	var pow: float = _skill_power(slot)
 	match slot:
 		0:
 			main.schedule(0.56, func() -> void:
@@ -2319,13 +2421,15 @@ func _skill_warrior(slot: int, dir: Vector3, _tpos: Vector3, col: Color) -> void
 				for ang in [-45.0, 45.0]:
 					var d2 := dir.rotated(Vector3.UP, deg_to_rad(ang))
 					main.p9_spawn_proj(position + Vector3(0, 1.15, 0) + d2 * 0.5, d2, {
-						"speed": 25.0, "life": 1.1, "dmg": skill_dmg(2.05), "pierce": 5, "radius": 1.0, "size": 2.0, "kind": "crescent", "color": col, "burn": 3.0,
+						"speed": 25.0, "life": 1.1, "dmg": skill_dmg(pow * 2.05), "pierce": 5, "radius": 1.0, "size": 2.0, "kind": "crescent", "color": col, "burn": 3.0,
 					})
 				for extra in proj_bonus:
 					main.p9_spawn_proj(position + Vector3(0, 1.15, 0), dir.rotated(Vector3.UP, deg_to_rad(20.0 * float(extra + 1))), {
-						"speed": 23.0, "life": 1.0, "dmg": skill_dmg(1.4), "pierce": 4, "radius": 0.8, "size": 1.5, "kind": "crescent", "color": col, "burn": 2.0,
+						"speed": 23.0, "life": 1.0, "dmg": skill_dmg(pow * 1.4), "pierce": 4, "radius": 0.8, "size": 1.5, "kind": "crescent", "color": col, "burn": 2.0,
 					})
 				main.p9_spawn_arc_slash(position, dir, col, 4.6, 1.5, 2)
+				main.vfx.sakuga("fire_slash_01", position + dir * 1.3 + Vector3(0, 1.2, 0), 5.6, {"fps": 38.0})
+				main.vfx.sakuga("fire_impact_01", position + dir * 1.6 + Vector3(0, 1.0, 0), 3.6, {"fps": 38.0})
 				main.sfx("sfx_cyber_sword", 0.95, 0.8)
 				main.sfx("sfx_fire_cast", 0.7, 1.1)
 			)
@@ -2344,9 +2448,11 @@ func _skill_warrior(slot: int, dir: Vector3, _tpos: Vector3, col: Color) -> void
 				main.vfx.boss_slam(fc, 4.2)
 				if main.gh != null:
 					main.gh.ground_arc(fc, col, 5.2, 1.3)
+				main.vfx.sakuga("rock_column_01", fc, 4.6, {"fps": 32.0, "rot": 0.6})
+				main.vfx.sakuga("rock_impact_01", fc + Vector3(0, 0.8, 0), 6.0, {"fps": 36.0})
 				main.vfx.ring_pulse(fc, 5.4, Color(1.0, 0.45, 0.14, 0.95), 0.55)
-				main.area_damage(fc, 5.4, skill_dmg(2.7), {"kind": "slam", "color": col, "knock": 15.0})
-				main.damage_dungeon_breakables(fc, 5.4, skill_dmg(2.7))
+				main.area_damage(fc, 5.4, skill_dmg(pow * 2.7), {"kind": "slam", "color": col, "knock": 15.0})
+				main.damage_dungeon_breakables(fc, 5.4, skill_dmg(pow * 2.7))
 				main.shake(0.75)
 				main.hitstop_t = maxf(main.hitstop_t, 0.06)
 				main.sfx("sfx_boss_slam", 1.0, 0.88)
@@ -2354,7 +2460,7 @@ func _skill_warrior(slot: int, dir: Vector3, _tpos: Vector3, col: Color) -> void
 				main.schedule(0.3, func() -> void:
 					if not _alive_playing(): return
 					main.vfx.ring_pulse(fc, 7.0, Color(col.r, col.g, col.b, 0.65), 0.4)
-					main.area_damage(fc, 6.8, skill_dmg(0.8), {"kind": "slam2", "color": col, "knock": 8.0})
+					main.area_damage(fc, 6.8, skill_dmg(pow * 0.8), {"kind": "slam2", "color": col, "knock": 8.0})
 				)
 			)
 		2:
@@ -2362,6 +2468,7 @@ func _skill_warrior(slot: int, dir: Vector3, _tpos: Vector3, col: Color) -> void
 				if not _alive_playing(): return
 				spin_t = 2.3
 				spin_tick_t = 0.05
+				main.vfx.sakuga("fire_aura_01", position, 4.6, {"loop": true, "life": 2.3, "fps": 30.0})
 				main.sfx("sfx_boss_roar", 0.65, 1.2)
 				main.sfx("sfx_cyber_sword", 0.85, 0.9)
 			)
@@ -2376,8 +2483,10 @@ func _skill_warrior(slot: int, dir: Vector3, _tpos: Vector3, col: Color) -> void
 				main.vfx.ring_pulse(position, 8.0, rc, 0.75)
 				if main.gh != null:
 					main.gh.fire_ring(position, 8.2, rc, Color(1.0, 0.65, 0.3), 0.8)
-				main.area_damage(position, 8.2, skill_dmg(2.9), {"kind": "ult_warrior", "color": rc, "knock": 16.0})
-				main.damage_dungeon_breakables(position, 8.2, skill_dmg(2.9))
+				main.vfx.sakuga("fire_impact_03", position + Vector3(0, 0.95, 0), 8.6, {"fps": 30.0})
+				main.vfx.sakuga("rock_column_01", position, 5.0, {"fps": 30.0, "rot": 1.2})
+				main.area_damage(position, 8.2, skill_dmg(pow * 2.9), {"kind": "ult_warrior", "color": rc, "knock": 16.0})
+				main.damage_dungeon_breakables(position, 8.2, skill_dmg(pow * 2.9))
 				main.shake(0.85)
 				main.sfx("sfx_boss_roar", 1.0, 0.9)
 				main.sfx("sfx_boss_slam", 1.0, 0.9)

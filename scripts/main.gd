@@ -24,8 +24,8 @@ const P9DungeonScript = preload("res://scripts/p9_dungeon.gd")
 const HUB_PROMPTS := {
 	"master": "F · 参拜师魂 · 玄清真人",
 	"cultivate": "F · 静修台 · 打坐修炼",
-	"forge": "F · 铸剑炉 · 炼器升级",
-	"bd_hub": "F · 天机碑 · 职业功法与装备 BD（或按 B）",
+	"forge": "F · 铁匠铺 · 打造兵刃 / 淬炼装备",
+	"bd_hub": "F · 天机碑 · 技能树 / 功法与装备 BD（或按 B）",
 	"portal": "F · 古传送阵 · 入妖渊",
 	"relics": "F · 墨宝阁 · 装配墨宝 / 墨灵化形",
 	"secret_sword": "F · 剑冢秘境 · 百兵试炼（胜则灵石 +50）",
@@ -1371,30 +1371,47 @@ func _open_cultivate() -> void:
 
 
 func _open_forge() -> void:
+	_p9_ensure_hub_defaults()
 	var lingshi: int = int(hub_state.get("lingshi", 0))
+	var cid := str(hub_state.get("class_id", hero_skin))
+	if cid not in P9D.CLASS_ORDER:
+		cid = "sword"
 	var lines: Array = []
 	var btns: Array = []
-	for key in ["sword", "robe", "pendant"]:
-		var e: Dictionary = EQUIP[key]
-		var lv: int = int(hub_state.get(str(key) + "_lv", 0))
-		var cost: int = _forge_cost(key)
-		var maxed: bool = lv >= int(e["max"])
-		var status := "已淬至极致" if maxed else ("下一重需 %d 灵石" % cost)
-		lines.append("「%s」%s · 第 %d / %d 重 —— %s" % [str(e["glyph"]), str(e["name"]), lv, int(e["max"]), status])
-		btns.append({"id": "forge_" + str(key), "text": ("%s 已臻圆满" % str(e["name"])) if maxed else ("淬炼%s（-%d 灵石）" % [str(e["name"]), cost]), "primary": lv == 0, "disabled": maxed or lingshi < cost})
-	lines.append("剑：剑罡 +4/重，剑气 +5%/重（三重后穿透 +1）　袍：气血 +16/重，护盾 +6/重")
-	lines.append("玉：天雷 +5/重，调息 +0.25/秒·重，修为获取 +6%%/重　　库中灵石 %d" % lingshi)
+	var eq: Dictionary = hub_state.get("eq", {})
+	var wpn: Dictionary = eq.get("weapon", {})
+	var wname := str(P9D.WEAPON_CLASS_NAMES.get(cid, "兵刃"))
+	var held_txt := "空手（尚无兵刃）"
+	if not wpn.is_empty():
+		held_txt = "%s【%s】" % [str(wpn["name"]), str(P9D.ITEM_RARITY[clampi(int(wpn.get("rarity", 0)), 0, P9D.RARITY_MAX)]["name"])]
+	lines.append("【兵刃打造】本命兵刃：%s　·　当前所持：%s" % [wname, held_txt])
+	lines.append("品阶：绿 → 黄 → 红 → 橙 → 紫（紫品神兵为最高，只能由地牢镇守妖王掉落）；炉火只出本职业本命兵刃。")
+	for ti in P9D.FORGE_TIERS.size():
+		var ft: Dictionary = P9D.FORGE_TIERS[ti]
+		var cost := int(ft["cost"])
+		lines.append("  · %s（-%d 灵石）：%s" % [str(ft["name"]), cost, str(ft["desc"])])
+		btns.append({"id": "craft_%d" % ti, "text": "打造兵刃 · %s（-%d 灵石）" % [str(ft["name"]), cost], "primary": ti == 0, "disabled": lingshi < cost})
+	lines.append("库中灵石：%d　·　行囊：%d 件　·　当前通关最深：第 %d 层" % [lingshi, (hub_state.get("bag", []) as Array).size(), int(hub_state.get("max_floor", 1))])
 	for s in P9D.EQUIP_SLOTS:
-		var it: Dictionary = (hub_state.get("eq", {}) as Dictionary).get(s, {})
+		var it: Dictionary = eq.get(s, {})
 		if it.is_empty():
 			continue
 		var ecost: int = P9D.enhance_cost(it)
 		var enh_lv := int(it.get("enh", 0))
 		lines.append("装备强化：%s 当前 +%d · 下档战力提升约 8%%" % [str(it.get("name", "装备")), enh_lv])
 		btns.append({"id": "enh_" + str(s), "text": "强化 %s（-%d 灵石）" % [str(it.get("name", "装备")), ecost], "disabled": lingshi < ecost})
-	btns.append({"id": "close", "text": "离开铸剑炉"})
+	for key in ["sword", "robe", "pendant"]:
+		var e: Dictionary = EQUIP[key]
+		var lv: int = int(hub_state.get(str(key) + "_lv", 0))
+		var cost2: int = _forge_cost(key)
+		var maxed: bool = lv >= int(e["max"])
+		var status := "已淬至极致" if maxed else ("下一重需 %d 灵石" % cost2)
+		lines.append("「%s」%s · 第 %d / %d 重 —— %s" % [str(e["glyph"]), str(e["name"]), lv, int(e["max"]), status])
+		btns.append({"id": "forge_" + str(key), "text": ("%s 已臻圆满" % str(e["name"])) if maxed else ("淬炼%s（-%d 灵石）" % [str(e["name"]), cost2]), "disabled": maxed or lingshi < cost2})
+	lines.append("境界炼器：剑 剑罡+4/重·剑气+5%/重　袍 气血+16/重·护盾+6/重　玉 天雷+5/重·调息+0.25/秒·修为+6%/重")
+	btns.append({"id": "close", "text": "离开铁匠铺"})
 	ui.show_dialog({
-		"title": "铸剑炉 · 炼器升级", "sub": "赤焰未熄，重铸青锋（永久生效，下次入妖渊时生效）",
+		"title": "铁匠铺 · 铸兵炉", "sub": "兵刃不凭空而来：炉火打造，或深入妖渊斩妖夺刃（紫品神兵仅镇守妖王掉落）",
 		"lines": lines, "buttons": btns,
 	})
 	dialog_open = true
@@ -2608,6 +2625,11 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 	var hit_p := Vector3(pos.x, 1.02, pos.z) - d2 * 0.30
 	var is_dot := kind.begins_with("domain_") or kind == "thorns" or kind == "barrel"
 	if not is_dot:
+		# P11：手绘序列帧冲击波（GitHub Sakuga VFX）叠加在落点，按元素/拳脚/暴击切换，big 用 *_02 重冲击
+		var sk_elem := _sakuga_elem_for(hv, kind, hcol)
+		vfx.sakuga_hit(sk_elem, hit_p + Vector3(0.0, 0.04, 0.0), big or crit, Color(1, 1, 1))
+		if crit and not big:
+			vfx.sakuga("light_impact_01", hit_p, 2.3, {"fps": 42.0, "add": true})
 		match hv:
 			"fist":
 				vfx.pack_card("melee_fist_impact", hit_p, d2, 2.1 if big else 1.55, 0.17, Color(0.95, 0.86, 0.62), 18.0 if big else 0.0, 1.0, 0.0)
@@ -2747,8 +2769,14 @@ func on_enemy_killed(e: Enemy) -> void:
 		run_lingshi += 120 + dungeon_floor * 25
 		hub_state["max_floor"] = maxi(int(hub_state.get("max_floor", 1)), dungeon_floor + 1)
 		if dungeon != null and is_instance_valid(dungeon) and dungeon.has_method("spawn_item_drop"):
-			dungeon.spawn_item_drop(pos, P9D.make_item(rng, dungeon_floor + 2, 2))
-			dungeon.spawn_item_drop(pos + Vector3(1.2, 0, 0.7), P9D.make_item(rng, dungeon_floor + 2, 2))
+			var bcid := str(hero.class_id) if hero != null else "sword"
+			if bcid not in P9D.CLASS_ORDER:
+				bcid = "sword"
+			# P11：紫品神兵（最高阶）仅由镇守妖王掉落 —— 必掉本职业紫品本命兵刃 + 橙品 + 一件高阶装备
+			dungeon.spawn_item_drop(pos, P9D.make_item(rng, dungeon_floor + 2, 0, "weapon", P9D.RARITY_BOSS_ONLY, bcid))
+			dungeon.spawn_item_drop(pos + Vector3(1.3, 0, 0.7), P9D.make_item(rng, dungeon_floor + 2, 0, "", 3, bcid))
+			dungeon.spawn_item_drop(pos + Vector3(-1.3, 0, 0.6), P9D.make_item(rng, dungeon_floor + 2, 2, "", -1, bcid))
+			ui.banner("镇守妖王伏诛 · 紫品神兵现世", "本命兵刃「%s」已掉落 · 走近自动拾取" % str(P9D.WEAPON_CLASS_NAMES.get(bcid, "兵刃")), 2.6)
 		_save()
 		return
 	if is_boss:
@@ -2772,6 +2800,22 @@ func on_enemy_killed(e: Enemy) -> void:
 		spawn_pickup(pos, "xp", xp_val / float(n_drop))
 	if rng.randf() < 0.06:
 		spawn_pickup(pos, "heal", 12.0)
+	# P11：妖物也会掉落兵刃/装备（精英必掉 1 件 · 傀儡/石傀/魂火 2% 掉 · 普通 1.2%）
+	var drop_item_chance := 0.012
+	if is_elite:
+		drop_item_chance = 1.0
+	elif kind == "puppet" or kind == "golem" or kind == "wisp":
+		drop_item_chance = 0.022
+	if dungeon_active and dungeon != null and is_instance_valid(dungeon) and dungeon.has_method("spawn_item_drop") and rng.randf() < drop_item_chance:
+		var dcid := str(hero.class_id) if hero != null else "sword"
+		if dcid not in P9D.CLASS_ORDER:
+			dcid = "sword"
+		var dhint := "weapon" if rng.randf() < 0.45 else ""
+		var ditem: Dictionary = P9D.make_item(rng, dungeon_floor + 1, 1 if is_elite else 0, dhint, -1, dcid)
+		var dp := pos + Vector3(rng.randf_range(-0.8, 0.8), 0.0, rng.randf_range(-0.8, 0.8))
+		if dungeon.has_method("nearest_walkable"):
+			dp = dungeon.nearest_walkable(dp, 0.4)
+		dungeon.spawn_item_drop(dp, ditem)
 
 
 func _begin_victory() -> void:
@@ -3216,12 +3260,13 @@ func _tick_pickups(dt: float) -> void:
 func on_level_up() -> void:
 	pending_drafts = 0
 	hub_state["attr_points"] = int(hub_state.get("attr_points", 0)) + 1
+	hub_state["skill_pts"] = int(hub_state.get("skill_pts", 0)) + 1
 	var auto_cards: Array = _roll_cards(1)
 	if auto_cards.size() > 0:
 		_apply_card_effect(auto_cards[0])
 	if vfx != null and hero != null:
 		vfx.level_up(hero.position)
-		vfx.float_text(hero.position + Vector3(0.0, 2.85, 0.0), "潜能点 +1（山门天机碑分配）", Color("8fdcff"), 0.95)
+		vfx.float_text(hero.position + Vector3(0.0, 2.85, 0.0), "潜能点 +1 · 技能点 +1（山门天机碑分配/修习技能树）", Color("8fdcff"), 0.95)
 	sfx("sfx_levelup", 0.78)
 	ui.flash(Color(1.0, 0.9, 0.62), 0.2, 0.4)
 	if state == "draft":
@@ -4000,17 +4045,38 @@ func _p9_ensure_hub_defaults() -> void:
 		hub_state["bag"] = []
 	if not (hub_state.get("runes") is Array):
 		hub_state["runes"] = ["crit_edge"]
-	# 首次进入 P9：赠送 4 件灵品初始装备 + 3 件行囊装备便于体验穿戴/出售/强化
+	# P11 技能树：skills = {职业: [Q, E, R, Shift 四技能等级 0..5]}，skill_pts = 升级攒下的技能点
+	if hub_state.get("skills") is String:
+		var skv = str_to_var(str(hub_state["skills"]))
+		hub_state["skills"] = skv if skv is Dictionary else {}
+	if not (hub_state.get("skills") is Dictionary):
+		hub_state["skills"] = {}
+	hub_state["skill_pts"] = int(hub_state.get("skill_pts", 0))
+	# 首次进入 P9：只赠 3 件防具/饰品 + 3 件行囊装备；兵刃不再赠送（需铁匠铺打造或地牢掉落）
 	if int(hub_state.get("p9_init", 0)) == 0:
 		hub_state["p9_init"] = 1
 		var eq0: Dictionary = hub_state["eq"]
 		for s in P9D.EQUIP_SLOTS:
+			if s == "weapon":
+				eq0[s] = {}
+				continue
 			eq0[s] = P9D.make_item(rng, 2, 1, s)
 		hub_state["eq"] = eq0
 		var bag0: Array = hub_state["bag"]
 		for i in 3:
-			bag0.append(P9D.make_item(rng, 3, 0, P9D.EQUIP_SLOTS[i % 4]))
+			bag0.append(P9D.make_item(rng, 3, 0, str(P9D.EQUIP_SLOTS[(i + 1) % 4])))
 		hub_state["bag"] = bag0
+	# P11 迁移：旧档里初始赠送/残留的兵刃全部收回，落实「开局没有武器」
+	if int(hub_state.get("p11_init", 0)) == 0:
+		hub_state["p11_init"] = 1
+		var eq1: Dictionary = hub_state["eq"]
+		eq1["weapon"] = {}
+		var kept: Array = []
+		for bi in hub_state.get("bag", []):
+			if bi is Dictionary and str(bi.get("slot", "")) == "weapon":
+				continue
+			kept.append(bi)
+		hub_state["bag"] = kept
 	if hero_skin in P9D.CLASS_ORDER:
 		hub_state["class_id"] = hero_skin
 	else:
@@ -4029,12 +4095,15 @@ func _p9_persist(cf: ConfigFile, do_save: bool) -> void:
 		cf.set_value("p9", "max_floor", int(hub_state.get("max_floor", 1)))
 		cf.set_value("p9", "sel_biome", int(hub_state.get("sel_biome", 0)))
 		cf.set_value("p9", "p9_init", int(hub_state.get("p9_init", 0)))
+		cf.set_value("p9", "p11_init", int(hub_state.get("p11_init", 0)))
+		cf.set_value("p9", "skill_pts", int(hub_state.get("skill_pts", 0)))
+		cf.set_value("p9", "skills_str", var_to_str(hub_state.get("skills", {})))
 		cf.set_value("p9", "eq_str", var_to_str(hub_state.get("eq", {})))
 		cf.set_value("p9", "bag_str", var_to_str(hub_state.get("bag", [])))
 		cf.set_value("p9", "runes_str", var_to_str(hub_state.get("runes", [])))
 		cf.set_value("p9", "class_id", str(hub_state.get("class_id", hero_skin)))
 	else:
-		for pair in [["attr_points", 0], ["attr_str", 0], ["attr_int", 0], ["attr_con", 0], ["attr_agi", 0], ["max_floor", 1], ["sel_biome", 0], ["p9_init", 0]]:
+		for pair in [["attr_points", 0], ["attr_str", 0], ["attr_int", 0], ["attr_con", 0], ["attr_agi", 0], ["max_floor", 1], ["sel_biome", 0], ["p9_init", 0], ["p11_init", 0], ["skill_pts", 0]]:
 			var key := str(pair[0])
 			hub_state[key] = int(cf.get_value("p9", key, int(hub_state.get(key, int(pair[1])))))
 		var def: Dictionary = P9D.default_hub_p9()
@@ -4047,6 +4116,8 @@ func _p9_persist(cf: ConfigFile, do_save: bool) -> void:
 			hub_state["bag"] = bagv
 		if runev is Array:
 			hub_state["runes"] = runev
+		var sklv = str_to_var(str(cf.get_value("p9", "skills_str", "{}")))
+		hub_state["skills"] = sklv if sklv is Dictionary else {}
 		hub_state["class_id"] = str(cf.get_value("p9", "class_id", "sword"))
 
 
@@ -4157,10 +4228,12 @@ func _p9_class_skills_hud() -> Array:
 		return out
 	var bd: Dictionary = P9D.CLASSES[cid]
 	var sks: Array = bd["skills"]
+	var lvs: Array = hero.skill_lv
 	for i in mini(4, sks.size()):
 		var sk: Dictionary = sks[i]
+		var lv := int(lvs[i]) if i < lvs.size() else 0
 		var cd_t := float(hero.class_cd[i])
-		var cd_max := float(sk["cd"]) * (1.0 - float(hero.cdr))
+		var cd_max := float(sk["cd"]) * P9D.skill_cd_mult(maxi(1, lv)) * (1.0 - float(hero.cdr))
 		out.append({
 			"key": ["Q", "E", "R", "Shift"][i],
 			"glyph": str(sk["glyph"]),
@@ -4170,6 +4243,9 @@ func _p9_class_skills_hud() -> Array:
 			"text": ("%.1f" % cd_t) if cd_t > 0.05 else "",
 			"mp": int(sk["mp"]),
 			"mp_ok": hero.mp >= float(sk["mp"]),
+			"icon": "res://assets/ui/skills/%s_%d.png" % [cid, i],
+			"lv": lv,
+			"locked": lv <= 0,
 		})
 	return out
 
@@ -4188,6 +4264,9 @@ func _push_p9_hud_extra(d: Dictionary) -> void:
 		"mp_max": hero.mp_max,
 		"skills": [],
 		"loot_lines": [],
+		"show_mp": bool(hero.has_magic_skill),
+		"basic_icon": "res://assets/ui/skills/basic_%s.png" % str(hero.class_id),
+		"dash_icon": "res://assets/ui/skills/dash.png",
 	}
 	if hero.class_id != "legacy" and P9D.CLASSES.has(hero.class_id):
 		pd["class_label"] = "%s · 攻 %d · 术 %d%% · 暴 %d%% · 甲 %d%%" % [
@@ -4472,6 +4551,50 @@ func _p9_make_arc_mesh(radius: float, inner_ratio: float, arc_deg: float, mat: M
 	return mi
 
 
+func _p9_sakuga_slash_for(col: Color) -> String:
+	if col.r >= 0.78 and col.g <= 0.62:
+		return "fire_slash_01"
+	if col.g >= col.b and col.g >= col.r:
+		return "poison_slash_01"
+	if col.r >= 0.6 and col.b >= 0.85 and col.g <= 0.62:
+		return "dark_slash_01"
+	if col.b >= 0.8 and col.r <= 0.55:
+		return "ice_slash_01"
+	if col.r >= 0.85 and col.g >= 0.72:
+		return "light_slash_01"
+	return "wind_slash_01"
+
+
+func _sakuga_elem_for(hv: String, kind: String, col: Color) -> String:
+	if kind == "thunder" or kind == "p9_line":
+		return "thunder"
+	if kind == "frost":
+		return "ice"
+	if kind == "fire" or kind == "slam" or kind == "slam2" or kind == "ult_warrior" or kind == "meteor":
+		return "fire"
+	if kind == "soul" or kind == "domain_river" or kind == "domain_gravity":
+		return "dark"
+	if kind == "domain_sword":
+		return "sword"
+	if hv == "fist" or kind.begins_with("fist") or kind == "spin" and col.r < 0.6:
+		return "fist"
+	if hv == "slash" or hv == "sword" or hv == "qi":
+		if col.r >= 0.78 and col.g <= 0.62:
+			return "fire"
+		if col.g >= col.b and col.g >= col.r:
+			return "poison"
+		if col.r >= 0.6 and col.b >= 0.85 and col.g <= 0.62:
+			return "dark"
+		if col.b >= 0.8 and col.r <= 0.55:
+			return "sword"
+		if col.r >= 0.85 and col.g >= 0.72:
+			return "light"
+		return "ice"
+	if hv == "spark":
+		return "thunder" if col.b > 0.8 and col.g > 0.6 else "light"
+	return "dark"
+
+
 func p9_spawn_arc_slash(pos: Vector3, dir: Vector3, col: Color, radius: float = 3.4, scale_mult: float = 1.0, style = 1) -> void:
 	var fdir := Vector3(dir.x, 0.0, dir.z)
 	if fdir.length_squared() < 0.001:
@@ -4491,6 +4614,12 @@ func p9_spawn_arc_slash(pos: Vector3, dir: Vector3, col: Color, radius: float = 
 	if gh != null:
 		gh.slash(pos + Vector3(0, 1.08, 0), fdir, radius * 0.80 * minf(smul, 1.15), 115.0 if st == 1 else 148.0, -16.0 if st == 1 else 20.0, col, 0.28, st == 2, st == 3)
 		gh.emit_particles(pos + Vector3(0, 1.05, 0) + fdir * (radius * 0.55), "spark_02.png", col.lerp(Color(1, 0.92, 0.7), 0.35), 6, 6.5, 0.22, 0.16, fdir, 70.0, -8.0)
+	# P11：手绘刀光序列帧（按技能配色选 冰蓝/炎火/幽毒/暗紫/金光/风刃），重击换更宽体量
+	var saku_sl := _p9_sakuga_slash_for(col)
+	var sl_sz := radius * (0.94 if st == 1 else 1.14) * minf(smul, 1.25)
+	vfx.sakuga(saku_sl, Vector3(pos.x, 1.10, pos.z) + fdir * (radius * 0.22), sl_sz, {"fps": 44.0 if st == 1 else 38.0, "flip": st == 2})
+	if st == 3:
+		vfx.sakuga(saku_sl, Vector3(pos.x, 1.22, pos.z) + fdir * (radius * 0.18), sl_sz * 0.88, {"fps": 36.0, "flip": true, "add": true})
 
 
 func p9_spawn_orbit_swords(_center: Vector3, count: int, col: Color, dur: float, radius: float) -> void:
@@ -4765,6 +4894,7 @@ func _tick_p9_runtime(dt: float) -> void:
 				var tp: Vector3 = m["target"]
 				area_damage(tp, 3.5, float(m["dmg"]), {"color": m["col"], "knock": 6.0, "kind": "meteor"})
 				vfx.boss_slam(tp, 3.2)
+				vfx.sakuga("fire_impact_03", tp + Vector3(0, 0.75, 0), 4.8, {"fps": 38.0})
 				vfx.ring_pulse(tp, 4.2, m["col"], 0.45)
 				vfx.flash_light(tp + Vector3(0, 1.5, 0), m["col"], 4.0, 9.0, 0.25)
 				sfx("sfx_fire_cast", 0.55, randf_range(0.85, 1.1))
@@ -4811,7 +4941,10 @@ func p9_collect_item(item: Dictionary) -> void:
 	# 自动装备更优词条装备（当前槽位为空或战力高 12% 以上），其余进背包
 	var cur: Dictionary = eq.get(slot, {})
 	var auto_eq := false
-	if cur.is_empty() or P9D.item_power(item) > P9D.item_power(cur) * 1.12:
+	var native_w: bool = true
+	if slot == "weapon" and hero != null:
+		native_w = P9D.weapon_is_native(str(hero.class_id), item)
+	if native_w and (cur.is_empty() or P9D.item_power(item) > P9D.item_power(cur) * 1.12):
 		eq[slot] = item
 		if not cur.is_empty():
 			bag.append(cur)
@@ -4840,7 +4973,9 @@ func p9_collect_item(item: Dictionary) -> void:
 	if loot_feed.size() > 7:
 		loot_feed.resize(7)
 	sfx("sfx_equip" if auto_eq else "sfx_pickup", 0.65, 1.08 if rarity >= 2 else 0.95)
-	if rarity >= 2:
+	if rarity >= P9D.RARITY_BOSS_ONLY:
+		ui.banner("紫品神兵 · " + str(item["name"]), "最高阶兵刃入手 · " + tag, 1.9)
+	elif rarity >= 2:
 		ui.banner("珍稀装备入手 · " + str(item["name"]), tag, 1.4)
 
 
@@ -4888,7 +5023,7 @@ func _p9_interact_dungeon() -> void:
 				for k in n_items:
 					var ipos := pos + Vector3(rng.randf_range(-1.4, 1.4), 0.0, rng.randf_range(1.0, 2.0))
 					ipos = dungeon.nearest_walkable(ipos, 0.4)
-					dungeon.spawn_item_drop(ipos, P9D.make_item(rng, dungeon_floor + 1, 1 if k == 0 else 0))
+					dungeon.spawn_item_drop(ipos, P9D.make_item(rng, dungeon_floor + 1, 1 if k == 0 else 0, "weapon" if (k == 0 and rng.randf() < 0.55) else "", -1, str(hero.class_id)))
 				var bonus_l := 24 + dungeon_floor * 5
 				run_lingshi += bonus_l
 				vfx.ring_pulse(pos, 4.0, Color("ffd24a"), 0.6)
@@ -4986,6 +5121,25 @@ func _open_bd_panel() -> void:
 			int(round(hero.crit_rate * 100.0)), int(round(hero.crit_dmg * 100.0)), int(round((hero.spell_mult - 1.0) * 100.0)),
 			int(round(hero.armor_dr * 100.0)), int(round(hero.lifesteal * 100.0))])
 	lines.append("可分配属性点：%d（臂力加攻暴伤 / 灵识加法力术伤 / 体魄加血减伤 / 身法加攻速移速暴击）" % pts)
+	# P11 技能树：升级得技能点→逐级点亮；Q→E→R→Shift 依次解锁，每技能 5 级
+	var skill_pts := int(hub_state.get("skill_pts", 0))
+	var lvs: Array = P9D.class_skill_lvs(hub_state, cid)
+	var sks_def: Array = bd["skills"]
+	lines.append("【技能树 · %s】可用技能点 %d（角色每升 1 级 +1 点；开局未习得任何技能，点亮后才能施放）" % [str(bd["name"]), skill_pts])
+	var sk_btns: Array = []
+	for i in 4:
+		var skd: Dictionary = sks_def[i]
+		var slv := int(lvs[i])
+		var prereq_ok: bool = i == 0 or int(lvs[i - 1]) >= 1
+		var st_txt := "未习得（需 1 技能点）"
+		if slv > 0:
+			st_txt = "Lv %d/%d · 技能伤害 +%d%%%s" % [slv, P9D.SKILL_MAX_LV, int(round((P9D.skill_pow_mult(slv) - 1.0) * 100.0)), " · 已圆满" if slv >= P9D.SKILL_MAX_LV else ""]
+		var lock_txt := "" if prereq_ok else "（需先点亮「%s」）" % str(sks_def[i - 1]["name"])
+		lines.append("  · [%s] %s　%s%s —— %s" % [str(skd["key"]), str(skd["name"]), st_txt, lock_txt, str(skd["desc"])])
+		if slv <= 0:
+			sk_btns.append({"id": "skl_%d" % i, "text": "学习【%s】（-1 技能点）" % str(skd["name"]), "primary": i == 0 and skill_pts > 0, "disabled": (not prereq_ok) or skill_pts <= 0})
+		elif slv < P9D.SKILL_MAX_LV:
+			sk_btns.append({"id": "skl_%d" % i, "text": "升级【%s】Lv%d→Lv%d（-1 技能点）" % [str(skd["name"]), slv, slv + 1], "disabled": skill_pts <= 0})
 	var rune_descs: Array = []
 	for rk in P9D.RUNES.keys():
 		var rd: Dictionary = P9D.RUNES[rk]
@@ -4994,14 +5148,15 @@ func _open_bd_panel() -> void:
 	lines.append("功法槽（%d/3）：%s" % [runes.size(), _p9_rune_names_str(runes)])
 	for rl in rune_descs:
 		lines.append(rl)
-	lines.append("已穿戴装备（铸剑炉可强化）：")
+	lines.append("已穿戴装备（铁匠铺可打造/强化）：")
 	for s in P9D.EQUIP_SLOTS:
 		var it: Dictionary = eq.get(s, {})
 		if it.is_empty():
-			lines.append("  · %s：未穿戴" % str(P9D.EQUIP_SLOT_NAMES.get(s, s)))
+			lines.append("  · %s：%s" % [str(P9D.EQUIP_SLOT_NAMES.get(s, s)), "空手（未持兵刃 · 铁匠铺打造或地牢掉落）" if s == "weapon" else "未穿戴"])
 		else:
 			var enh := int(it.get("enh", 0))
-			lines.append("  · %s：%s%s（战力 %d）" % [str(P9D.EQUIP_SLOT_NAMES.get(s, s)), str(it["name"]), (" +%d" % enh) if enh > 0 else "", int(round(P9D.item_power(it)))])
+			var rnm := str(P9D.ITEM_RARITY[clampi(int(it.get("rarity", 0)), 0, P9D.RARITY_MAX)]["name"])
+			lines.append("  · %s：%s%s【%s】（战力 %d）" % [str(P9D.EQUIP_SLOT_NAMES.get(s, s)), str(it["name"]), (" +%d" % enh) if enh > 0 else "", rnm, int(round(P9D.item_power(it)))])
 	lines.append("行囊共 %d 件（当前模式：%s）　库中灵石：%d" % [bag.size(), "出售换灵石" if bag_sell_mode else "穿戴替换", lingshi])
 
 	var btns: Array = []
@@ -5013,6 +5168,7 @@ func _open_bd_panel() -> void:
 	btns.append({"id": "attr_int", "text": "灵识 +1（%d）" % pts, "disabled": pts <= 0})
 	btns.append({"id": "attr_con", "text": "体魄 +1（%d）" % pts, "disabled": pts <= 0})
 	btns.append({"id": "attr_agi", "text": "身法 +1（%d）" % pts, "disabled": pts <= 0})
+	btns.append_array(sk_btns)
 	for rk in P9D.RUNES.keys():
 		var rd2: Dictionary = P9D.RUNES[rk]
 		var eq_r: bool = str(rk) in runes
@@ -5027,11 +5183,11 @@ func _open_bd_panel() -> void:
 			btns.append({"id": "sell_%d" % i, "text": "出售 %s（+%d石）" % [nm, P9D.sell_price(bi)]})
 		else:
 			btns.append({"id": "wear_%d" % i, "text": "穿戴 %s" % nm, "primary": i < 2})
-	btns.append({"id": "enh_to_forge", "text": "去铸剑炉强化装备"})
+	btns.append({"id": "enh_to_forge", "text": "去铁匠铺 · 打造兵刃 / 强化装备"})
 	btns.append({"id": "close", "text": "整备完毕 · 关闭天机碑", "primary": false})
 	ui.show_dialog({
 		"title": "天机碑 · 赛博修仙功法阁",
-		"sub": "四职业自由转职 · 属性加点 · 功法符文 BD · 词缀装备搭配（战斗中不弹卡，全在山门定乾坤）",
+		"sub": "技能树修习 · 四职业转职 · 属性加点 · 功法符文 BD · 词缀装备搭配（战斗中不弹卡，全在山门定乾坤）",
 		"accent": Color("6fe3ff"), "lines": lines, "buttons": btns,
 	})
 	dialog_open = true
@@ -5039,6 +5195,86 @@ func _open_bd_panel() -> void:
 
 
 func _p9_handle_dialog(id: String) -> bool:
+	if id.begins_with("skl_"):
+		# 技能树：消耗 1 技能点点亮/升级（Q→E→R→Shift 前置链；每技能最高 5 级）
+		var si := int(id.substr(4))
+		var cid2 := str(hub_state.get("class_id", hero_skin))
+		if cid2 not in P9D.CLASS_ORDER:
+			return true
+		var sk_all: Dictionary = hub_state.get("skills", {})
+		if not (sk_all.get(cid2) is Array):
+			sk_all[cid2] = [0, 0, 0, 0]
+		var arr2: Array = sk_all[cid2]
+		while arr2.size() < 4:
+			arr2.append(0)
+		if si >= 0 and si < 4 and int(hub_state.get("skill_pts", 0)) > 0:
+			var ok_pre: bool = si == 0 or int(arr2[si - 1]) >= 1
+			if ok_pre and int(arr2[si]) < P9D.SKILL_MAX_LV:
+				arr2[si] = int(arr2[si]) + 1
+				hub_state["skills"] = sk_all
+				hub_state["skill_pts"] = int(hub_state["skill_pts"]) - 1
+				if hero != null:
+					hero.apply_p9_loadout(hub_state)
+				_save()
+				var skn: String = str(P9D.CLASSES[cid2]["skills"][si]["name"])
+				var new_lv := int(arr2[si])
+				sfx("sfx_levelup", 0.72, 1.05 if new_lv == 1 else 1.22)
+				ui.banner("技能树 · %s" % skn, ("习得新技能" if new_lv == 1 else "升至 Lv %d" % new_lv) + " · 剩余技能点 %d" % int(hub_state["skill_pts"]), 1.5)
+				if state == "hub":
+					_open_bd_panel()
+		return true
+	if id.begins_with("craft_"):
+		# 铁匠铺打造兵刃：消耗灵石按炉火概率出炉（最高橙品；紫品仅 BOSS 掉落）
+		var ti2 := int(id.substr(6))
+		if ti2 >= 0 and ti2 < P9D.FORGE_TIERS.size():
+			var ft2: Dictionary = P9D.FORGE_TIERS[ti2]
+			var cost3 := int(ft2["cost"])
+			if int(hub_state.get("lingshi", 0)) >= cost3:
+				hub_state["lingshi"] = int(hub_state["lingshi"]) - cost3
+				var ws: Array = ft2["weights"]
+				var total := 0.0
+				for wv in ws:
+					total += float(wv)
+				var rollw := rng.randf() * total
+				var rr := 0
+				var acc := 0.0
+				for wi in ws.size():
+					acc += float(ws[wi])
+					if rollw <= acc:
+						rr = wi
+						break
+				rr = clampi(rr, 0, P9D.RARITY_MAX - 1)
+				var cid3 := str(hub_state.get("class_id", hero_skin))
+				if cid3 not in P9D.CLASS_ORDER:
+					cid3 = "sword"
+				var ilv := maxi(2, int(hub_state.get("max_floor", 1)) + 1)
+				var new_w: Dictionary = P9D.make_item(rng, ilv, 0, "weapon", rr, cid3)
+				var bag3: Array = hub_state.get("bag", [])
+				var eq3: Dictionary = hub_state.get("eq", {})
+				var cur_w: Dictionary = eq3.get("weapon", {})
+				var auto_w := false
+				if cur_w.is_empty() or P9D.item_power(new_w) > P9D.item_power(cur_w) * 1.10:
+					if not cur_w.is_empty():
+						bag3.append(cur_w)
+					eq3["weapon"] = new_w
+					auto_w = true
+				else:
+					bag3.append(new_w)
+				hub_state["bag"] = bag3
+				hub_state["eq"] = eq3
+				if hero != null:
+					hero.apply_p9_loadout(hub_state)
+				_save()
+				var rcol3 := Color(str(P9D.ITEM_RARITY[rr]["color"]))
+				sfx("sfx_forge", 0.95, 0.94 + 0.05 * float(rr))
+				sfx("sfx_equip", 0.7, 1.1)
+				if vfx != null:
+					vfx.ring_pulse(arena.HUB_POINTS["forge"], 3.2, rcol3, 0.6)
+					vfx.ember_burst(arena.HUB_POINTS["forge"] + Vector3(0.0, 1.2, 0.0), rcol3, 28, 7.0)
+					vfx.float_text(hero.position + Vector3(0, 2.4, 0), "%s【%s】" % [str(new_w["name"]), str(P9D.ITEM_RARITY[rr]["name"])], rcol3, 1.0)
+				ui.banner("铁匠铺 · 兵刃出炉", "%s（%s）%s" % [str(new_w["name"]), str(P9D.ITEM_RARITY[rr]["name"]), " · 已自动装备" if auto_w else " · 已置入行囊"], 1.9)
+				_open_forge()
+		return true
 	if id.begins_with("class_"):
 		var cid := id.substr(6)
 		if cid in P9D.CLASS_ORDER:

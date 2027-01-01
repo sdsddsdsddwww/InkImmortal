@@ -517,3 +517,34 @@ $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cac
 - 实机渲染探针 `tests/p10_shot_probe.gd`：山门 + 四职业地牢/普攻命中/技能 + Boss 房共 15 张 1600×900 截图（`docs/shots/p10_*.png`），无脚本错误。
 - `--headless --import` 重新导入 200+ KayKit 模块与 13 个 mp3；全脚本 `--check-only` 通过；`--quit-after` 运行 0 SCRIPT ERROR。
 - 材质/模型署名：KayKit Dungeon Remastered（CC0）；角色底模与动作来源见 `docs/licenses/`。
+
+
+## P11 打击/技能特效换代 · 武器抽取与五档品阶 · 技能树与 HUD 重排（当前版本）
+
+> 针对反馈「打击感和技能特效仍然很垃圾；武器不战斗时收起、开局没有武器、靠掉落或铁匠铺打造获得，分绿/黄/红/橙/紫五档（紫为最高，仅 BOSS 掉落）；技能槽改小、蓝球移右且仅学过魔法技能的角色才显示、槽位显示技能图片、升级得技能点在天机碑技能树里学习与升级技能」的三项改造。
+
+### 1. 打击与技能特效换代：KanaWorks Sakuga 手绘序列帧（`scripts/vfx.gd`、`assets/vfx/sakuga/`）
+- 经 GitHub 找到并接入开源手绘特效序列帧库 `kanaworksai-hue/kanaworks-sakuga-vfx`（90 组 catalog，本工程取用 41 组主资产 + 15 张 shared 贴图，2048² 网格 8×8/4×4，30fps，含 contact 帧元数据，整合为 `vfx.gd` 顶部 `const SAKU_META`）。
+- 新增 `vfx.sakuga(id, pos, size, opts)`：Sprite3D 逐帧 flipbook（`hframes/vframes` + `_saku` 逐帧推进；支持 add/flip/tint/fps/start/loop/life/ground/rot/alpha 参数；column/strike/vortex/aura 自动落地）与 `vfx.sakuga_hit(elem, pos, big)` 按元素（剑/火/雷/暗/毒/光/岩/水/风）选冲击波。
+- 接入点：普攻/技能命中必出 sakuga 冲击 + 暴击叠 `light_impact_01`；`p9_spawn_arc_slash` 按配色选手绘刀光；陨石落地 `fire_impact_03`；四职业 16 个职业技能与武士旋风斩每一跳均插入对应 sakuga（冰/雷/光/暗/毒/水/火/岩/风 + 起手 `light_charge_01`/`light_aura_01` 蓄力光环，Lv5 圆满再叠一层蓄力）。
+- 修复关键坑：Sprite3D 一旦挂 `material_override`，节点自身 `texture` 不再自动绑定，材质必须在 `albedo_texture` 显式绑图（`_saku_mat(add, tint, tex)` 按贴图路径做缓存键），否则会渲染成白色方块遮挡画面。
+
+### 2. 武器系统：非战斗收起 / 开局无兵刃 / 五档品阶 / 掉落与打造
+- 开局不再自带兵刃：`p11_init` 迁移会清空 `eq.weapon` 并从行囊剔除全部 weapon；新档只赠 3 件非武器防具饰品 + 3 件行囊装备。山门/非战斗状态下 `_sync_class_weapon` 隐藏武器节点（空手），进入地牢战斗自动取出；无兵刃时全程空手。
+- 品阶改为 5 档：绿品·凡铁 → 黄品·精钢 → 红品·赤炼 → 橙品·天工 → 紫品·神兵（`RARITY_BOSS_ONLY = 4`，仅镇守妖王掉落）。武器按品阶给刃身 emissive 染色并随品阶略微放大（体积 1 + 0.05×rarity）。兵刃带 `wclass` 本命职业：本命 affix ×1.15、异职 ×0.5；只有本命兵刃能随时取出，异职兵刃不自动装备。
+- 掉落：BOSS 必掉 3 件 —— 紫品本命兵刃 + 橙品 + 高阶装备（横幅「镇守妖王伏诛 · 紫品神兵现世」）；精英必掉 1 件；傀儡/石傀/魂火 2.2%、普通 1.2% 掉装备（45% 偏好 weapon 并带本职业 hint）；宝箱/精英房首件 50~55% 为武器。走近自动拾取、强力直接换装、紫品专属横幅。
+- 铁匠铺重写为「铁匠铺 · 铸兵炉」：三档炉火 `FORGE_TIERS`（凡工炉 70 灵石 [绿52/黄34/红12/橙2]、精工炉 220 [黄52/红36/橙12]、天工炉 520 [红48/橙52]），炉火只出本职业本命兵刃、上限钳制在橙品；保留装备强化与境界炼器。山门提示改为「F · 铁匠铺 · 打造兵刃 / 淬炼装备」。
+
+### 3. 技能树 / 技能点 / HUD 重排（`scripts/ui.gd`、`scripts/hero.gd`、`scripts/p9_data.gd`、`assets/ui/skills/`）
+- 开局四技能全为 0 级（未习得不能施放：`cast_class_skill` 拦截并弹浮字「未习得 · 往山门天机碑技能树修习」）；每次升级 `skill_pts + 1`（浮字「技能点 +1」）。
+- 天机碑 BD 面板新增「【技能树 · 职业】可用技能点 N」与 `skl_0..3` 按钮：Q→E→R→Shift 前置链（需前置 ≥1 级），每技能最高 5 级；未习得显示金色立绘「学习（-1 技能点）」，已学显示「升级 LvX→X+1」；无点数/前置未满足自动置灰。
+- 技能等级收益：每级技能伤害 `+16%`（`SKILL_POW_PER_LV`）、冷却 `-5%`（`SKILL_CD_PER_LV`，向下限钳制）。
+- HUD 重排：红球仍在左下（16..160 / bottom -160..-16）；**蓝球移到右下**（offset -126..-16 / -126..-16），且只有学过魔法技能的角色才显示（`show_mp = hero.has_magic_skill`：法师/摆渡人全技能、剑仙 Q/E/Shift 为魔法，武士仅 Q 为魔法）；技能槽缩小为 50×44 px、8 槽 pitch 60；每槽显示 128² 技能图标（`tools/p11_skill_icons.py` 生成 22 张：四职业普攻/技能/闪避/锁定），未习得槽位压暗并标「未学」，已学标 `LvN`，冷却与耗蓝数字缩小到 17 号字，键位提示 11 号字。
+
+### 4. 验收
+- `tests/p11_shot_probe.gd` 实机探针 **33/33 断言通过**：开局无兵刃/无技能/无技能点、山门空手且武器收起、前置未点亮不可跳学、学习/升级扣点、天机碑与铁匠铺面板、天工炉只出本命红/橙兵刃、入地牢武器取出、未习得技能无法施放、已习得技能可施放、法师未学技能无蓝球/学会后出现蓝球、BOSS 必掉紫品神兵（3 件）并走近自动拾取、紫品兵刃 `_weapon_rarity == 4`。
+- 探针共输出 13 张 1600×900 实机截图（`docs/shots/p11_*.png`）；`--headless --import` 导入 41 组 sakuga + 15 张 shared + 22 张技能图标；`--quit-after` 无 SCRIPT ERROR。
+- 导出 `build/InkImmortal.exe`（约 505MB）启动实测：主菜单正常显示 → 点击「踏入山门」→ 剧情对话 → 山门 HUD 正常渲染（`p11_exe_boot.png` / `p11_exe_hub.png`）。
+
+### 署名 / 许可
+- **Hand-drawn VFX flipbooks by KanaWorks (@KanaWorks_AI)** — GitHub: `kanaworksai-hue/kanaworks-sakuga-vfx`，免费使用需署名 @KanaWorks_AI；本工程取用其中 41 组特效序列帧 + 15 张贴图（`assets/vfx/sakuga/`），未修改原图。

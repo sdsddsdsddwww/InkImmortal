@@ -1160,7 +1160,10 @@ func tick_dungeon(dt: float) -> void:
 				var bonus := 24 if str(r["type"]) == "elite" else 9
 				main.run_lingshi += bonus
 				if str(r["type"]) == "elite":
-					spawn_item_drop(r["center"], P9D.make_item(rng, floor_num + 1, 1))
+					var _dcid := str(main.hero.class_id) if main.hero != null else "sword"
+					if _dcid not in P9D.CLASS_ORDER:
+						_dcid = "sword"
+					spawn_item_drop(r["center"], P9D.make_item(rng, floor_num + 1, 1, "weapon" if rng.randf() < 0.5 else "", -1, _dcid))
 					main.vfx.float_text(Vector3(hp.x, 2.2, hp.z), "精英房肃清 · 灵石 +%d · 掉落宝装！" % bonus, Color("ffd24a"), 0.95)
 				else:
 					main.vfx.float_text(Vector3(hp.x, 2.0, hp.z), "妖群肃清 · 灵石 +%d" % bonus, Color("b8f2ff"), 0.8)
