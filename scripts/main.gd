@@ -263,17 +263,17 @@ var _baihu_temp_sword_at := 0
 const BGM_DIR := "res://assets/audio/bgm/"
 const BGM_CROSS_RATE := 0.62
 const BGM_CATALOG := {
-	"menu": {"file": "bgm_menu.ogg", "loop": true, "vol": 0.95},
-	"hub_1": {"file": "bgm_hub_1.ogg", "loop": false, "vol": 1.0},
-	"hub_2": {"file": "bgm_hub_2.ogg", "loop": false, "vol": 1.0},
-	"hub_3": {"file": "bgm_hub_3.ogg", "loop": false, "vol": 1.0},
-	"battle_1": {"file": "bgm_cyber_1.ogg", "loop": true, "vol": 0.92},
-	"battle_2": {"file": "bgm_cyber_2.ogg", "loop": true, "vol": 0.90},
-	"battle_3": {"file": "bgm_cyber_3.ogg", "loop": true, "vol": 0.94},
-	"swordtomb": {"file": "bgm_swordtomb.ogg", "loop": true, "vol": 0.95},
-	"crypt": {"file": "bgm_crypt.ogg", "loop": true, "vol": 0.95},
-	"boss_1": {"file": "bgm_cyber_boss_1.ogg", "loop": true, "vol": 1.0},
-	"boss_2": {"file": "bgm_cyber_boss_2.ogg", "loop": true, "vol": 1.0},
+	"menu": {"file": "km_despair_triumph.mp3", "loop": true, "vol": 0.88},
+	"hub_1": {"file": "km_eastern_thought.mp3", "loop": false, "vol": 0.95},
+	"hub_2": {"file": "km_ishikari_lore.mp3", "loop": false, "vol": 0.95},
+	"hub_3": {"file": "km_arid_foothills.mp3", "loop": false, "vol": 0.95},
+	"battle_1": {"file": "km_asian_drums.mp3", "loop": true, "vol": 0.86},
+	"battle_2": {"file": "km_shenyang.mp3", "loop": true, "vol": 0.88},
+	"battle_3": {"file": "km_the_descent.mp3", "loop": true, "vol": 0.88},
+	"swordtomb": {"file": "km_rising_tide.mp3", "loop": true, "vol": 0.90},
+	"crypt": {"file": "km_ossuary_air.mp3", "loop": true, "vol": 0.88},
+	"boss_1": {"file": "km_five_armies.mp3", "loop": true, "vol": 0.98},
+	"boss_2": {"file": "km_clash_defiant.mp3", "loop": true, "vol": 0.98},
 }
 var save_path := "user://save.cfg"
 var best: Dictionary = {"best_level": 0, "best_stars": 0, "best_time": 0.0, "runs": 0}
@@ -2274,9 +2274,10 @@ func melee_arc(center: Vector3, dir: Vector3, radius: float, arc_deg: float, dmg
 	var span: float = float(opts.get("arc_span", arc_deg * 2.0))
 	hit_was_crit = false
 	# 刀光：以主角为圆心沿出手方向甩出弧形（拳脚不出刀光，改由 hero 播拳风 / 尘土爆点）
-	if not fist:
+	if not fist and not bool(opts.get("no_slash", false)):
 		var src: Vector3 = hero.position if hero != null else center
-		vfx.slash_arc(src, d, radius * 1.02, span, Color(0.56, 0.88, 1.0), float(opts.get("tilt", 0.0)), 0.24, float(opts.get("yaw_extra", 0.0)))
+		var scol: Color = opts.get("color", Color(0.56, 0.88, 1.0))
+		p9_spawn_arc_slash(src, d, scol, radius * 0.92, 1.12 if big else 0.95, 2 if big else 1)
 	var n := 0
 	for e in enemies.duplicate():
 		if not is_instance_valid(e) or e.dead:
@@ -2589,78 +2590,79 @@ func damage_enemy(e: Enemy, amount: float, opts: Dictionary = {}) -> void:
 		hit_was_crit = true
 		# 暴击：金色冲击环 + 额外顿帧/震屏由 melee_arc 统一叠加
 		vfx.ring_pulse(e.position, 1.8, Color(1.0, 0.82, 0.36, 0.9), 0.2)
-	# hit feedback
+	# ---- P10 打击命中层：落点精确在敌体朝向接触面，1024² 冲击贴图 + 3D 方向火花 + 顿帧震屏 ----
 	var hv: String = str(opts.get("hit_vfx", "qi"))
 	var big: bool = bool(opts.get("big", false))
 	var pos := e.position
 	var num_col := Color(1.0, 0.97, 0.9)
 	var num_size := 0.86
 	var dirv: Vector3 = opts.get("dir", Vector3.ZERO)
-	match hv:
-		"fist":
-			# 拳脚命中：暖金冲击核 + 震荡环 + 放射火星 + 余烬 + 沿出拳方向的迸射火花 + 墨金墨爆
-			vfx.impact(pos, dirv, Color(1.0, 0.84, 0.55), big)
-			vfx.hit_burst(pos, big)
-			vfx.spark(pos + Vector3(0.0, 0.95, 0.0), Color(1.0, 0.94, 0.8, 0.95), 8 if big else 5, 8.5, 0.24, 0.2, vfx.spr("sparkle"), true, -2.0)
-			vfx.ink_drops(pos + Vector3(0.0, 0.75, 0.0), 5 if big else 3, 0.24, 4.2)
-			num_col = Color("fff0d2")
-			num_size = 1.42 if big else (1.24 if bool(opts.get("heavy_fist", false)) else 1.12)
-		"slash":
-			# 近战斩击：冲击白核 + 环 + 火星 + 余烬 + 刀口方向火花
-			vfx.impact(pos, dirv, Color(1.0, 0.88, 0.66) if not big else Color(1.0, 0.92, 0.7), big)
-			num_col = Color("ffe9b8")
-			num_size = 1.38 if big else 1.20
-		"qi":
-			vfx.hit_spark(pos + Vector3(0.0, 0.15, 0.0), Color(0.72, 0.96, 1.0, 0.95), 2.3 if big else 1.7)
-			vfx.ember_burst(pos + Vector3(0.0, 0.5, 0.0), Color(0.55, 0.85, 1.0), 5, 3.0)
-			num_col = Color("eaf7ff")
-			num_size = 1.05 if big else 0.88
-		"spark":
-			var c := Color(1.0, 0.86, 0.45)
-			if opts.has("color"):
-				c = opts["color"]
-			vfx.flip(7, pos + Vector3(0.0, 0.85, 0.0), 1.9 if big else 1.5, true, Color(c.r, c.g, c.b, 0.9), 46.0)
-			vfx.spark(pos + Vector3(0.0, 0.95, 0.0), Color(c.r, c.g, c.b, 0.95), 6 if big else 4, 6.0, 0.3, 0.22, vfx.spr("star"))
-			vfx.ember_burst(pos + Vector3(0.0, 0.6, 0.0), c, 6, 3.5)
-			num_col = Color("ffd978")
-			num_size = 1.12 if big else 0.9
-		"sword":
-			vfx.spark(pos + Vector3(0.0, 1.0, 0.0), Color(0.8, 0.96, 1.0, 0.95), 4, 5.5, 0.24, 0.18, vfx.spr("sparkle"))
-			vfx.flip(14, pos + Vector3(0.0, 1.0, 0.0), 1.3, true, Color(0.8, 0.98, 1.0, 0.85), 48.0)
-			num_col = Color("bff1ff")
-			num_size = 0.74
-		"ink":
-			var c2 := Color(0.95, 0.8, 0.5)
-			if opts.has("color"):
-				c2 = opts["color"]
-			vfx.ink_drops(pos + Vector3(0.0, 0.8, 0.0), 5, 0.28, 4.0)
-			vfx.spark(pos + Vector3(0.0, 1.0, 0.0), Color(c2.r, c2.g, c2.b, 0.95), 5, 4.5, 0.3, 0.22, vfx.spr("star"))
-			num_col = Color("ffe2a8")
-			num_size = 0.85
-		_:
-			vfx.spark(pos + Vector3(0.0, 1.0, 0.0), Color(0.95, 0.9, 0.82, 0.9), 4, 4.0, 0.3, 0.2, vfx.spr("sparkle"))
-			num_size = 0.85
-	if gh != null:
-		if hv == "fist":
-			gh.emit_particles(pos + Vector3(0, 0.95, 0), "spark_02.png", Color(1.0, 0.88, 0.55), 10 if big else 5, 7.5, 0.28, 0.18, dirv, 65.0, -12.0)
-			if big or crit:
-				gh.cast_ring(pos + Vector3(0, 0.95, 0), Color(1.0, 0.82, 0.45), 2.0, 0.26)
-		elif hv == "slash":
-			gh.emit_particles(pos + Vector3(0, 1.0, 0), "spark_04.png", Color(0.82, 0.95, 1.0) if not big else Color(1.0, 0.85, 0.5), 8 if big else 4, 8.0, 0.3, 0.2, dirv, 60.0, -10.0)
-	if hero != null and (hv == "fist" or hv == "slash") and game_time - _hit_cloth_cd > 0.08:
-		_hit_cloth_cd = game_time
-		var push_d: Vector3 = dirv
-		push_d.y = 0.0
-		if push_d.length_squared() < 0.01:
-			push_d = hero.face_dir
-		push_d = push_d.normalized()
-		hero._cloth_kick(-push_d * (1.6 if big else 1.05) + Vector3(0, 0.75, 0) + push_d.cross(Vector3.UP) * (0.7 if crit else -0.5))
+	var d2 := Vector3(dirv.x, 0.0, dirv.z)
+	if d2.length_squared() < 0.001:
+		d2 = (pos - (hero.position if hero != null else pos - Vector3.FORWARD))
+	d2 = Vector3(d2.x, 0.0, d2.z)
+	if d2.length_squared() < 0.001:
+		d2 = Vector3.FORWARD
+	d2 = d2.normalized()
+	var hcol: Color = opts.get("color", Color(1.0, 0.85, 0.55))
+	var hit_p := Vector3(pos.x, 1.02, pos.z) - d2 * 0.30
+	var is_dot := kind.begins_with("domain_") or kind == "thorns" or kind == "barrel"
+	if not is_dot:
+		match hv:
+			"fist":
+				vfx.pack_card("melee_fist_impact", hit_p, d2, 2.1 if big else 1.55, 0.17, Color(0.95, 0.86, 0.62), 18.0 if big else 0.0, 1.0, 0.0)
+				vfx.add_card("real_spark_burst", hit_p, d2, 2.5 if big else 1.75, 0.24, Color(0.88, 0.76, 0.52), 24.0 if big else 12.0, 1.0, 0.0)
+				if big:
+					_p9_ground_tex_decal("melee_ground_crack", pos, 3.6, 1.1, Color(1.0, 0.72, 0.42, 0.9))
+				if gh != null:
+					gh.emit_particles(hit_p, "spark_04.png", Color(1.0, 0.88, 0.56), 20 if big else 12, 11.0, 0.30, 0.20, d2, 48.0, -16.0)
+					gh.emit_particles(hit_p, "spark_02.png", Color(1.0, 0.60, 0.26), 8 if big else 4, 6.0, 0.42, 0.18, Vector3.UP, 80.0, -10.0)
+				vfx.flash_light(hit_p, Color(1.0, 0.78, 0.45), 2.1 if big else 1.3, 6.5 if big else 5.0, 0.13)
+				num_col = Color("fff0d2")
+				num_size = 1.42 if big else (1.24 if bool(opts.get("heavy_fist", false)) else 1.12)
+			"slash":
+				var sl_tex := "slash_gold_wide" if hcol.r > 0.75 and hcol.g > 0.5 else ("slash_ember" if hcol.r > 0.75 else ("slash_jade" if hcol.g > hcol.r and hcol.g > hcol.b else "slash_frost"))
+				vfx.pack_card(sl_tex, hit_p, d2, 2.3 if big else 1.75, 0.22, Color(0.94, 0.94, 0.94, 0.94), 0.0, 1.0, 0.15)
+				vfx.add_card("real_spark_burst_cyan" if hcol.b >= hcol.r else "real_spark_burst", hit_p, d2, 2.0 if big else 1.5, 0.22, Color(0.85, 0.85, 0.85, 0.9), 18.0, 1.0, 0.1)
+				if big:
+					_p9_ground_tex_decal("melee_ground_crack", pos, 4.2, 1.0, Color(0.85, 0.92, 1.0, 0.85))
+				if gh != null:
+					gh.emit_particles(hit_p, "spark_02.png", Color(0.85, 0.96, 1.0).lerp(hcol, 0.3), 16 if big else 10, 12.0, 0.26, 0.18, d2, 42.0, -14.0)
+				vfx.flash_light(hit_p, hcol, 1.7 if big else 1.05, 6.2, 0.11)
+				num_col = Color("ffe9b8")
+				num_size = 1.38 if big else 1.20
+			"qi", "sword":
+				vfx.add_card("real_star_flare_cyan", hit_p, d2, 2.0 if big else 1.4, 0.18, Color(0.82, 0.96, 1.0, 1), 20.0, 1.0, 0.0)
+				if gh != null:
+					gh.emit_particles(hit_p, "spark_04.png", hcol if hcol != Color.WHITE else Color(0.62, 0.92, 1.0), 9 if big else 6, 8.5, 0.25, 0.17, d2, 55.0, -9.0)
+				num_col = Color("dff6ff")
+				num_size = 1.08 if big else 0.90
+			"spark":
+				vfx.add_card("real_star_flare", hit_p, d2, 2.1 if big else 1.5, 0.20, hcol, 25.0, 1.0, 0.0)
+				vfx.spark(hit_p, Color(hcol.r, hcol.g, hcol.b, 0.95), 10 if big else 6, 8.0, 0.3, 0.2, vfx.spr("star"), true, -6.0)
+				num_col = Color("ffd978")
+				num_size = 1.12 if big else 0.9
+			_:
+				vfx.add_card("real_impact_burst", hit_p, d2, 2.0 if big else 1.4, 0.18, hcol, 15.0, 1.0, 0.0)
+				vfx.spark(hit_p, Color(hcol.r, hcol.g, hcol.b, 0.9), 6, 5.5, 0.26, 0.2, vfx.spr("sparkle"))
+		if crit:
+			vfx.add_card("real_star_flare", hit_p, Vector3.ZERO, 1.5, 0.20, Color(0.95, 0.82, 0.38, 0.9), 35.0, 1.0, 0.0)
+		# 技能/投射物直接命中额外给轻顿帧与微震屏（近战 melee_arc 已有分级重顿帧，不重复叠加）
+		if not (kind in ["melee", "slash", "sword_melee", "sword_p9", "warrior_p9", "ferry_p9"]) and not kind.begins_with("fist") and str(opts.get("src", "")) != "melee":
+				hitstop(0.058 if big else 0.032)
+				shake(0.30 if big else 0.13)
+				punch(0.22 if big else 0.12, d2)
+	if gh != null and not is_dot:
+		if game_time - _hit_cloth_cd > 0.08:
+			_hit_cloth_cd = game_time
+			if hero != null and (hv == "fist" or hv == "slash"):
+				hero._cloth_kick(-d2 * (1.6 if big else 1.05) + Vector3(0, 0.75, 0) + d2.cross(Vector3.UP) * (0.7 if crit else -0.5))
 	var tcol: Color = Color("ffd24a") if crit else num_col
 	vfx.float_text(pos + Vector3(0.0, 0.95, 0.0), str(int(round(amt))) + ("!" if crit else ""), tcol, num_size, crit)
 	if big and kind == "thunder":
 		vfx.ink_drops(pos + Vector3(0.0, 0.6, 0.0), 5, 0.3, 5.0)
-	if big:
-		shake(0.14)
+	if big and is_dot == false and kind == "thunder":
+		shake(0.20)
 
 
 func area_damage(center: Vector3, radius: float, amount: float, opts: Dictionary = {}) -> int:
@@ -3005,6 +3007,10 @@ func _start_bgm_player(idx: int, key: String) -> void:
 		var dup := (st as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
 		dup.loop = bool(BGM_CATALOG[key].get("loop", true))
 		pl.stream = dup
+	elif st is AudioStreamMP3:
+		var dup_mp3 := (st as AudioStreamMP3).duplicate() as AudioStreamMP3
+		dup_mp3.loop = bool(BGM_CATALOG[key].get("loop", true))
+		pl.stream = dup_mp3
 	else:
 		pl.stream = st
 	pl.pitch_scale = 1.0
@@ -4231,52 +4237,171 @@ func _p9_unshaded_mat(col: Color, alpha: float = 1.0, additive: bool = false) ->
 	return m
 
 
+static var _p9_fly_sword_mesh: ArrayMesh = null
+
+func _p9_flying_sword_mesh() -> ArrayMesh:
+	if _p9_fly_sword_mesh != null:
+		return _p9_fly_sword_mesh
+	# 钻石四棱截面带血槽的 3D 飞剑：沿局部 -Z 伸展（Basis.looking_at 的 -Z 即飞行正方向）
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := 0.052
+	var th := 0.016
+	var z0 := 0.02
+	var z1 := -0.98
+	# 剑身中段 z0 -> z_mid -> 尖 z1（钻石截面4面：上左、上右、下右、下左）
+	var z_mid := -0.78
+	var rings := [
+		[Vector3(-hw, 0, z0), Vector3(0, th, z0), Vector3(hw, 0, z0), Vector3(0, -th, z0)],
+		[Vector3(-hw * 0.88, 0, z_mid), Vector3(0, th * 0.85, z_mid), Vector3(hw * 0.88, 0, z_mid), Vector3(0, -th * 0.85, z_mid)],
+		[Vector3(0, 0, z1), Vector3(0, 0, z1), Vector3(0, 0, z1), Vector3(0, 0, z1)],
+	]
+	var faces_idx := [[0, 1, 4], [0, 4, 3], [1, 5, 4], [1, 2, 5], [2, 6, 5], [2, 3, 6], [3, 7, 6], [3, 0, 7],
+		[4, 8, 7], [4, 11, 8], [5, 9, 11], [5, 10, 9], [6, 10, 11], [6, 9, 10], [7, 11, 8], [7, 8, 11]]
+	# 直接显式构造 12 个三角形顶点索引（8 个截面角点 + 1 尖点）
+	var v: Array = [
+		Vector3(-hw, 0, z0), Vector3(0, th, z0), Vector3(hw, 0, z0), Vector3(0, -th, z0),
+		Vector3(-hw * 0.85, 0, z_mid), Vector3(0, th * 0.8, z_mid), Vector3(hw * 0.85, 0, z_mid), Vector3(0, -th * 0.8, z_mid),
+		Vector3(0, 0, z1), Vector3(0, 0, z1), Vector3(0, 0, z1), Vector3(0, 0, z1),
+	]
+	var tris := [
+		[0, 1, 4], [1, 5, 4], [1, 2, 5], [2, 6, 5], [2, 3, 6], [3, 7, 6], [3, 0, 7], [3, 4, 7],
+		[4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8],
+	]
+	for t in tris:
+		var p0: Vector3 = v[t[0]]
+		var p1: Vector3 = v[t[1]]
+		var p2: Vector3 = v[t[2]]
+		var nrm := (p2 - p0).cross(p1 - p0).normalized()
+		if nrm.y < -0.99 and (p0.y + p1.y + p2.y) > 0.0:
+			nrm = -nrm
+		st.set_normal(nrm)
+		st.add_vertex(p0)
+		st.set_normal(nrm)
+		st.add_vertex(p2)
+		st.set_normal(nrm)
+		st.add_vertex(p1)
+	_p9_fly_sword_mesh = st.commit()
+	return _p9_fly_sword_mesh
+
+
 func _p9_make_sword_node(col: Color, s: float = 1.0) -> Node3D:
 	var root := Node3D.new()
 	var blade := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.11 * s, 0.035 * s, 0.92 * s)
-	blade.mesh = bm
-	blade.material_override = _p9_unshaded_mat(col)
-	blade.position = Vector3(0, 0, -0.35 * s)
+	blade.mesh = _p9_flying_sword_mesh()
+	var bm := StandardMaterial3D.new()
+	bm.albedo_color = Color(0.86, 0.90, 0.96)
+	bm.metallic = 0.88
+	bm.roughness = 0.22
+	blade.material_override = bm
+	blade.scale = Vector3.ONE * s
+	blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(blade)
-	var tip := MeshInstance3D.new()
-	var pm := PrismMesh.new()
-	pm.size = Vector3(0.12 * s, 0.24 * s, 0.035 * s)
-	tip.mesh = pm
-	tip.rotation_degrees.x = -90.0
-	tip.material_override = _p9_unshaded_mat(Color(0.94, 1.0, 1.0).lerp(col, 0.35))
-	tip.position = Vector3(0, 0, -0.92 * s)
-	root.add_child(tip)
+	# 护手金铜横档
 	var guard := MeshInstance3D.new()
 	var gm := BoxMesh.new()
-	gm.size = Vector3(0.34 * s, 0.06 * s, 0.06 * s)
+	gm.size = Vector3(0.24 * s, 0.035 * s, 0.045 * s)
 	guard.mesh = gm
-	guard.material_override = _p9_unshaded_mat(Color("ffd166"))
-	guard.position = Vector3(0, 0, 0.12 * s)
+	guard.material_override = _p9_solid_pbr_mat(Color("d4af62"), 0.85, 0.3)
+	guard.position = Vector3(0, 0, 0.025 * s)
+	guard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(guard)
+	# 剑柄（沿 Z 轴）
 	var hilt := MeshInstance3D.new()
 	var hm := CylinderMesh.new()
-	hm.top_radius = 0.032 * s
-	hm.bottom_radius = 0.032 * s
-	hm.height = 0.28 * s
+	hm.top_radius = 0.018 * s
+	hm.bottom_radius = 0.018 * s
+	hm.height = 0.22 * s
+	hm.radial_segments = 8
 	hilt.mesh = hm
 	hilt.rotation_degrees.x = 90.0
-	hilt.material_override = _p9_unshaded_mat(Color("1d2233"))
-	hilt.position = Vector3(0, 0, 0.26 * s)
+	hilt.material_override = _p9_solid_pbr_mat(Color("23202b"), 0.4, 0.4)
+	hilt.position = Vector3(0, 0, 0.15 * s)
+	hilt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(hilt)
-	# 外圈霓虹辉光晕（3D 球体加色）
-	var halo := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.36 * s
-	sm.height = 1.5 * s
-	sm.radial_segments = 12
-	sm.rings = 6
-	halo.mesh = sm
-	halo.material_override = _p9_unshaded_mat(col, 0.18, true)
-	halo.position = Vector3(0, 0, -0.35 * s)
-	root.add_child(halo)
+	# 贴剑脊细灵纹光线（细窄圆柱而非光管团）
+	var core := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.008 * s
+	cm.bottom_radius = 0.011 * s
+	cm.height = 0.85 * s
+	cm.radial_segments = 6
+	core.mesh = cm
+	core.rotation_degrees.x = 90.0
+	core.material_override = _p9_unshaded_mat(col, 0.95, true)
+	core.position = Vector3(0, 0.004, -0.44 * s)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
 	return root
+
+
+func _p9_solid_pbr_mat(col: Color, metal: float, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metal
+	m.roughness = rough
+	return m
+
+
+func _p9_ground_tex_decal(tex_name: String, pos: Vector3, size: float, life: float, tint: Color) -> void:
+	var path := "res://assets/vfx/pack/" + tex_name + ".png"
+	if not ResourceLoader.exists(path):
+		return
+	var mi := MeshInstance3D.new()
+	var q := PlaneMesh.new()
+	q.size = Vector2(size, size)
+	mi.mesh = q
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_texture = load(path)
+	m.albedo_color = tint
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.position = Vector3(pos.x, 0.055, pos.z)
+	mi.rotation.y = randf() * TAU
+	var tw := mi.create_tween()
+	tw.tween_interval(life * 0.35)
+	tw.tween_property(m, "albedo_color:a", 0.0, life * 0.65).set_trans(Tween.TRANS_SINE)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+func _p9_slash_tex_for(col: Color) -> String:
+	# 按元素色调分配对应的高像素月牙刀光贴图
+	if col.r > 0.75 and col.g > 0.62 and col.b < 0.55:
+		return "slash_gold_wide"
+	if col.r > 0.75 and col.g > 0.36 and col.b < 0.45:
+		return "slash_ember"
+	if col.r > 0.72 and col.g < 0.5:
+		return "slash_crimson"
+	if col.g > col.r * 1.15 and col.g > col.b * 0.95:
+		return "slash_jade"
+	if col.b > 0.78 and col.r > 0.42:
+		return "slash_violet_bolt"
+	if col.b > 0.72:
+		return "slash_frost"
+	return "slash_wind"
+
+
+func _p9_flat_tex_quad(tex_res_path: String, sz: Vector2, col: Color, alpha: float = 0.9) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = sz
+	mi.mesh = q
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.albedo_texture = load(tex_res_path)
+	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 func p9_spawn_proj(pos: Vector3, dir: Vector3, opts: Dictionary) -> void:
@@ -4292,26 +4417,18 @@ func p9_spawn_proj(pos: Vector3, dir: Vector3, opts: Dictionary) -> void:
 		node = _p9_make_sword_node(col, 0.85 * sz)
 	else:
 		node = Node3D.new()
-		var orb := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = (0.18 if kind == "orb" else 0.13) * sz
-		sm.height = sm.radius * 2.0
-		sm.radial_segments = 16
-		sm.rings = 8
-		orb.mesh = sm
-		orb.material_override = _p9_unshaded_mat(Color(0.95, 1.0, 1.0).lerp(col, 0.3))
-		node.add_child(orb)
-		var halo := MeshInstance3D.new()
-		var hm := SphereMesh.new()
-		hm.radius = sm.radius * 2.4
-		hm.height = hm.radius * 2.0
-		hm.radial_segments = 14
-		hm.rings = 8
-		halo.mesh = hm
-		halo.material_override = _p9_unshaded_mat(col, 0.32, true)
-		node.add_child(halo)
 		if kind == "crescent":
-			node.scale = Vector3(1.4, 0.5, 1.0)
+			# 水平贴地月牙剑气：QuadMesh 绕 X 转 -90° 后，贴图上方 +Y 映射到局部 -Z 即飞行方向
+			var cres := _p9_flat_tex_quad("res://assets/vfx/pack/" + _p9_slash_tex_for(col) + ".png", Vector2(1.5 * sz, 1.5 * sz), Color(1, 1, 1), 0.95)
+			cres.rotation_degrees = Vector3(-90, 0, 0)
+			node.add_child(cres)
+		else:
+			var orb_q := _p9_flat_tex_quad("res://assets/vfx/pack/magic_spirit_orb.png", Vector2(1.15 * sz, 1.15 * sz), Color(1.25, 1.25, 1.25), 1.0)
+			orb_q.material_override.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			node.add_child(orb_q)
+			var core_q := _p9_flat_tex_quad("res://assets/vfx/real/real_glow_white.png", Vector2(0.55 * sz, 0.55 * sz), col.lerp(Color.WHITE, 0.4), 0.95)
+			core_q.material_override.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			node.add_child(core_q)
 	var root3 := node as Node3D
 	add_child(root3)
 	root3.position = pos
@@ -4361,17 +4478,19 @@ func p9_spawn_arc_slash(pos: Vector3, dir: Vector3, col: Color, radius: float = 
 		fdir = Vector3.FORWARD
 	fdir = fdir.normalized()
 	var st := int(style)
-	var arc := 118.0 if st == 1 else (156.0 if st == 2 else 210.0)
-	var root := Node3D.new()
-	add_child(root)
-	root.position = Vector3(pos.x, 1.05, pos.z)
-	root.basis = Basis.looking_at(fdir, Vector3.UP)
-	root.rotate_object_local(Vector3.FORWARD, deg_to_rad(-14.0 if st == 1 else (22.0 if st == 2 else 0.0)))
-	var m1 := _p9_unshaded_mat(col, 0.88, true)
-	root.add_child(_p9_make_arc_mesh(radius * scale_mult, 0.68, arc, m1))
-	var m2 := _p9_unshaded_mat(Color(0.95, 1.0, 1.0).lerp(col, 0.2), 0.9, true)
-	root.add_child(_p9_make_arc_mesh(radius * scale_mult * 1.03, 0.88, arc * 0.86, m2))
-	p9_fx_nodes.append({"node": root, "t": 0.0, "dur": 0.26, "mats": [m1, m2], "kind": "slash", "scale": scale_mult})
+	var kind := _p9_slash_tex_for(col)
+	var smul := minf(scale_mult, 1.32)
+	var sz := radius * (1.42 if st == 1 else (1.62 if st == 2 else 1.82)) * smul
+	var dur := 0.26 if st == 1 else 0.32
+	vfx.pack_card(kind, pos, fdir, sz, dur, Color(0.92, 0.92, 0.92, 0.92), -10.0 if st == 1 else 14.0, 1.05, radius * 0.22)
+	# 叠一层白亮刃芯窄弧（细月牙 gold_thin/wind 提亮边缘）
+	vfx.pack_card("slash_wind" if kind in ["slash_frost", "slash_wind"] else "slash_gold_thin", pos, fdir, sz * 0.86, dur * 0.74, Color(col.r * 0.4 + 0.34, col.g * 0.4 + 0.34, col.b * 0.4 + 0.34, 0.78), 6.0, 1.08, radius * 0.26)
+	if st == 3 or (st == 2 and scale_mult >= 1.3):
+		# 重击交叉斩
+		vfx.pack_card("slash_gold_cross", pos, fdir, sz * 0.82, dur * 1.05, Color(col.r * 0.45 + 0.30, col.g * 0.45 + 0.30, col.b * 0.45 + 0.30, 0.9), 0.0, 1.05, radius * 0.24)
+	if gh != null:
+		gh.slash(pos + Vector3(0, 1.08, 0), fdir, radius * 0.80 * minf(smul, 1.15), 115.0 if st == 1 else 148.0, -16.0 if st == 1 else 20.0, col, 0.28, st == 2, st == 3)
+		gh.emit_particles(pos + Vector3(0, 1.05, 0) + fdir * (radius * 0.55), "spark_02.png", col.lerp(Color(1, 0.92, 0.7), 0.35), 6, 6.5, 0.22, 0.16, fdir, 70.0, -8.0)
 
 
 func p9_spawn_orbit_swords(_center: Vector3, count: int, col: Color, dur: float, radius: float) -> void:
@@ -4404,49 +4523,50 @@ func p9_line_damage(a: Vector3, b: Vector3, half_w: float, amount: float, col: C
 		if Vector2(e.position.x - cp.x, e.position.z - cp.z).length() <= half_w + float(e.radius):
 			damage_enemy(e, amount, {"color": col, "knock": 6.0, "kind": "p9_line"})
 			n += 1
-	# 3D 光刃斩线
+	# 3D 能量斩线：ARCFLUX 程序化能量束 + 1024² 直刺光束贴图 + 沿线火花
 	var seg := b - a
 	var seg_l := seg.length()
 	if seg_l > 0.2 and hero != null:
-		var beam := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(half_w * 0.5, 0.12, seg_l)
-		beam.mesh = bm
-		var m := _p9_unshaded_mat(col, 0.85, true)
-		beam.material_override = m
-		add_child(beam)
-		beam.position = Vector3((a.x + b.x) * 0.5, 1.1, (a.z + b.z) * 0.5)
-		beam.rotation.y = atan2(seg.x, seg.z)
-		p9_fx_nodes.append({"node": beam, "t": 0.0, "dur": 0.32, "mats": [m], "kind": "beam", "scale": 1.0})
-		vfx.ring_pulse(a, 2.6, col, 0.4)
+		var dline := Vector3(seg.x, 0, seg.z).normalized()
+		var mid := Vector3((a.x + b.x) * 0.5, 1.15, (a.z + b.z) * 0.5)
+		var t_tex := "slash_thrust_cyan" if col.b > col.r else "slash_thrust_crimson"
+		vfx.pack_card(t_tex, Vector3(mid.x, 0, mid.z), dline, maxf(seg_l * 1.15, 3.5), 0.28, Color(1.3, 1.3, 1.3, 1), 0.0, 0.0, 0.0)
+		if gh != null:
+			gh.bolt(a + Vector3(0, 1.2, 0), b + Vector3(0, 1.2, 0), col, maxf(0.16, half_w * 0.22), 0.34, true)
+			gh.emit_particles(mid, "spark_04.png", col, 10, 7.0, 0.3, 0.2, dline, 80.0, -6.0)
+		vfx.flash_light(mid, col, 1.8, 8.0, 0.16)
 
 
 func p9_add_domain(pos: Vector3, radius: float, dur: float, col: Color, kind: String, dmg_tick: float, interval: float, follow_hero: bool = false) -> void:
 	var root := Node3D.new()
 	add_child(root)
-	root.position = Vector3(pos.x, 0.04, pos.z)
-	var ring := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = radius - 0.14
-	tm.outer_radius = radius
-	tm.rings = 48
-	tm.ring_segments = 8
-	ring.mesh = tm
-	ring.material_override = _p9_unshaded_mat(col, 0.85, true)
-	ring.position.y = 0.05
-	root.add_child(ring)
-	var disc := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = radius
-	cm.bottom_radius = radius
-	cm.height = 0.03
-	cm.radial_segments = 40
-	disc.mesh = cm
-	disc.material_override = _p9_unshaded_mat(col, 0.15, true)
-	disc.position.y = 0.02
-	root.add_child(disc)
+	root.position = Vector3(pos.x, 0.05, pos.z)
+	var tex_name := "magic_bagua_gold"
+	match kind:
+		"sword":
+			tex_name = "magic_sword_array"
+		"gravity":
+			tex_name = "magic_hexagram"
+		"river":
+			tex_name = "magic_bagua_cyan"
+		_:
+			tex_name = "magic_taiji_ink" if col.r > col.b else "magic_bagua_cyan"
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(radius * 2.15, radius * 2.15)
+	mi.mesh = pm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_texture = load("res://assets/vfx/pack/" + tex_name + ".png")
+	m.albedo_color = Color(col.r * 0.65 + 0.45, col.g * 0.65 + 0.45, col.b * 0.65 + 0.45, 0.82)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
 	if gh != null:
-		gh.seal(pos, radius * 0.72, col, minf(dur, 4.0), 3 if kind != "river" else 6, 0.7)
+		gh.cast_ring(pos, col, radius * 1.15, 0.45)
 	p9_domains.append({"node": root, "t": dur, "dur": dur, "tick": 0.05, "interval": interval, "radius": radius, "col": col, "kind": kind, "dmg": dmg_tick, "follow": follow_hero})
 
 
@@ -4603,17 +4723,9 @@ func _tick_p9_runtime(dt: float) -> void:
 				var a2 := randf() * TAU
 				var r2 := randf_range(0.5, rr * 0.85)
 				var sp := Vector3(cpos.x + cos(a2) * r2, 0.0, cpos.z + sin(a2) * r2)
-				var beam := MeshInstance3D.new()
-				var cm := CylinderMesh.new()
-				cm.top_radius = 0.07
-				cm.bottom_radius = 0.07
-				cm.height = 5.5
-				beam.mesh = cm
-				var bm := _p9_unshaded_mat(col, 0.85, true)
-				beam.material_override = bm
-				add_child(beam)
-				beam.position = sp + Vector3(0, 3.0, 0)
-				p9_fx_nodes.append({"node": beam, "t": 0.0, "dur": 0.22, "mats": [bm], "kind": "drop", "scale": 1.0})
+				if gh != null:
+					gh.bolt(sp + Vector3(0, 7.0, 0), sp + Vector3(0, 0.05, 0), col, 0.11, 0.26, false)
+				vfx.spark(sp + Vector3(0, 0.3, 0), col, 6, 4.5, 0.25, 0.18, vfx.spr("sparkle"), true, -4.0)
 		if float(dm["t"]) <= 0.0:
 			node.queue_free()
 			p9_domains.remove_at(i)

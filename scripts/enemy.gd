@@ -5,16 +5,16 @@ class_name Enemy
 
 const P9D = preload("res://scripts/p9_data.gd")
 const MODEL_SCENES := {
-	"wolf": preload("res://assets/models/wolf_rig.glb"),
-	"puppet": preload("res://assets/models/puppet_rig.glb"),
-	"wisp": preload("res://assets/models/wisp.glb"),
-	"boss": preload("res://assets/models/boss_rig.glb"),
-	"golem": preload("res://assets/models/enemy_golem_rig.glb"),
-	"knight": preload("res://assets/models/boss_knight_rig.glb"),
-	"reaver": preload("res://assets/models/boss_reaver_rig.glb"),
-	"warden": preload("res://assets/models/boss_warden_rig.glb"),
+	"wolf": preload("res://assets/models/p10/en_wolf.glb"),
+	"puppet": preload("res://assets/models/p10/en_raider.glb"),
+	"wisp": preload("res://assets/models/p10/en_wisp.glb"),
+	"boss": preload("res://assets/models/p10/boss_jianmo.glb"),
+	"golem": preload("res://assets/models/p10/en_golem.glb"),
+	"knight": preload("res://assets/models/p10/boss_tianfa.glb"),
+	"reaver": preload("res://assets/models/p10/boss_reaver.glb"),
+	"warden": preload("res://assets/models/p10/boss_duzhu.glb"),
 }
-const NAMES := {"wolf": "霓虹妖狼", "puppet": "机关武偶", "wisp": "鬼火", "boss": "墨甲妖将", "golem": "奥钢魔像", "knight": "圣裁机甲骑士", "reaver": "赤霄双刀魔", "warden": "幽冥渡主"}
+const NAMES := {"wolf": "幽冥妖狼", "puppet": "血刀邪修", "wisp": "幽冥咒师", "boss": "血蚀剑魔 · 墨渊", "golem": "重甲机关武偶", "knight": "紫霄灭道魔尊", "reaver": "赤霄刀魔", "warden": "幽冥渡主"}
 const HIT_COLORS := {
 	"wolf": Color("4a4a5c"), "puppet": Color("e6cf92"), "wisp": Color("7fe9f5"), "boss": Color("b0544e"),
 	"golem": Color("4ecbe8"), "knight": Color("e8c25a"), "reaver": Color("ff6b3d"), "warden": Color("3df2a4"),
@@ -91,7 +91,8 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 			radius = 0.85
 			dmg = 9.0 + float(wave)
 			xp = 5.0
-			base_scale = 1.1
+			base_scale = 2.4
+			radius = 0.95
 		"puppet":
 			hp_max = 72.0 + 16.0 * float(wave - 1)
 			speed = 1.85 + 0.03 * float(wave)
@@ -100,21 +101,22 @@ func setup(m: Node, k: String, wave: int, opts: Dictionary = {}) -> void:
 			xp = 9.0
 			base_scale = 1.0
 		"wisp":
-			hp_max = 20.0 + 6.0 * float(wave - 1)
-			speed = 2.35
+			hp_max = 24.0 + 7.0 * float(wave - 1)
+			speed = 2.05
 			radius = 0.65
 			dmg = 8.0 + 0.6 * float(wave)
 			xp = 5.0
 			base_scale = 1.0
-			model_y = 0.55
+			model_y = 0.0
 		"boss":
-			hp_max = 680.0 + 40.0 * float(wave - 5)
+			hp_max = 780.0 + 40.0 * float(wave - 5)
 			speed = 2.3
 			radius = 1.4
 			dmg = 19.0
 			xp = 50.0
-			base_scale = 1.0
+			base_scale = 1.36
 			is_boss = true
+			display_name = str(P9D.BOSSES["boss"]["name"])
 		"golem":
 			hp_max = 115.0 + 22.0 * float(maxi(0, wave - 1))
 			speed = 1.72
@@ -255,7 +257,7 @@ var _pos_pre_ai := Vector3.ZERO
 
 func _build_overhead_bar() -> void:
 	hp_bar_root = Node3D.new()
-	hp_bar_root.position = Vector3(0.0, model_y + 2.05 * base_scale + (0.65 if is_boss else 0.2), 0.0)
+	hp_bar_root.position = Vector3(0.0, (0.64 * base_scale if kind == "wolf" else 1.94 * base_scale) + (0.65 if is_boss else 0.22), 0.0)
 	hp_bar_root.rotation_degrees = Vector3(0.0, -45.0, 0.0)
 	add_child(hp_bar_root)
 	hp_bar_w = 2.3 if is_boss else (1.7 if is_elite else 1.35)
@@ -469,7 +471,7 @@ func _tick_anims(_dt: float) -> void:
 					_play_clip("Walk", 0.14, clampf(move_amt / 1.4, 0.65, 1.5))
 			else:
 				_play_clip("Idle", 0.2, 1.0)
-	model.position.y = model_y + (absf(sin(t * 3.4 + wobble)) * 0.16 if kind == "wisp" else 0.0)
+	model.position.y = model_y
 	model.rotation.x = 0.0
 	model.rotation.z = 0.0
 
@@ -506,12 +508,12 @@ func _process(delta: float) -> void:
 
 
 func _apply_float(dt: float) -> void:
-	if kind == "wisp":
+	if false:
 		model.position.y = model_y + 0.12 + sin(t * 2.6 + wobble) * 0.13
 		model.rotation.x = 0.0
 	elif state == "chase":
 		var moving := true
-		model.position.y = lerpf(model.position.y, model_y + absf(sin(t * 7.5 + wobble)) * (0.05 if kind == "wolf" else 0.03), clampf(dt * 12.0, 0.0, 1.0))
+		model.position.y = lerpf(model.position.y, model_y, clampf(dt * 12.0, 0.0, 1.0))
 		if not moving:
 			model.position.y = model_y
 	else:

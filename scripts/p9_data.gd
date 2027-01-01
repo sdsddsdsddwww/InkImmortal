@@ -110,10 +110,10 @@ const BIOMES := {
 }
 
 const BOSSES := {
-	"boss": {"name": "墨甲妖将 · 旧恨元凶", "title": "血洗山门的执刀人", "model": "boss_rig.glb", "accent": "ff4455", "scale": 1.38, "hp": 860.0, "speed": 2.35, "radius": 1.45, "dmg": 21.0},
-	"knight": {"name": "圣裁机甲骑士", "title": "圣殿重甲与圣光巨剑的审判官", "model": "boss_knight_rig.glb", "accent": "ffcc55", "scale": 1.48, "hp": 960.0, "speed": 2.25, "radius": 1.5, "dmg": 24.0},
-	"reaver": {"name": "赤霄双刀魔", "title": "义体狂战士 · 赤霄双刃煞", "model": "boss_reaver_rig.glb", "accent": "ff5a2a", "scale": 1.38, "hp": 820.0, "speed": 2.65, "radius": 1.38, "dmg": 22.0},
-	"warden": {"name": "幽冥渡主", "title": "执掌冥河魂火的引魂尊主", "model": "boss_warden_rig.glb", "accent": "2dff9b", "scale": 1.42, "hp": 900.0, "speed": 2.3, "radius": 1.45, "dmg": 22.0},
+	"boss": {"name": "血蚀剑魔 · 墨渊", "title": "血洗青云山门的幕后元凶", "model": "p10/boss_jianmo.glb", "accent": "ff2233", "scale": 1.36, "hp": 860.0, "speed": 2.35, "radius": 1.45, "dmg": 21.0},
+	"knight": {"name": "紫霄灭道魔尊", "title": "执掌紫霄神雷与灭道晶杖的宗门宿敌", "model": "p10/boss_tianfa.glb", "accent": "b45cff", "scale": 1.42, "hp": 960.0, "speed": 2.25, "radius": 1.5, "dmg": 24.0},
+	"reaver": {"name": "赤霄刀魔 · 烈焚", "title": "修炼赤霄焚天刀的狂热刀魔", "model": "p10/boss_reaver.glb", "accent": "ff5a2a", "scale": 1.36, "hp": 820.0, "speed": 2.65, "radius": 1.38, "dmg": 22.0},
+	"warden": {"name": "幽冥渡主 · 夜荼", "title": "执掌冥河魂火与勾魂巨镰的引魂尊主", "model": "p10/boss_duzhu.glb", "accent": "2dff9b", "scale": 1.40, "hp": 900.0, "speed": 2.3, "radius": 1.45, "dmg": 22.0},
 }
 
 const ITEM_PREFIX := {

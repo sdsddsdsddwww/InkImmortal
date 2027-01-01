@@ -72,7 +72,7 @@ func _run() -> void:
 			bgm_ok = false
 			print("missing bgm: ", fp)
 	_check(bgm_ok, "all BGM_CATALOG files exist")
-	_check(str(m.BGM_CATALOG["battle_1"]["file"]).begins_with("bgm_cyber_") and str(m.BGM_CATALOG["boss_1"]["file"]).begins_with("bgm_cyber_boss_"), "battle & boss BGM switched to cyber tracks")
+	_check(str(m.BGM_CATALOG["battle_1"]["file"]).begins_with("km_") and str(m.BGM_CATALOG["boss_1"]["file"]).begins_with("km_"), "battle & boss BGM are Kevin MacLeod orchestral tracks")
 	m._ensure_sfx_variants()
 	var sfx_ok: bool = m.sfx_variants.has("sfx_cyber_sword") and m.sfx_variants["sfx_cyber_sword"].size() >= 6 and m.sfx_variants["sfx_laser_bolt"].size() >= 6 and m.sfx_variants["sfx_chain"].size() == 4 and m.sfx_variants["sfx_soul_wail"].size() == 5
 	_check(sfx_ok, "cyber SFX pools registered from GitHub CC0 samples")

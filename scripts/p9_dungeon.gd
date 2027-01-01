@@ -34,6 +34,12 @@ var _floaters: Array = []   # 悬浮晶石等动画节点 {node, base_y, ph}
 
 var _mats := {}
 var _light_budget := 0
+static var _KK_INFO: Dictionary = {}   # 跨楼层缓存 {key: {"mesh": ArrayMesh, "mat": Material}}
+var _kk_mats_local: Dictionary = {}     # 本楼层染色材质缓存
+var _torch_flames: Array = []           # {pos: Vector3, col: Color}
+var _torch_lights: Array = []           # 动态跟随玩家的暖光 OmniLight 池
+var _flame_mm: MultiMesh = null
+var _tl_timer := 0.0
 
 
 func _tex_mat(tex_key: String, tint: Color, scale_uv: float = 0.25, rough: float = 0.85) -> StandardMaterial3D:
@@ -355,153 +361,426 @@ func _commit(st: SurfaceTool, mat: Material, cast_shadow: bool = true) -> MeshIn
 	return mi
 
 
-func _build_geometry() -> void:
-	var ft: Color = theme["floor_tint"]
-	_mats["floor"] = _tex_mat(str(theme["floor_tex"]), Color(ft.r * 0.68, ft.g * 0.68, ft.b * 0.72), 0.18, 0.88)
-	var wt: Color = theme["wall_tint"]
-	_mats["wall"] = _tex_mat(str(theme["wall_tex"]), Color(wt.r * 0.64, wt.g * 0.64, wt.b * 0.70), 0.22, 0.82)
-	_mats["trim"] = _tex_mat("metal_plates", Color(0.65, 0.66, 0.72), 0.45, 0.48)
-	_mats["dark_metal"] = _plain_mat(Color("181b26"), 0.42, 0.75)
-	_mats["gold"] = _plain_mat(Color("c9a25e"), 0.35, 0.82)
-	_mats["neon"] = _neon_mat(theme["neon"], 2.6)
-	_mats["neon2"] = _neon_mat(theme["neon2"], 2.4)
+# ===========================================================================
+# KayKit Dungeon Remastered 视觉层：精确矩形并集地板 + 精确碰撞边界 4m 模块石墙 + MultiMesh 批渲染
+# 保留全部 walk_rects / corridors / resolve_move 碰撞接口不变，视觉与碰撞逐厘米对齐
+# ===========================================================================
+const KK_DIR := "res://assets/models/kk_dungeon/"
 
-	var st_floor := SurfaceTool.new()
-	st_floor.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var st_wall := SurfaceTool.new()
-	st_wall.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var st_trim := SurfaceTool.new()
-	st_trim.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var st_neon := SurfaceTool.new()
-	st_neon.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var st_neon2 := SurfaceTool.new()
-	st_neon2.begin(Mesh.PRIMITIVE_TRIANGLES)
+func _kk_collect_meshes(n: Node, xf: Transform3D, st: SurfaceTool, mats_out: Array) -> void:
+	var cur: Transform3D = xf
+	if n is Node3D:
+		cur = xf * (n as Node3D).transform
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh != null:
+			for s in mi.mesh.get_surface_count():
+				st.append_from(mi.mesh, s, cur)
+			if mats_out.is_empty() and mi.mesh.get_surface_count() > 0:
+				mats_out.append(mi.mesh.surface_get_material(0))
+	for ch in n.get_children():
+		_kk_collect_meshes(ch, cur, st, mats_out)
 
-	# 深渊底板（房间外的黑暗深渊）
-	var void_q := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(360, 360)
-	void_q.mesh = pm
-	void_q.position = Vector3(start_pos.x, -1.4, start_pos.z)
-	void_q.material_override = _plain_mat(Color("05060b"), 1.0, 0.0)
-	void_q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(void_q)
 
+func _kk_info(key: String) -> Dictionary:
+	if _KK_INFO.has(key):
+		return _KK_INFO[key]
+	var path := KK_DIR + key + ".glb"
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mats_out: Array = []
+	if ResourceLoader.exists(path):
+		var ps: PackedScene = load(path)
+		if ps != null:
+			var tmp: Node = ps.instantiate()
+			_kk_collect_meshes(tmp, Transform3D.IDENTITY, st, mats_out)
+			tmp.free()
+	var arr: ArrayMesh = st.commit()
+	if arr.get_surface_count() == 0:
+		# 兜底：若某模块加载失败则用方块占位（正常不会发生）
+		st = SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_st_add_box(st, Vector3(0, 1, 0), Vector3(2, 2, 2))
+		arr = st.commit()
+	var base_mat: Material = mats_out[0] if not mats_out.is_empty() else null
+	_KK_INFO[key] = {"mesh": arr, "mat": base_mat}
+	return _KK_INFO[key]
+
+
+func _kk_mat(key: String, tint: Color) -> Material:
+	var ck := "%s_%s" % [key, tint.to_html()]
+	if _kk_mats_local.has(ck):
+		return _kk_mats_local[ck]
+	var info := _kk_info(key)
+	var m: StandardMaterial3D
+	var bm = info.get("mat")
+	if bm is StandardMaterial3D:
+		m = (bm as StandardMaterial3D).duplicate() as StandardMaterial3D
+	else:
+		m = StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = 0.88
+	m.metallic = 0.04
+	_kk_mats_local[ck] = m
+	return m
+
+
+func _kk_mm(key: String, xforms: Array, tint: Color, shadows: bool = true) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _kk_info(key)["mesh"]
+	mm.instance_count = xforms.size()
+	for i in range(xforms.size()):
+		mm.set_instance_transform(i, xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _kk_mat(key, tint)
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _kk_node(key: String, parent: Node3D, local_pos: Vector3, yaw: float, scl: Vector3, tint: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _kk_info(key)["mesh"]
+	mi.material_override = _kk_mat(key, tint)
+	mi.position = local_pos
+	mi.rotation = Vector3(0, yaw, 0)
+	mi.scale = scl
+	parent.add_child(mi)
+	return mi
+
+
+func _pt_in_walk(x: float, z: float) -> bool:
+	var v := Vector2(x, z)
+	for w in walk_rects:
+		if (w["rect"] as Rect2).has_point(v):
+			return true
+	return false
+
+
+func _exact_floor_rects() -> Array:
+	var xs: Array = []
+	var zs: Array = []
 	for w in walk_rects:
 		var rc: Rect2 = w["rect"]
-		_st_add_quad_top(st_floor, rc.position.x, rc.position.y, rc.position.x + rc.size.x, rc.position.y + rc.size.y, 0.0)
+		xs.append(rc.position.x)
+		xs.append(rc.end.x)
+		zs.append(rc.position.y)
+		zs.append(rc.end.y)
+	xs.sort()
+	zs.sort()
+	var ux: Array = []
+	var uz: Array = []
+	for v in xs:
+		if ux.is_empty() or absf(float(v) - float(ux[-1])) > 0.001:
+			ux.append(v)
+	for v in zs:
+		if uz.is_empty() or absf(float(v) - float(uz[-1])) > 0.001:
+			uz.append(v)
+	var nx := ux.size() - 1
+	var nz := uz.size() - 1
+	if nx <= 0 or nz <= 0:
+		return []
+	var cell_ok: Array = []
+	for j in range(nz):
+		var row: Array = []
+		var zc := (float(uz[j]) + float(uz[j + 1])) * 0.5
+		for i in range(nx):
+			var xc := (float(ux[i]) + float(ux[i + 1])) * 0.5
+			row.append(_pt_in_walk(xc, zc))
+		cell_ok.append(row)
+	var used: Array = []
+	for j in range(nz):
+		var urow: Array = []
+		for i in range(nx):
+			urow.append(false)
+		used.append(urow)
+	var rects: Array = []
+	for j in range(nz):
+		for i in range(nx):
+			if not bool(cell_ok[j][i]) or bool(used[j][i]):
+				continue
+			# 先向右扩展到最长连续未占用可走格
+			var e := i
+			while e + 1 < nx and bool(cell_ok[j][e + 1]) and not bool(used[j][e + 1]):
+				e += 1
+			# 再向下扩展整行均可用的最大高度
+			var d := j
+			var can_expand := true
+			while can_expand and d + 1 < nz:
+				for k in range(i, e + 1):
+					if not bool(cell_ok[d + 1][k]) or bool(used[d + 1][k]):
+						can_expand = false
+						break
+				if can_expand:
+					d += 1
+			for jj in range(j, d + 1):
+				for ii in range(i, e + 1):
+					used[jj][ii] = true
+			rects.append(Rect2(float(ux[i]), float(uz[j]), float(ux[e + 1]) - float(ux[i]), float(uz[d + 1]) - float(uz[j])))
+	return rects
 
-	# 房墙：步长 1.5m，若外侧连通其它矩形则开门洞
-	var seg := 1.5
-	var wall_h := 2.35
+
+func _floor_tint_col() -> Color:
+	var ft: Color = theme.get("floor_tint", Color(0.6, 0.62, 0.7))
+	return ft.lerp(Color(0.36, 0.38, 0.46), 0.55) * 0.58
+
+
+func _wall_tint_col() -> Color:
+	var wt: Color = theme.get("wall_tint", Color(0.5, 0.55, 0.68))
+	return wt.lerp(Color(0.32, 0.34, 0.42), 0.50) * 0.66
+
+
+func _build_floor_tiles() -> void:
+	var arr: Array = []
+	var rng_t := RandomNumberGenerator.new()
+	rng_t.seed = 918273
+	for r in _exact_floor_rects():
+		var rc: Rect2 = r
+		var nx := maxi(1, int(round(rc.size.x / 4.0)))
+		var nz := maxi(1, int(round(rc.size.y / 4.0)))
+		var tw := rc.size.x / float(nx)
+		var td := rc.size.y / float(nz)
+		var sx := tw / 4.0
+		var sz := td / 4.0
+		for j in range(nz):
+			for i in range(nx):
+				var cx := rc.position.x + (float(i) + 0.5) * tw
+				var cz := rc.position.y + (float(j) + 0.5) * td
+				var rot_b := Basis(Vector3.UP, float(rng_t.randi() % 4) * (PI * 0.5))
+				var b_scaled := Basis(rot_b.x * sx, rot_b.y, rot_b.z * sz)
+				arr.append(Transform3D(b_scaled, Vector3(cx, -0.05, cz)))
+	_kk_mm("floor_tile_large", arr, _floor_tint_col(), false)
+
+
+func _wall_variant_for(seed_v: int) -> String:
+	var m := posmod(seed_v, 100)
+	if m < 42:
+		return "wall"
+	elif m < 64:
+		return "wall_arched"
+	elif m < 79:
+		return "wall_cracked"
+	elif m < 91:
+		return "wall_pillar"
+	elif m < 96:
+		return "wall_window_open"
+	return "wall"
+
+
+func _banner_for_biome() -> String:
+	match biome_id:
+		"yizhuang":
+			return "banner_blue" if rng.randf() < 0.5 else "banner_thin_blue"
+		"forgepit":
+			return "banner_patternA_brown" if rng.randf() < 0.5 else "banner_red"
+		"soulferry":
+			return "banner_green" if rng.randf() < 0.5 else "banner_shield_green"
+		_:
+			return "banner_red" if rng.randf() < 0.5 else "banner_shield_red"
+
+
+func _emit_wall_side(is_x: bool, fixed: float, a0: float, b0: float, out_v: Vector3, rc: Rect2, batches: Dictionary, decor_batches: Dictionary, vrng: RandomNumberGenerator) -> void:
+	var in_v := -out_v
+	var yaw := atan2(in_v.x, in_v.z)
+	var rot_b := Basis(Vector3.UP, yaw)
+	var steps := maxi(1, int(round((b0 - a0) / 0.5)))
+	var flags: Array = []
+	for s in range(steps):
+		var t := a0 + (float(s) + 0.5) * 0.5
+		var p := Vector3(t, 0.0, fixed) if is_x else Vector3(fixed, 0.0, t)
+		flags.append(not is_walkable_except(p + out_v * 1.15, 0.12, rc))
+	var s_idx := 0
+	while s_idx < steps:
+		if not bool(flags[s_idx]):
+			s_idx += 1
+			continue
+		var e_idx := s_idx
+		while e_idx + 1 < steps and bool(flags[e_idx + 1]):
+			e_idx += 1
+		var run_a := a0 + float(s_idx) * 0.5
+		var run_b := a0 + float(e_idx + 1) * 0.5
+		var run_l := run_b - run_a
+		var n_pieces := maxi(1, int(round(run_l / 3.6)))
+		var pl := run_l / float(n_pieces)
+		for k in range(n_pieces):
+			var tc := run_a + (float(k) + 0.5) * pl
+			var base_p := Vector3(tc, 0.0, fixed) if is_x else Vector3(fixed, 0.0, tc)
+			var wpos := base_p + out_v * 0.5
+			var sc := Vector3(pl / 4.0, 1.0, 1.0)
+			var wb := Basis(rot_b.x * sc.x, rot_b.y * sc.y, rot_b.z * sc.z)
+			var wkey := _wall_variant_for(int(tc * 7.0 + fixed * 3.0) + int(run_a * 5.0))
+			if wkey == "wall_doorway_sides" and pl < 3.2:
+				wkey = "wall"
+			batches[wkey].append(Transform3D(wb, wpos))
+			var h := vrng.randi() % 12
+			var face_p := base_p
+			if h < 5 and pl >= 1.8:
+				var tp := face_p + Vector3(0.0, 2.45, 0.0)
+				decor_batches["torch_mounted"].append(Transform3D(rot_b, tp))
+				var fpos := tp + in_v * 0.44 + Vector3(0.0, 0.54, 0.0)
+				_torch_flames.append({"pos": fpos, "col": Color(1.0, 0.64, 0.30)})
+			elif h < 8 and pl >= 2.3:
+				var bk := _banner_for_biome()
+				if not decor_batches.has(bk):
+					decor_batches[bk] = []
+				decor_batches[bk].append(Transform3D(rot_b, wpos))
+			elif h == 8 and pl >= 2.4:
+				var pb := rot_b * Basis(Vector3(0.62, 0, 0), Vector3(0, 1, 0), Vector3(0.60, 0, 0))
+				decor_batches["pillar"].append(Transform3D(pb, wpos + in_v * 0.02))
+		s_idx = e_idx + 1
+
+
+func _build_walls(batches: Dictionary, decor_batches: Dictionary, vrng: RandomNumberGenerator) -> void:
 	for r in rooms:
 		var rc: Rect2 = r["rect"]
 		var x0 := rc.position.x
+		var x1 := rc.end.x
 		var z0 := rc.position.y
-		var x1 := x0 + rc.size.x
-		var z1 := z0 + rc.size.y
-		# N / S 边
-		for x in range(int(round(x0 / seg)), int(round(x1 / seg))):
-			var cx := (float(x) + 0.5) * seg
-			if cx < x0 or cx > x1:
-				continue
-			for side in [[z0, -1.0], [z1, 1.0]]:
-				var wz: float = side[0]
-				var nrm_z: float = side[1]
-				var p_out := Vector3(cx, 0.0, wz + nrm_z * 0.85)
-				if is_walkable_except(p_out, 0.18, rc):
-					continue
-				_st_add_box(st_wall, Vector3(cx, wall_h * 0.5, wz), Vector3(seg + 0.04, wall_h, 0.85))
-				_st_add_box(st_trim, Vector3(cx, wall_h + 0.08, wz), Vector3(seg + 0.06, 0.18, 1.02))
-				# 墙顶霓虹线条（内侧朝房间一边）
-				_st_add_box(st_neon, Vector3(cx, wall_h - 0.42, wz - nrm_z * 0.45), Vector3(seg, 0.06, 0.05))
-		# W / E 边
-		for z in range(int(round(z0 / seg)), int(round(z1 / seg))):
-			var cz := (float(z) + 0.5) * seg
-			if cz < z0 or cz > z1:
-				continue
-			for side in [[x0, -1.0], [x1, 1.0]]:
-				var wx: float = side[0]
-				var nrm_x: float = side[1]
-				var p_out2 := Vector3(wx + nrm_x * 0.85, 0.0, cz)
-				if is_walkable_except(p_out2, 0.18, rc):
-					continue
-				_st_add_box(st_wall, Vector3(wx, wall_h * 0.5, cz), Vector3(0.85, wall_h, seg + 0.04))
-				_st_add_box(st_trim, Vector3(wx, wall_h + 0.08, cz), Vector3(1.02, 0.18, seg + 0.06))
-				_st_add_box(st_neon2, Vector3(wx - nrm_x * 0.45, wall_h - 0.42, cz), Vector3(0.05, 0.06, seg))
-
-		# 房间四角与边中点立柱（西方哥特束柱 + 中式斗拱霓虹顶）
-		for corner in [Vector2(x0 + 0.5, z0 + 0.5), Vector2(x1 - 0.5, z0 + 0.5), Vector2(x0 + 0.5, z1 - 0.5), Vector2(x1 - 0.5, z1 - 0.5)]:
-			_st_add_box(st_trim, Vector3(corner.x, 2.3, corner.y), Vector3(1.1, 4.6, 1.1))
-			_st_add_box(st_neon, Vector3(corner.x, 4.3, corner.y), Vector3(1.22, 0.12, 1.22))
-
-		# 门洞两侧赛博牌坊立柱 + 横梁（在走廊与房间的交界处生成门框，标志清晰）
-		_make_room_portal_frames(r, st_neon, st_neon2, st_trim)
-
-	# 走廊两侧矮墙与发光导条（长边外侧若不在任何房间内才加墙）
+		var z1 := rc.end.y
+		_emit_wall_side(true, z0, x0, x1, Vector3(0, 0, -1), rc, batches, decor_batches, vrng)
+		_emit_wall_side(true, z1, x0, x1, Vector3(0, 0, 1), rc, batches, decor_batches, vrng)
+		_emit_wall_side(false, x0, z0, z1, Vector3(-1, 0, 0), rc, batches, decor_batches, vrng)
+		_emit_wall_side(false, x1, z0, z1, Vector3(1, 0, 0), rc, batches, decor_batches, vrng)
 	for c in corridors:
-		var rc: Rect2 = c["rect"]
-		var horizontal := rc.size.x > rc.size.y
-		if horizontal:
-			for x in range(int(floor(rc.position.x / seg)), int(ceil((rc.position.x + rc.size.x) / seg))):
-				var cx2 := (float(x) + 0.5) * seg
-				for sgn in [-1.0, 1.0]:
-					var wz2 := (rc.position.y - 0.32) if sgn < 0.0 else (rc.position.y + rc.size.y + 0.32)
-					var p_outc := Vector3(cx2, 0.0, wz2 + sgn * 0.8)
-					if is_walkable(p_outc, 0.1):
-						continue
-					_st_add_box(st_wall, Vector3(cx2, wall_h * 0.5, wz2), Vector3(seg + 0.02, wall_h, 0.64))
-					_st_add_box(st_neon2, Vector3(cx2, wall_h - 0.4, wz2 - sgn * 0.33), Vector3(seg, 0.05, 0.04))
-			# 走廊地面导光条（贯穿走廊中线两侧，像 Diablo 黑暗里的引路霓虹）
-			_st_add_box(st_neon2, Vector3(rc.position.x + rc.size.x * 0.5, 0.025, rc.position.y - rc.size.y * 0.5 + 0.38), Vector3(rc.size.x, 0.03, 0.06))
-			_st_add_box(st_neon2, Vector3(rc.position.x + rc.size.x * 0.5, 0.025, rc.position.y + rc.size.y * 0.5 - 0.38), Vector3(rc.size.x, 0.03, 0.06))
-		else:
-			for z in range(int(floor(rc.position.y / seg)), int(ceil((rc.position.y + rc.size.y) / seg))):
-				var cz2 := (float(z) + 0.5) * seg
-				for sgn2 in [-1.0, 1.0]:
-					var wx2 := (rc.position.x - 0.32) if sgn2 < 0.0 else (rc.position.x + rc.size.x + 0.32)
-					var p_outc2 := Vector3(wx2 + sgn2 * 0.8, 0.0, cz2)
-					if is_walkable(p_outc2, 0.1):
-						continue
-					_st_add_box(st_wall, Vector3(wx2, wall_h * 0.5, cz2), Vector3(0.64, wall_h, seg + 0.02))
-					_st_add_box(st_neon, Vector3(wx2 - sgn2 * 0.33, wall_h - 0.4, cz2), Vector3(0.04, 0.05, seg))
-			_st_add_box(st_neon, Vector3(rc.position.x - rc.size.x * 0.5 + 0.38, 0.025, rc.position.y + rc.size.y * 0.5), Vector3(0.06, 0.03, rc.size.y))
-			_st_add_box(st_neon, Vector3(rc.position.x + rc.size.x * 0.5 - 0.38, 0.025, rc.position.y + rc.size.y * 0.5), Vector3(0.06, 0.03, rc.size.y))
-
-	_commit(st_floor, _mats["floor"], false)
-	_commit(st_wall, _mats["wall"], true)
-	_commit(st_trim, _mats["trim"], true)
-	_commit(st_neon, _mats["neon"], false)
-	_commit(st_neon2, _mats["neon2"], false)
+		var rc2: Rect2 = c["rect"]
+		var cx0 := rc2.position.x
+		var cx1 := rc2.end.x
+		var cz0 := rc2.position.y
+		var cz1 := rc2.end.y
+		_emit_wall_side(true, cz0, cx0, cx1, Vector3(0, 0, -1), rc2, batches, decor_batches, vrng)
+		_emit_wall_side(true, cz1, cx0, cx1, Vector3(0, 0, 1), rc2, batches, decor_batches, vrng)
+		_emit_wall_side(false, cx0, cz0, cz1, Vector3(-1, 0, 0), rc2, batches, decor_batches, vrng)
+		_emit_wall_side(false, cx1, cz0, cz1, Vector3(1, 0, 0), rc2, batches, decor_batches, vrng)
 
 
-func _make_room_portal_frames(r: Dictionary, st_neon: SurfaceTool, st_neon2: SurfaceTool, st_trim: SurfaceTool) -> void:
-	# 检查房间四边哪些位置连着走廊，并在门洞处立中式赛博门框
-	var rc: Rect2 = r["rect"]
-	var c0: Vector3 = r["center"]
-	for corr in corridors:
-		var cr: Rect2 = corr["rect"]
-		# 走廊与房间相交/邻接区域中心
-		var inter: Rect2 = cr.intersection(rc.grow(0.4))
-		if inter.size.x <= 0.2 or inter.size.y <= 0.2:
+func _build_room_clutter(vrng: RandomNumberGenerator, batches: Dictionary) -> void:
+	# 墙根道具与立柱：全部靠墙内侧 1.2~1.6m，远离走廊口，不堵中线与宝箱/圣坛
+	for pk in ["barrel_small_stack", "barrel_small", "keg", "keg_decorated", "crates_stacked", "wall_shelves"]:
+		if not batches.has(pk):
+			batches[pk] = []
+	for r in rooms:
+		var rc: Rect2 = r["rect"]
+		var c: Vector3 = r["center"]
+		# 四角壁柱嵌入墙角
+		for corner in [Vector3(rc.position.x + 0.58, 0, rc.position.y + 0.58), Vector3(rc.end.x - 0.58, 0, rc.position.y + 0.58), Vector3(rc.position.x + 0.58, 0, rc.end.y - 0.58), Vector3(rc.end.x - 0.58, 0, rc.end.y - 0.58)]:
+			batches["pillar"].append(Transform3D(Basis.IDENTITY, corner))
+		if str(r["type"]) == "boss":
 			continue
-		var dmid := Vector3(inter.position.x + inter.size.x * 0.5, 0.0, inter.position.y + inter.size.y * 0.5)
-		var dx: float = absf(dmid.x - c0.x)
-		var dz: float = absf(dmid.z - c0.z)
-		var hw: float = minf(1.85, maxf(1.2, minf(inter.size.x, inter.size.y) * 0.48))
-		if dx > dz:
-			# 门开在东/西墙，门跨沿 Z
-			for sgn in [-1.0, 1.0]:
-				_st_add_box(st_trim, Vector3(dmid.x, 1.75, dmid.z + sgn * (hw + 0.32)), Vector3(0.42, 3.5, 0.36))
-				_st_add_box(st_neon, Vector3(dmid.x, 3.1, dmid.z + sgn * (hw + 0.1)), Vector3(0.14, 0.6, 0.08))
-			_st_add_box(st_trim, Vector3(dmid.x, 3.55, dmid.z), Vector3(0.55, 0.3, (hw + 0.55) * 2.0))
-			_st_add_box(st_neon2, Vector3(dmid.x, 3.74, dmid.z), Vector3(0.28, 0.08, (hw + 0.65) * 2.0))
+		var props := ["barrel_small_stack", "barrel_small", "keg", "keg_decorated", "crates_stacked"]
+		var n_p := vrng.randi_range(5, 9)
+		for i in range(n_p):
+			var side_idx := vrng.randi() % 4
+			var t := vrng.randf_range(0.18, 0.82)
+			var pos: Vector3
+			var yaw := 0.0
+			if side_idx == 0:
+				pos = Vector3(lerpf(rc.position.x, rc.end.x, t), 0, rc.position.y + 1.45)
+				yaw = 0.0
+			elif side_idx == 1:
+				pos = Vector3(lerpf(rc.position.x, rc.end.x, t), 0, rc.end.y - 1.45)
+				yaw = PI
+			elif side_idx == 2:
+				pos = Vector3(rc.position.x + 1.45, 0, lerpf(rc.position.y, rc.end.y, t))
+				yaw = PI * 0.5
+			else:
+				pos = Vector3(rc.end.x - 1.45, 0, lerpf(rc.position.y, rc.end.y, t))
+				yaw = -PI * 0.5
+			if Vector2(pos.x - c.x, pos.z - c.z).length() < 3.6:
+				continue
+			if not is_walkable(pos, 1.2):
+				continue
+			var key: String = props[vrng.randi() % props.size()]
+			var sc := 0.66
+			batches[key].append(Transform3D(Basis(Vector3.UP, yaw + vrng.randf_range(-0.3, 0.3)) * Basis(Vector3(sc, 0, 0), Vector3(0, sc, 0), Vector3(0, 0, sc)), Vector3(pos.x, 0.0, pos.z)))
+		# 书架墙（非 Boss 非起始房 35% 概率布置一组）
+		if str(r["type"]) != "start" and vrng.randf() < 0.45:
+			var sp := Vector3(lerpf(rc.position.x, rc.end.x, 0.5), 0, rc.position.y + 0.52)
+			batches["wall_shelves"].append(Transform3D(Basis.IDENTITY, sp + Vector3(0, 0, 0)))
+
+
+func _build_geometry() -> void:
+	_mats["gold"] = _plain_mat(Color("b98e46"), 0.38, 0.78)
+	_mats["dark_metal"] = _plain_mat(Color("1c1f2a"), 0.5, 0.6)
+	_mats["wall"] = _plain_mat(_wall_tint_col(), 0.9)
+	_mats["neon"] = _neon_mat(theme["neon"], 2.2)
+	_mats["neon2"] = _neon_mat(theme["neon2"], 2.0)
+
+	# 深渊底板
+	var void_q := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(640, 640)
+	void_q.mesh = pm
+	void_q.position = Vector3(start_pos.x, -1.5, start_pos.z)
+	void_q.material_override = _plain_mat(Color(0.016, 0.018, 0.028), 1.0, 0.0)
+	void_q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(void_q)
+
+	var vrng := RandomNumberGenerator.new()
+	vrng.seed = int(floor_num) * 104729 + biome_id.hash()
+	_build_floor_tiles()
+
+	var wall_batches := {"wall": [], "wall_arched": [], "wall_cracked": [], "wall_pillar": [], "wall_window_open": [], "wall_doorway_sides": []}
+	var decor_batches := {"torch_mounted": [], "pillar": []}
+	_build_walls(wall_batches, decor_batches, vrng)
+	_build_room_clutter(vrng, decor_batches)
+
+	var wt := _wall_tint_col()
+	for wk in wall_batches.keys():
+		_kk_mm(str(wk), wall_batches[wk], wt, true)
+	for dk in decor_batches.keys():
+		var tcol := Color(0.88, 0.88, 0.92)
+		var dks := str(dk)
+		if dks.begins_with("banner"):
+			tcol = Color(0.56, 0.46, 0.48)
+		elif dks == "torch_mounted":
+			tcol = Color(0.85, 0.82, 0.80)
+		elif dks == "pillar":
+			tcol = Color(0.62, 0.63, 0.70)
 		else:
-			for sgn2 in [-1.0, 1.0]:
-				_st_add_box(st_trim, Vector3(dmid.x + sgn2 * (hw + 0.32), 1.75, dmid.z), Vector3(0.36, 3.5, 0.42))
-				_st_add_box(st_neon, Vector3(dmid.x + sgn2 * (hw + 0.1), 3.1, dmid.z), Vector3(0.08, 0.6, 0.14))
-			_st_add_box(st_trim, Vector3(dmid.x, 3.55, dmid.z), Vector3((hw + 0.55) * 2.0, 0.3, 0.55))
-			_st_add_box(st_neon2, Vector3(dmid.x, 3.74, dmid.z), Vector3((hw + 0.65) * 2.0, 0.08, 0.28))
+			tcol = Color(0.56, 0.52, 0.50)
+		_kk_mm(dks, decor_batches[dk], tcol, true)
+
+	# 所有火把火苗发光芯合并为 1 个 MultiMesh（无光照纯发光，GL Compatibility 极省）
+	if not _torch_flames.is_empty():
+		var fmm := MultiMesh.new()
+		fmm.transform_format = MultiMesh.TRANSFORM_3D
+		var sm := SphereMesh.new()
+		sm.radius = 0.13
+		sm.height = 0.36
+		sm.radial_segments = 10
+		sm.rings = 6
+		fmm.mesh = sm
+		fmm.instance_count = _torch_flames.size()
+		for i in range(_torch_flames.size()):
+			var fp: Vector3 = _torch_flames[i]["pos"]
+			fmm.set_instance_transform(i, Transform3D(Basis.IDENTITY, fp))
+		var fmat := StandardMaterial3D.new()
+		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fmat.albedo_color = Color(1.0, 0.80, 0.36)
+		fmat.emission_enabled = true
+		fmat.emission = Color(1.0, 0.52, 0.14)
+		fmat.emission_energy_multiplier = 3.0
+		_flame_mm = fmm
+		var fmi := MultiMeshInstance3D.new()
+		fmi.multimesh = fmm
+		fmi.material_override = fmat
+		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(fmi)
+
+	# 22 盏暖火把光池（跟随玩家附近最近的 22 个火把动态分配，暖冷对比有地牢层次）
+	_torch_lights.clear()
+	for i in range(22):
+		var om := OmniLight3D.new()
+		om.omni_range = 13.5
+		om.light_color = Color(1.0, 0.62, 0.28)
+		om.light_energy = 1.55
+		om.shadow_enabled = false
+		om.visible = false
+		add_child(om)
+		_torch_lights.append(om)
 
 
 func _apply_atmosphere() -> void:
@@ -511,20 +790,20 @@ func _apply_atmosphere() -> void:
 	if env != null:
 		env.background_color = theme["fog"]
 		env.fog_light_color = theme["fog"]
-		env.fog_density = 0.0135
-		env.ambient_light_color = (theme["amb"] as Color).lerp(Color(0.42, 0.40, 0.50), 0.45)
-		env.ambient_light_energy = 0.36
-		env.tonemap_exposure = 1.0
-		env.glow_intensity = 0.55
-		env.glow_bloom = 0.05
-		env.glow_hdr_threshold = 1.0
+		env.fog_density = 0.017
+		env.ambient_light_color = (theme["amb"] as Color).lerp(Color(0.36, 0.37, 0.48), 0.42)
+		env.ambient_light_energy = 0.24
+		env.tonemap_exposure = 0.96
+		env.glow_intensity = 0.52
+		env.glow_bloom = 0.04
+		env.glow_hdr_threshold = 0.95
 	if main.sun != null:
-		main.sun.light_color = (theme["sun"] as Color).lerp(Color(1.0, 0.92, 0.80), 0.38)
-		main.sun.light_energy = 1.22
+		main.sun.light_color = (theme["sun"] as Color).lerp(Color(0.86, 0.78, 0.66), 0.42)
+		main.sun.light_energy = 0.74
 		main.sun.rotation_degrees = Vector3(-54.0, 36.0, 0.0)
 	if main.fill_light != null:
 		main.fill_light.light_color = theme["neon"]
-		main.fill_light.light_energy = 0.16
+		main.fill_light.light_energy = 0.08
 
 
 # ===========================================================================
@@ -593,69 +872,88 @@ func _populate_rooms() -> void:
 		var rc: Rect2 = r["rect"]
 		var c: Vector3 = r["center"]
 		var rt: String = str(r["type"])
-		# 地面暗金法阵纹章（房间中心的 Diablo 式法阵圆盘）
-		_ground_sigil(c, minf(rc.size.x, rc.size.y) * 0.34, rt == "boss")
-		# 墙边装饰霓虹柱与货箱/魂瓮（不堵走廊与门口）
-		if rt != "boss":
-			_make_neon_pillar(Vector3(rc.position.x + 1.5, 0, rc.position.y + 1.5), theme["neon"] if (r["id"] % 2 == 0) else theme["neon2"], 3.0)
-			_make_neon_pillar(Vector3(rc.position.x + rc.size.x - 1.5, 0, rc.position.y + rc.size.y - 1.5), theme["neon2"] if (r["id"] % 2 == 0) else theme["neon"], 3.0)
-		else:
-			# Boss 房四角西式火盆光柱 + 金铜圣柱
-			for cc in [Vector2(rc.position.x + 2.4, rc.position.y + 2.4), Vector2(rc.position.x + rc.size.x - 2.4, rc.position.y + 2.4), Vector2(rc.position.x + 2.4, rc.position.y + rc.size.y - 2.4), Vector2(rc.position.x + rc.size.x - 2.4, rc.position.y + rc.size.y - 2.4)]:
-				_make_neon_pillar(Vector3(cc.x, 0, cc.y), Color("ff3344") if str(theme["boss"]) == "knight" else theme["neon"], 4.0)
+		_ground_sigil(c, minf(rc.size.x, rc.size.y) * 0.17, rt == "boss")
 
-		# 可破坏赛博魂瓮/能量桶（靠墙摆放）
+		# 可破坏木桶/木箱/酒桶（靠墙摆放）
 		var n_crates := 3 if rt != "boss" else 0
 		for k in n_crates:
 			var ang := (float(k) / float(n_crates)) * TAU + float(r["id"]) * 0.7
-			var bp := c + Vector3(cos(ang) * (rc.size.x * 0.36), 0, sin(ang) * (rc.size.y * 0.36))
+			var bp := c + Vector3(cos(ang) * (rc.size.x * 0.37), 0, sin(ang) * (rc.size.y * 0.37))
 			if is_walkable(bp, 0.6):
 				_make_breakable(bp, theme["neon2"])
 
 		if rt == "treasure":
 			_make_chest(c, r)
+			# 宝箱周围金币堆与宝箱装饰
+			for off in [Vector3(-1.3, 0, -0.5), Vector3(1.25, 0, -0.3), Vector3(0.6, 0, -1.15), Vector3(-0.9, 0, 1.1)]:
+				_kk_node("coin_stack_large", self, (c + off) + Vector3(0, 0, 0), rng.randf() * 6.0, Vector3.ONE * 0.55, Color(1.05, 0.98, 0.85))
 		elif rt == "shrine":
 			_make_shrine(c, r)
-		elif rt == "start":
-			# 起始房一根方向指示光柱（告知入口安全区）
-			_make_neon_pillar(c + Vector3(-4.2, 0, -4.2), Color("6cf2ff"), 3.6)
-			_make_neon_pillar(c + Vector3(4.2, 0, 4.2), Color("6cf2ff"), 3.6)
+		elif rt == "boss":
+			# Boss 房四角火盆（石柱托 + 暖红火盆光）
+			for cc in [Vector2(rc.position.x + 3.0, rc.position.y + 3.0), Vector2(rc.end.x - 3.0, rc.position.y + 3.0), Vector2(rc.position.x + 3.0, rc.end.y - 3.0), Vector2(rc.end.x - 3.0, rc.end.y - 3.0)]:
+				_make_brazier(Vector3(cc.x, 0, cc.y))
 
 
 func _ground_sigil(center: Vector3, radius: float, is_boss: bool) -> void:
-	# 地面几何圆环 + 符文辐条（与材质纹理无关的霓虹法阵）
-	var segs := 48
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col_mat := _neon_mat(Color("ff3a55") if is_boss else theme["neon"], 1.5)
-	# 画两条同心细环（扁平 quad 条）
-	for ring_r in [radius, radius * 0.78]:
-		for i in segs:
-			var a0 := TAU * float(i) / float(segs)
-			var a1 := TAU * float(i + 1) / float(segs)
-			var w := 0.08
-			var p0 := center + Vector3(cos(a0) * (ring_r - w), 0.03, sin(a0) * (ring_r - w))
-			var p1 := center + Vector3(cos(a0) * (ring_r + w), 0.03, sin(a0) * (ring_r + w))
-			var p2 := center + Vector3(cos(a1) * (ring_r + w), 0.03, sin(a1) * (ring_r + w))
-			var p3 := center + Vector3(cos(a1) * (ring_r - w), 0.03, sin(a1) * (ring_r - w))
-			for v in [p0, p1, p2, p0, p2, p3]:
-				st.set_normal(Vector3.UP)
-				st.set_uv(Vector2.ZERO)
-				st.add_vertex(v)
-	_commit(st, col_mat, false)
-	_add_glow_disc(center, radius * 1.15, theme["neon2"] if is_boss else theme["neon"], 0.14 if not is_boss else 0.26)
+	var kinds := ["magic_sword_array", "magic_bagua_cyan", "magic_hexagram", "magic_taiji_ink"]
+	var tex_name: String = "magic_bagua_crimson" if is_boss else kinds[int(rng.randi() % kinds.size())]
+	var path := "res://assets/vfx/pack/" + tex_name + ".png"
+	if not ResourceLoader.exists(path):
+		return
+	var mi := MeshInstance3D.new()
+	var q := PlaneMesh.new()
+	q.size = Vector2(radius * 2.0, radius * 2.0)
+	mi.mesh = q
+	mi.position = Vector3(center.x, 0.035, center.z)
+	mi.rotation_degrees = Vector3(0, float(rng.randi() % 360), 0)
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_texture = load(path)
+	var nc: Color = theme["neon"]
+	m.albedo_color = Color(0.72, 0.24, 0.20, 0.22) if is_boss else Color(nc.r * 0.55 + 0.16, nc.g * 0.55 + 0.14, nc.b * 0.5 + 0.10, 0.13)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _make_brazier(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	add_child(root)
+	_kk_node("pillar", root, Vector3(0, -2.85, 0), 0.0, Vector3(0.82, 0.72, 0.82), Color(0.8, 0.8, 0.85))
+	_kk_node("candle_triple", root, Vector3(0, 1.15, 0), rng.randf() * 6.0, Vector3.ONE * 0.75, Color(1, 1, 1))
+	_cyl_node(root, Vector3(0, 1.32, 0), 0.42, 0.26, 0.26, _mats["dark_metal"], 12)
+	var fire := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.30
+	sm.height = 0.78
+	fire.mesh = sm
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = Color(1.0, 0.62, 0.24)
+	fm.emission_enabled = true
+	fm.emission = Color(1.0, 0.38, 0.1)
+	fm.emission_energy_multiplier = 3.5
+	fire.material_override = fm
+	fire.position = Vector3(0, 1.62, 0)
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fire)
+	_floaters.append({"node": fire, "base_y": 1.62, "ph": pos.x})
+	_add_glow_disc(pos, 3.0, Color(1.0, 0.45, 0.2), 0.22)
 
 
 func _make_chest(pos: Vector3, r: Dictionary) -> void:
 	var root := Node3D.new()
 	root.position = pos
 	add_child(root)
-	_box_node(root, Vector3(0, 0.36, 0), Vector3(1.5, 0.72, 1.0), _mats["dark_metal"])
-	_box_node(root, Vector3(0, 0.8, 0), Vector3(1.56, 0.22, 1.06), _mats["gold"])
-	_box_node(root, Vector3(-0.52, 0.42, 0), Vector3(0.12, 0.85, 1.08), _mats["gold"])
-	_box_node(root, Vector3(0.52, 0.42, 0), Vector3(0.12, 0.85, 1.08), _mats["gold"])
-	_box_node(root, Vector3(0, 0.52, 0.52), Vector3(0.26, 0.28, 0.06), _neon_mat(Color("ffd24a"), 3.0))
-	_add_glow_disc(pos, 3.2, Color("ffd24a"), 0.30)
+	# 面向房间中心偏镜头方向摆放
+	var yaw := atan2((r["center"] as Vector3).x - pos.x, (r["center"] as Vector3).z - pos.z)
+	_kk_node("chest_gold", root, Vector3.ZERO, yaw, Vector3.ONE * 0.86, Color(1.02, 0.96, 0.88))
+	_add_glow_disc(pos, 2.4, Color("ffd24a"), 0.20)
 	chests.append({"pos": pos, "node": root, "room_id": int(r["id"]), "opened": false})
 
 
@@ -663,22 +961,19 @@ func _make_shrine(pos: Vector3, r: Dictionary) -> void:
 	var root := Node3D.new()
 	root.position = pos
 	add_child(root)
-	_cyl_node(root, Vector3(0, 0.18, 0), 1.25, 1.45, 0.36, _mats["wall"], 8)
-	_cyl_node(root, Vector3(0, 0.55, 0), 0.85, 1.05, 0.4, _mats["gold"], 8)
+	# 石祭坛桌 + 蜡烛 + 悬浮灵晶（crystal 字段保留供圣坛交互后隐藏）
+	_kk_node("table_medium", root, Vector3(0, 0, 0), 0.0, Vector3(0.82, 0.95, 0.72), Color(0.86, 0.88, 0.96))
+	_kk_node("candle_triple", root, Vector3(-0.48, 0.95, -0.28), 0.4, Vector3.ONE * 0.85, Color(1, 1, 1))
+	_kk_node("candle_lit", root, Vector3(0.52, 0.95, 0.25), 1.2, Vector3.ONE * 0.8, Color(1, 1, 1))
 	var crystal := MeshInstance3D.new()
 	var pm := PrismMesh.new()
-	pm.size = Vector3(0.75, 1.4, 0.75)
+	pm.size = Vector3(0.52, 1.0, 0.52)
 	crystal.mesh = pm
-	crystal.material_override = _neon_mat(Color("62ffd2"), 2.8)
-	crystal.position = Vector3(0, 1.65, 0)
+	crystal.material_override = _neon_mat(Color("62ffd2"), 2.6)
+	crystal.position = Vector3(0, 1.78, 0)
 	root.add_child(crystal)
-	_add_glow_disc(pos, 3.6, Color("52ffd0"), 0.34)
-	var om := OmniLight3D.new()
-	om.position = Vector3(0, 2.4, 0)
-	om.omni_range = 10.0
-	om.light_color = Color("52ffd0")
-	om.light_energy = 1.6
-	root.add_child(om)
+	_floaters.append({"node": crystal, "base_y": 1.78, "ph": float(r["id"])})
+	_add_glow_disc(pos, 3.2, Color("52ffd0"), 0.26)
 	shrines.append({"pos": pos, "node": root, "room_id": int(r["id"]), "used": false, "crystal": crystal})
 
 
@@ -686,9 +981,13 @@ func _make_breakable(pos: Vector3, col: Color) -> void:
 	var root := Node3D.new()
 	root.position = pos
 	add_child(root)
-	_cyl_node(root, Vector3(0, 0.42, 0), 0.36, 0.28, 0.84, _mats["dark_metal"], 10)
-	_cyl_node(root, Vector3(0, 0.45, 0), 0.37, 0.37, 0.16, _neon_mat(col, 2.4), 10)
-	_box_node(root, Vector3(0, 0.92, 0), Vector3(0.45, 0.1, 0.45), _mats["trim"])
+	var k := int(absf(pos.x * 3.0 + pos.z * 7.0)) % 3
+	if k == 0:
+		_kk_node("barrel_large", root, Vector3.ZERO, rng.randf() * 6.0, Vector3.ONE * 0.52, Color(0.62, 0.58, 0.54))
+	elif k == 1:
+		_kk_node("keg", root, Vector3.ZERO, rng.randf() * 6.0, Vector3.ONE * 0.48, Color(0.60, 0.55, 0.50))
+	else:
+		_kk_node("crates_stacked", root, Vector3.ZERO, rng.randf() * 1.5, Vector3.ONE * 0.62, Color(0.60, 0.56, 0.52))
 	breakables.append({"pos": pos, "node": root, "hp": 22.0, "broken": false, "r": 0.55, "col": col})
 
 
@@ -924,6 +1223,36 @@ func _glow_beam_mat(col: Color) -> StandardMaterial3D:
 func _process(delta: float) -> void:
 	if portal_swirl != null and is_instance_valid(portal_swirl) and exit_portal_active:
 		portal_swirl.rotation.y += delta * 2.6
+	if _torch_lights.is_empty():
+		return
+	_tl_timer -= delta
+	if _tl_timer <= 0.0:
+		_tl_timer = 0.22
+		var ref_pos := global_position
+		if main != null and main.get("hero") != null and is_instance_valid(main.hero):
+			ref_pos = (main.hero as Node3D).global_position
+		elif get_viewport() != null and get_viewport().get_camera_3d() != null:
+			ref_pos = get_viewport().get_camera_3d().global_position
+		var near: Array = []
+		for f in _torch_flames:
+			var fp: Vector3 = f["pos"]
+			var d2 := fp.distance_squared_to(ref_pos)
+			if d2 < 42.0 * 42.0:
+				near.append({"pos": fp, "d": d2})
+		near.sort_custom(func(a, b): return float(a["d"]) < float(b["d"]))
+		for i in range(_torch_lights.size()):
+			var om: OmniLight3D = _torch_lights[i]
+			if i < near.size():
+				om.visible = true
+				om.position = (near[i]["pos"] as Vector3) + Vector3(0, -0.25, 0) + Vector3(0, 0, 0)
+				om.set_meta("base_pos", om.position)
+			else:
+				om.visible = false
+	var now_s := Time.get_ticks_msec() * 0.001
+	for i in range(_torch_lights.size()):
+		var om2: OmniLight3D = _torch_lights[i]
+		if om2.visible:
+			om2.light_energy = 1.50 + 0.22 * sin(now_s * 9.5 + float(i) * 1.73) + 0.10 * sin(now_s * 17.0 + float(i))
 
 
 func explored_count() -> int:
@@ -945,3 +1274,6 @@ func nearest_interactable(pos: Vector3) -> Dictionary:
 		if not bool(s["used"]) and Vector2(pos.x - s["pos"].x, pos.z - s["pos"].z).length() <= 3.2:
 			return {"kind": "shrine", "idx": shrines.find(s), "text": "F · 祈祷秘法圣坛（选取祝福强化流派）"}
 	return {}
+
+
+

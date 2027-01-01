@@ -12,12 +12,12 @@ const HERO_SCENE := preload("res://assets/models/hero_ml.glb")
 ## 主角皮肤表：yunyi = 青云剑宗遗孤·云逸（墨衣剑修）；yanzhao = 《九泉引灯录》执灯人·晏昭（WorkBuddy 设定图 → Blender 建模）
 const P9D = preload("res://scripts/p9_data.gd")
 const HERO_SCENES := {
-	"yunyi": "res://assets/models/hero_ml.glb",
-	"yanzhao": "res://assets/models/hero_ml_yz.glb",
-	"sword": "res://assets/models/cyber_sword.glb",
-	"mage": "res://assets/models/cyber_mage.glb",
-	"ferry": "res://assets/models/cyber_ferry.glb",
-	"warrior": "res://assets/models/cyber_warrior.glb",
+	"yunyi": "res://assets/models/p10/sword.glb",
+	"yanzhao": "res://assets/models/p10/ferry.glb",
+	"sword": "res://assets/models/p10/sword.glb",
+	"mage": "res://assets/models/p10/mage.glb",
+	"ferry": "res://assets/models/p10/ferry.glb",
+	"warrior": "res://assets/models/p10/warrior.glb",
 }
 const SKIN_INFO := {
 	"yunyi": {"name": "云逸 · 暗夜剑修", "desc": "手绘设定 → Blender 写实建模 · 20 骨骼 · 18 段动作"},
@@ -269,9 +269,18 @@ func _attach_model(skin_name: String) -> void:
 		_hand_bone = _skel.find_bone("hand_R")
 		_hips_bone = _skel.find_bone("hips")
 		if _hand_bone >= 0:
-			var rest_inv: Transform3D = _skel.get_bone_global_rest(_hand_bone).affine_inverse()
-			_tip_local = rest_inv * Vector3(-0.21, 0.0, 0.03)
-			_hilt_local = rest_inv * Vector3(-0.21, 0.80, 0.03)
+			var tip_mk := model.find_child("SwordTip", true, false) as Node3D
+			var hilt_mk := model.find_child("SwordHilt", true, false) as Node3D
+			if tip_mk != null and hilt_mk != null:
+				_skel.force_update_transform()
+				var skel_inv: Transform3D = _skel.global_transform.affine_inverse()
+				var g_b: Transform3D = _skel.get_bone_global_pose(_hand_bone)
+				_tip_local = g_b.affine_inverse() * (skel_inv * tip_mk.global_position)
+				_hilt_local = g_b.affine_inverse() * (skel_inv * hilt_mk.global_position)
+			else:
+				var rest_inv: Transform3D = _skel.get_bone_global_rest(_hand_bone).affine_inverse()
+				_tip_local = rest_inv * Vector3(0.0, 0.65, 0.0)
+				_hilt_local = rest_inv * Vector3(0.0, 0.05, 0.0)
 	_setup_cloth(skin_name)
 	_set_sword_in_hand(false)
 	_sync_class_weapon()
@@ -684,7 +693,7 @@ func _tick_trail(dt: float = 0.0) -> void:
 	if _skel == null or _hand_bone < 0 or not is_instance_valid(_skel):
 		blade_glow = maxf(0.0, blade_glow - 5.0 * maxf(dt, 0.016))
 		return
-	var swinging: bool = _sword_in_hand and not dead and (cur_anim in ["Attack1", "Attack2", "Attack3", "Heavy", "U_Sword_RegA", "U_Sword_RegB", "U_Sword_RegC", "U_Sword_Heavy", "U_Sword_Dash"])
+	var swinging: bool = _sword_in_hand and not dead and (cur_anim in ["Attack1", "Attack2", "Attack3", "Heavy", "Mocap_SwordSlash", "U_Sword_RegA", "U_Sword_RegB", "U_Sword_RegC", "U_Sword_Heavy", "U_Sword_Dash"])
 	var holding: bool = _sword_in_hand and not dead and (cur_anim == "DrawSword" or cur_anim == "Sheathe" or cur_anim == "Cast")
 	if not swinging and not holding:
 		if trail != null:
@@ -737,9 +746,10 @@ func _setup_cloth(skin_name: String) -> void:
 	# 钉点：上背肩胛两侧（仙侠披帛飘带从肩后垂下，跑动/出招时向后甩起，45° 镜头下清晰可见）
 	_clip_local.clear()
 	if _skel != null and _hips_bone >= 0:
-		var rest_inv: Transform3D = _skel.get_bone_global_rest(_hips_bone).affine_inverse()
-		_clip_local.append(rest_inv * Vector3(0.105, 1.40, -0.145))
-		_clip_local.append(rest_inv * Vector3(-0.105, 1.40, -0.145))
+		var h_rest: Transform3D = _skel.get_bone_global_rest(_hips_bone)
+		var rest_inv: Transform3D = h_rest.affine_inverse()
+		_clip_local.append(rest_inv * (h_rest.origin + Vector3(0.115, 0.43, -0.135)))
+		_clip_local.append(rest_inv * (h_rest.origin + Vector3(-0.115, 0.43, -0.135)))
 	else:
 		_clip_local.append(Vector3(0.105, 1.40, -0.145))
 		_clip_local.append(Vector3(-0.105, 1.40, -0.145))
@@ -1985,13 +1995,10 @@ func _p9_sword_hit(step: int, dir: Vector3, _rate: float = 1.0) -> void:
 	if dead or str(main.state) != "playing":
 		return
 	var col := Color(0.25, 0.92, 1.0)
-	main.p9_spawn_arc_slash(position, dir, col, 3.3, 1.0 if step < 2 else 1.28, 1)
-	main.vfx.slash_arc(position, dir, 3.25, 105.0 if step < 2 else 150.0, Color(col.r, col.g, col.b, 0.88))
-	if main.gh != null:
-		main.gh.slash(position + Vector3(0, 1.1, 0), dir, 2.8, 115.0 if step < 2 else 150.0, -14.0 if step == 0 else 16.0, col, 0.30, step == 1, step == 2)
+	main.p9_spawn_arc_slash(position, dir, col, 3.3, 1.05 if step < 2 else 1.38, 1 if step < 2 else 3)
 	var base: float = atk_dmg * float([1.0, 1.12, 1.42][step]) * mult()
 	var n: int = int(main.melee_arc(position, dir, 3.3, 112.0 if step < 2 else 148.0, base, {
-		"kind": "sword_p9", "hit_vfx": "slash", "color": col, "big": step == 2, "knock": 8.0 if step == 2 else 5.0,
+		"kind": "sword_p9", "hit_vfx": "slash", "color": col, "big": step == 2, "knock": 8.0 if step == 2 else 5.0, "no_slash": true,
 	}))
 	var qi_dir := dir.rotated(Vector3.UP, deg_to_rad(-6.0 if step % 2 == 0 else 6.0))
 	main.p9_spawn_proj(position + Vector3(0, 1.1, 0) + dir * 0.6, qi_dir, {
@@ -2007,13 +2014,10 @@ func _p9_warrior_hit(step: int, dir: Vector3) -> void:
 	if dead or str(main.state) != "playing":
 		return
 	var col := Color(1.0, 0.36, 0.18)
-	main.p9_spawn_arc_slash(position, dir, col, 3.6, 1.35 if step < 2 else 1.6, 2)
-	main.vfx.slash_arc(position, dir, 3.5, 125.0 if step < 2 else 170.0, Color(1.0, 0.45, 0.2, 0.92))
-	if main.gh != null:
-		main.gh.slash(position + Vector3(0, 1.05, 0), dir, 3.2, 135.0 if step < 2 else 165.0, 18.0, col, 0.32, step == 1, step == 2)
+	main.p9_spawn_arc_slash(position, dir, col, 3.6, 1.25 if step < 2 else 1.55, 2 if step < 2 else 3)
 	var base: float = atk_dmg * float([1.1, 1.2, 1.75][step]) * mult()
 	var n: int = int(main.melee_arc(position, dir, 3.45, 130.0 if step < 2 else 175.0, base, {
-		"kind": "warrior_p9", "hit_vfx": "slash", "color": col, "big": step == 2, "knock": 11.0 if step == 2 else 7.0,
+		"kind": "warrior_p9", "hit_vfx": "slash", "color": col, "big": step == 2, "knock": 11.0 if step == 2 else 7.0, "no_slash": true,
 	}))
 	main.damage_dungeon_breakables(position, 3.45, base)
 	if step == 2:
@@ -2046,8 +2050,7 @@ func _p9_ferry_cleave(step: int, dir: Vector3) -> void:
 	if dead or str(main.state) != "playing":
 		return
 	var col := Color(0.2, 0.96, 0.64)
-	main.p9_spawn_arc_slash(position, dir, col, 3.6, 1.2, 3)
-	main.vfx.slash_arc(position, dir, 3.6, 125.0 if step < 2 else 150.0, Color(0.2, 0.96, 0.64, 0.88))
+	main.p9_spawn_arc_slash(position, dir, col, 3.6, 1.2 if step < 2 else 1.5, 2 if step < 2 else 3)
 	var base := skill_dmg(1.1 if step < 2 else 1.45)
 	var n: int = int(main.melee_arc(position, dir, 3.7, 130.0 if step < 2 else 155.0, base, {
 		"kind": "ferry_p9", "hit_vfx": "slash", "color": col, "knock": 5.0,
@@ -2068,9 +2071,9 @@ func _p9_ferry_cleave(step: int, dir: Vector3) -> void:
 
 
 func _on_hit_feedback(n: int, col: Color, big: bool) -> void:
-	if main.gh != null:
-		main.vfx.impact(position + face_dir * 1.8 + Vector3(0, 1.1, 0), face_dir, col, big)
-	main.sfx("sfx_steel_clash" if big else "sfx_hit_impact", 0.6 if big else 0.42, 1.05)
+	# 受击爆点已精确画在各敌人接触点（damage_enemy），此处不再在角色前方空中刷光饼，只补刀剑交鸣音
+	if n > 0:
+		main.sfx("sfx_steel_clash" if big else "sfx_hit_impact", 0.42 if big else 0.24, 1.05 if big else 1.12)
 
 
 func _mp_gain(v: float) -> void:

@@ -486,3 +486,34 @@ $env:APPDATA='E:\GODOT\editor_data'; $env:LOCALAPPDATA='E:\GODOT\editor_data\cac
 - `tests/p8_impact_probe.gd` **15/15 通过**；`tests/p8_photo_qa.gd` 无头/窗口骨骼定格特写目检通过。
 - P6 战斗节奏探针 **21/21 通过**（拳脚/剑招命中帧窗口、去滑步步速匹配、音效池约束全部保持）；P7 音频探针 **11/11 通过**。
 - 全量 smoke **连续两轮 160/160 通过，stderr 0**；渲染器保持 `gl_compatibility`。
+
+## P10 表现层根本重做：人物建模 / 地牢场景 / 打击特效 / 配乐（当前版本）
+
+> 针对反馈「场景建模和人物造型、音乐、打击效果不达标」对四项表现层做整体替换；P9 玩法框架（4 职业 BD、左下红蓝球 HUD、右上小地图、左键点地/点怪、战斗不弹卡、传送门跨层、复仇剧情）与 `gl_compatibility` 渲染器、45° 斜俯视镜头保持不变。
+
+### 1. 人物建模重建（13 件 GLB，`assets/models/p10/`，脚本 `tools/p10_build_models.py`）
+- 全部改用真实比例仙侠底模（约 1.8m、7.5 头身，告别方块/圆球拼装）：剑仙「青云剑修」蓝白刺绣长袍、法师「秘法执政官」紫袍女修、灵魂摆渡人墨青老者（左手魂灯 + 右手长柄镰杖）、武士「赤刃修罗将」朱漆甲；小怪：幽冥妖狼、血刀邪修、幽冥咒师、重甲机关武偶；Boss：血蚀剑魔·墨渊（血红重剑）、紫霄灭道魔尊（紫袍法杖）、赤霄刀魔（铜赤重剑）、幽冥渡主·夜荼（冥紫巨镰）。
+- 骨骼重定向工程内 39 段动捕动作（Idle/Walk/Run/Attack/Combo/SwordSlash/Heavy/Charge/Cast/Hit/Death 等），武器挂在 `hand_R` 手骨下带 `HeroSword`/`HeroSheath` 节点与 `SwordTip`/`SwordHilt` 标记（法杖晶石金环、魂珠镰杖、3D 立体飞剑不再用光管方块）；武器钢面统一换亮银金属 PBR 材质。
+- 全部 12 个人形模型动画数 39、妖狼 9，已通过 `--headless --import` 与实机探针校验。
+
+### 2. 地牢场景重建（KayKit Dungeon Remastered 手工模块 MultiMesh，`scripts/p9_dungeon.gd`）
+- 代码方块墙/方盒/霓虹灯管全部替换为手工地牢模块：`floor_tile_large` 精确铺满 `walk_rects`（贪心最大矩形分解、零重叠零空洞、顶面 y=0），4m 墙（`wall/wall_arched/wall_cracked/wall_pillar/wall_window_open`）沿碰撞边界自动留门洞；`torch_mounted` 火把 + 合并火苗 MultiMesh、各主题色 `banner_*` 旗帜（贴墙中心）、嵌入式 `pillar` 壁柱、四角柱、木桶/酒桶/木箱堆/书架杂物、真 `chest_gold` 宝箱、`table_medium` 石祭坛、Boss 房四角火盆。
+- 暗色调参考《哈迪斯》地牢：地板/墙面乘色压暗、环境光 0.24、曝光 0.96、暗雾 0.017、太阳光 0.74；22 盏暖色火把 OmniLight 池跟随玩家在最近火把间动态分配并闪烁；地面纹章缩小压暗不再像残留特效。
+
+### 3. 打击与技能特效重做（`scripts/main.gd` / `scripts/vfx.gd` / `scripts/vfx_lib/gh_vfx.gd`）
+- 公共 `melee_arc`/`slash_arc` 总闸口与 `p9_spawn_arc_slash` 全部改用 1024×1024 月牙刀光贴图（`assets/vfx/pack/slash_frost/jade/ember/gold_wide/gold_thin/gold_cross/violet_bolt/wind…` 按元素色自动选图）+ EDGEFLUX 3D 立体刀弧（残影层）+ 方向性火星粒子（`gh.emit_particles`），彻底移除扁平色块扇形/圆环甜甜圈/方条光刃/白球。
+- 命中反馈精确到敌人接触面：拳脚 `melee_fist_impact` + `real_spark_burst` + 重拳地面 `melee_ground_crack`；刀剑按色 `slash_*` + `real_spark_burst(_cyan)`；暴击 `real_star_flare`；法阵技能 `magic_bagua_gold/crimson/cyan/sword_array/hexagram/taiji_ink` 平铺贴图；直线技能 `slash_thrust_*` + `gh.bolt` 能量束；飞剑换 4 棱钻石截面立体剑身（金属高光 + 细灵纹 + 护手剑柄）；投射物换 `magic_spirit_orb` 能量贴图（billboard）。
+- 保留并强化分级顿帧/震屏/方向 punch/受击布料冲量；单次命中贴图与闪光亮度收敛，避免过曝白团。
+
+### 4. 配乐替换：Kevin MacLeod 实录民族乐器 / 交响曲库（CC BY 4.0）
+全部 BGM 从电子合成 loop 换为 Kevin MacLeod（https://incompetech.com ）创作的 CC BY 4.0 配乐（`assets/audio/bgm/km_*.mp3`）：
+- 山门轮播：`km_eastern_thought`、`km_ishikari_lore`、`km_arid_foothills`；主菜单：`km_despair_triumph`
+- 战斗：`km_asian_drums`、`km_shenyang`、`km_the_descent`；剑冢：`km_rising_tide`；幽墓：`km_ossuary_air`
+- Boss：`km_five_armies`、`km_clash_defiant`（另有 `km_black_vortex`、`km_lost_time` 备选）
+
+**License attribution（CC BY 4.0，https://creativecommons.org/licenses/by/4.0/）**：Music by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 License. 曲名：Despair and Triumph、Eastern Thought、Ishikari Lore、Arid Foothills、Asian Drums、Shenyang、The Descent、Rising Tide、Ossuary Air、Five Armies、Clash Defiant、Black Vortex、Lost Time。
+
+### 5. 验收
+- 实机渲染探针 `tests/p10_shot_probe.gd`：山门 + 四职业地牢/普攻命中/技能 + Boss 房共 15 张 1600×900 截图（`docs/shots/p10_*.png`），无脚本错误。
+- `--headless --import` 重新导入 200+ KayKit 模块与 13 个 mp3；全脚本 `--check-only` 通过；`--quit-after` 运行 0 SCRIPT ERROR。
+- 材质/模型署名：KayKit Dungeon Remastered（CC0）；角色底模与动作来源见 `docs/licenses/`。

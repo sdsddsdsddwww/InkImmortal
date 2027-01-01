@@ -163,10 +163,10 @@ func ring_pulse(pos: Vector3, radius: float, color: Color, dur: float = 0.45, te
 
 ## Expanding "danger" marker that fills up during `dur` seconds (then caller triggers damage).
 func telegraph(pos: Vector3, radius: float, dur: float, color: Color = Color(0.86, 0.23, 0.16)) -> void:
-	var outer := FxUtil.ground_quad(TEX + "glow_ring.png", Color(color.r, color.g, color.b, 0.95), Vector2(radius * 2.0 / 0.72, radius * 2.0 / 0.72), true)
+	var outer := FxUtil.ground_quad(TEX + "glow_ring.png", Color(color.r * 0.78, color.g * 0.7, color.b * 0.7, 0.62), Vector2(radius * 2.0 / 0.72, radius * 2.0 / 0.72), true)
 	add_child(outer)
 	outer.global_position = pos + Vector3(0, 0.085, 0)
-	var fill := FxUtil.ground_quad(TEX + "soft_circle.png", Color(color.r, color.g, color.b, 0.46), Vector2(radius * 2.0, radius * 2.0), true)
+	var fill := FxUtil.ground_quad(TEX + "soft_circle.png", Color(color.r * 0.75, color.g * 0.65, color.b * 0.65, 0.24), Vector2(radius * 2.0, radius * 2.0), true)
 	add_child(fill)
 	fill.global_position = pos + Vector3(0, 0.075, 0)
 	fill.scale = Vector3(0.12, 0.12, 0.12)
@@ -217,33 +217,18 @@ func slash_arc(pos: Vector3, dir: Vector3, radius: float = 2.6, arc_deg: float =
 	if d.length() < 0.001:
 		d = Vector3.FORWARD
 	d = d.normalized()
-	var yaw := atan2(d.x, d.z) + deg_to_rad(yaw_extra)
-	var root := Node3D.new()
-	root.position = pos + Vector3(0.0, 1.02, 0.0) + d * 0.35
-	root.rotation = Vector3(deg_to_rad(tilt_deg), yaw, 0.0)
-	add_child(root)
-	# outer coloured crescent
-	var m_out := _fx_mat(Color(color.r * 0.85, color.g * 0.92, color.b, 0.70))
-	var mi_out := MeshInstance3D.new()
-	mi_out.mesh = _arc_mesh(radius, radius * 0.17, arc_deg)
-	mi_out.material_override = m_out
-	mi_out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi_out)
-	# white-hot core
-	var m_core := _fx_mat(Color(0.88, 0.97, 1.0, 0.62))
-	var mi_core := MeshInstance3D.new()
-	mi_core.mesh = _arc_mesh(radius - 0.55, radius * 0.05, arc_deg)
-	mi_core.material_override = m_core
-	mi_core.position.y = 0.02
-	mi_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi_core)
-	root.scale = Vector3.ONE * 0.68
-	var tw := root.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(root, "scale", Vector3.ONE * 1.12, dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-	tw.tween_property(m_out, "albedo_color:a", 0.0, dur).set_ease(Tween.EASE_IN)
-	tw.tween_property(m_core, "albedo_color:a", 0.0, dur * 0.8).set_ease(Tween.EASE_IN)
-	tw.chain().tween_callback(root.queue_free)
+	var kind := "slash_frost"
+	if color.r > 0.72 and color.g > 0.62 and color.b < 0.55:
+		kind = "slash_gold_wide"
+	elif color.r > 0.72 and color.g > 0.36 and color.b < 0.45:
+		kind = "slash_ember"
+	elif color.r > 0.72 and color.g < 0.5:
+		kind = "slash_crimson"
+	elif color.g > color.r * 1.15 and color.g > color.b * 0.95:
+		kind = "slash_jade"
+	elif color.b > 0.78 and color.r > 0.42:
+		kind = "slash_violet_bolt"
+	slash_card(kind, pos, d, radius * 1.85, false, maxf(dur, 0.26), Color(1.15, 1.15, 1.15, 1.0), -8.0 + yaw_extra, 1.05, radius * 0.28, PACK_DIR, true)
 
 
 ## 突刺残影：a straight lance of light along `dir`.
